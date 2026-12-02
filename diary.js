@@ -18,7 +18,7 @@ function renderDiary(v) {
 
   if (!S.profile) html += `<button class="card banner" id="setupBanner"><span class="banner-ic">${I('target')}</span><span class="grow"><b>${t('Ziele festlegen')}</b><span class="sub">${t('Persönliche Kalorien- und Makroziele in einer Minute')}</span></span>${I('chevR', 'chev')}</button>`;
   else if (d === today() && checkinDue()) html += `<button class="card banner" id="ciBanner"><span class="banner-ic">${I('calendar')}</span><span class="grow"><b>${t('Wöchentlicher Check-in')}</b><span class="sub">${t('Ziele an deinen echten Verbrauch anpassen')}</span></span>${I('chevR', 'chev')}</button>`;
-  if (d === today() && importPending()) html += `<div class="card banner"><button class="banner-main" id="imBanner"><span class="banner-ic">${I('download')}</span><span class="grow"><b>${t('MyFitnessPal-Import fortsetzen')}</b><span class="sub">${t('E-Mail mit dem Export angekommen? Dann jetzt die Datei auswählen.')}</span></span></button><button class="icon-plain" id="imBannerX" aria-label="${t('Schließen')}">${I('x')}</button></div>`;
+  if (d === today() && importPending()) html += `<div class="card banner"><button class="banner-main" id="imBanner"><span class="banner-ic">${I('download')}</span><span class="grow"><b>${t('MyFitnessPal-Import fortsetzen')}</b><span class="sub">${importResumeText(importPending())}</span></span></button><button class="icon-plain" id="imBannerX" aria-label="${t('Schließen')}">${I('x')}</button></div>`;
   else if (d === today() && backupDue()) html += `<div class="card banner"><button class="banner-main" id="bkBanner"><span class="banner-ic">${I('download')}</span><span class="grow"><b>${t('Backup sichern')}</b><span class="sub">${t('Deine Daten liegen nur auf diesem Gerät. Sichere sie in iCloud Drive – dauert 10 Sekunden.')}</span></span></button><button class="icon-plain" id="bkBannerX" aria-label="${t('Später')}">${I('x')}</button></div>`;
 
   const mrow = (k, l) => { const over = tt[k] > g[k] * 1.05;
@@ -50,7 +50,7 @@ function renderDiary(v) {
   $$('[data-day]', v).forEach(b => b.onclick = () => { ui.date = b.dataset.day; render(); });
   if ($('#setupBanner')) $('#setupBanner').onclick = () => onboarding(1);
   if ($('#ciBanner')) $('#ciBanner').onclick = checkinSheet;
-  if ($('#imBanner')) { $('#imBanner').onclick = () => mfpGuide(2); $('#imBannerX').onclick = () => { setPending(null); rerender(); }; }
+  if ($('#imBanner')) { $('#imBanner').onclick = resumeImport; $('#imBannerX').onclick = () => { setPending(null); rerender(); }; }
   if ($('#bkBanner')) { $('#bkBanner').onclick = exportBackup; $('#bkBannerX').onclick = () => { S.settings.backupNag = today(); save(); rerender(); }; }
   $('#sum').onclick = () => dayDetailSheet(d);
   $('#sum').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); dayDetailSheet(d); } };

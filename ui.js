@@ -74,6 +74,8 @@ addEventListener('scroll', () => $('.topbar').classList.toggle('scrolled', scrol
 // Advance the date after midnight if the app stays open
 let lastToday = today();
 const dayTick = () => { const d = today(); if (d !== lastToday) { if (ui.date === lastToday) ui.date = d; lastToday = d; if (!$('#onb')) rerender(); } };
+// iOS ignores user-scalable=no; block the pinch gesture itself so the app never zooms.
+['gesturestart', 'gesturechange'].forEach(ev => document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
 setInterval(dayTick, 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) dayTick(); });
 
 // ---------- Components ----------

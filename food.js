@@ -25,7 +25,12 @@ function renderLibrary(v) {
 const pasteRow = () => actionRow('aPaste', 'share', t('Geteiltes Gericht einfügen'), t('Link aus einer Nachricht übernehmen'));
 const actionRow = (id, icon, title, sub) => `<button class="row-item action" id="${id}"><span class="thumb acc">${I(icon)}</span><span class="grow"><span class="nm">${title}</span><span class="sub">${sub}</span></span>${I('chevR', 'chev')}</button>`;
 function foodRow(f) {
-  const sub = f.src === 'recipe' ? esc(f.brand) : [esc(f.brand || tFood(f.cat)), `${de(f.n.kcal)} kcal/100 g`, f.serving?.g ? esc(tFood(f.serving.label)) : ''].filter(Boolean).join(' · ');
+  // With a portion (dish, menu item, piece of fruit …) the whole portion counts – kcal first, so it never gets cut off.
+  // Packaged products (Open Food Facts) stay per 100 g like on the label.
+  const plabel = tFood(f.serving?.label || 'Portion'), grams = /\d\s*(g|ml)\b/i.test(plabel) ? '' : ` (${de(Math.round(f.serving?.g || 0))} g)`;
+  const portion = f.serving?.g && f.src !== 'off' ? `<b class="kc">${de(Math.round(f.n.kcal * f.serving.g / 100))} kcal</b> · ${esc(plabel)}${grams}` : '';
+  const sub = f.src === 'recipe' ? esc(f.brand) : portion ? [portion, esc(f.brand || tFood(f.cat))].join(' · ')
+    : [esc(f.brand || tFood(f.cat)), `${de(f.n.kcal)} kcal/100 g`, f.serving?.g ? esc(tFood(f.serving.label)) : ''].filter(Boolean).join(' · ');
   const tag = f.src === 'custom' ? `<span class="tag">${t('Eigenes')}</span>` : '';
   return `<div class="row-item food" data-fid="${esc(f.id)}">${multi ? `<span class="ck${picked.has(f.id) ? ' on' : ''}">${I('check')}</span>` : ''}${foodIcon(f)}<div class="grow"><div class="nm">${esc(f.name)}${nsMini(f.ns)}${tag}</div><div class="sub">${sub}</div></div>${multi ? '' : `<button class="add-btn" data-qa="${esc(f.id)}" aria-label="${t('Schnell hinzufügen')}">${I('plus')}</button>`}</div>`;
 }

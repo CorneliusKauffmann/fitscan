@@ -196,7 +196,7 @@ render();
   const wait = Math.max(0, 800 - performance.now());
   setTimeout(() => { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); }, wait); })();
 // A shared dish opened via link goes first; onboarding can wait (the goals banner stays in the diary).
-if (!checkShareLink()) {
+if (!checkShareLink() && !resumeMfpWizard()) {
   if (!S.settings.onboarded && !S.profile) onboarding(0);
   // Profiles from before name and birth date existed: ask once.
   else if (S.profile && (!S.profile.name || !S.profile.born) && !S.settings.profileAsked) setTimeout(() => completeProfileSheet(true), 400);

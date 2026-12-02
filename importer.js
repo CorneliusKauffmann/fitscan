@@ -145,7 +145,7 @@ function readTable(rows, res, fname = '') {
       if (k === 'bf') { if (bfFrac) x *= 100; res.m.push({ ...dt, key: k, v: x, u: '%' }); }
       else res.m.push({ ...dt, key: k, v: x, u: lenUnitOf(H[i]) || (wu === 'lb' ? 'in' : wu === 'kg' ? 'cm' : null) }); }
   }
-  if (/measurement-summary/i.test(fname)) res.src.add('MyFitnessPal');
+  if (/measurement-summary|myfitnesspal/i.test(fname)) res.src.add('MyFitnessPal');
 }
 
 // JSON: any array of flat objects (e.g. Fitbit weight-*.json) is treated like a table.
@@ -267,18 +267,20 @@ const filePicker = (label = t('Datei auswählen'), cls = '') => `<label class="b
 const bindPickers = sh => $$('.imFile', sh).forEach(i => i.onchange = e => { const fs = [...e.target.files]; e.target.value = ''; importOtherApp(fs); });
 const importPending = () => { const p = S.settings.importPending; return p && daysBetween(p.at, today()) <= 14 ? p : null; };
 const setPending = app => { S.settings.importPending = app ? { app, at: today() } : null; save(); };
+const importResumeText = p => p.app === 'mfpw' ? t('Weiter bei Schritt {n} von 4', { n: Math.max(1, p.step || 1) }) : t('E-Mail mit dem Export angekommen? Dann jetzt die Datei auswählen.');
+const resumeImport = () => { const p = importPending(); p?.app === 'mfpw' ? mfpFree(p.step || 0) : mfpGuide(2); };
 
 function importHelpSheet() {
   importBack = importHelpSheet;
   const p = importPending();
   openSheet(`${sheetHead(t('Aus anderer App importieren'), t('Von welcher App kommen deine Daten?'))}
-    ${p?.app === 'mfp' ? `<button class="card banner" id="imResume"><span class="banner-ic">${I('download')}</span><span class="grow"><b>${t('MyFitnessPal-Import fortsetzen')}</b><span class="sub">${t('E-Mail mit dem Export angekommen? Dann jetzt die Datei auswählen.')}</span></span>${I('chevR', 'chev')}</button>` : ''}
-    <div class="card list">${navRow('imMfp', 'utensils', 'MyFitnessPal', t('Ernährung, Gewicht und Körpermaße – Export per E-Mail'))}
+    ${p ? `<button class="card banner" id="imResume"><span class="banner-ic">${I('download')}</span><span class="grow"><b>${t('MyFitnessPal-Import fortsetzen')}</b><span class="sub">${importResumeText(p)}</span></span>${I('chevR', 'chev')}</button>` : ''}
+    <div class="card list">${navRow('imMfp', 'utensils', 'MyFitnessPal', t('Gewicht kostenlos, mit Premium auch Ernährung und Körpermaße'))}
       ${navRow('imHealth', 'heart', 'Apple Health', t('Kostenlos – auch für MyFitnessPal ohne Premium'))}
       ${navRow('imFileGuide', 'file', t('Andere App oder Datei'), t('Withings, Fitbit, Google Fit, Lose It!, CSV …'))}</div>
     <p class="hint">${t('Es wird nichts gelöscht: Die Daten werden zu deinen bestehenden Einträgen hinzugefügt. Vor dem Übernehmen siehst du eine Vorschau.')}</p>`, sh => {
-    if ($('#imResume', sh)) $('#imResume', sh).onclick = () => mfpGuide(2);
-    $('#imMfp', sh).onclick = () => mfpGuide(p?.app === 'mfp' ? 2 : 1);
+    if ($('#imResume', sh)) $('#imResume', sh).onclick = resumeImport;
+    $('#imMfp', sh).onclick = () => p ? resumeImport() : mfpStart();
     $('#imHealth', sh).onclick = healthGuide;
     $('#imFileGuide', sh).onclick = fileGuide;
   });
@@ -289,16 +291,15 @@ function mfpGuide(step = 1) {
   if (step === 1) {
     openSheet(`${guideHead('MyFitnessPal', t('Schritt 1 von 2 · Export anfordern'))}
       ${guideList([
-        [t('MyFitnessPal im Browser öffnen und anmelden'), t('Der Export klappt am zuverlässigsten über die Website, nicht in der App.')],
-        [t('Datenexport öffnen'), `${tapPath(t('Einstellungen'), t('Daten exportieren'))}<br>${t('Je nach Version heißt der Punkt auch „Export Data“ oder „Download Your Data“. Tipp: In Safari {aa} › „Auf Seite suchen“ › „Export“.', { aa: '<span class="tap">aA</span>' })}`],
-        [t('Zeitraum so weit zurück wie möglich wählen und Export starten'), t('MyFitnessPal schickt dir dann eine E-Mail mit dem Download-Link.')],
+        [t('In MyFitnessPal das Export-Symbol antippen'), `${t('In der App: Ansicht {a} oder {b} öffnen, dann oben rechts das Export-Symbol ({ic}) antippen.', { a: '<span class="tap">' + t('Fortschritt') + '</span>', b: '<span class="tap">' + t('Ernährung') + '</span>', ic: I('share', 'tap-ic') })}<br>${t('Auf der Website: „Export“ steht rechts auf der Seite.')}<br><b>${t('Nicht in den Kontoeinstellungen suchen – dort gibt es keinen Export.')}</b>`],
+        [t('E-Mail-Adresse prüfen, Zeitraum so weit zurück wie möglich wählen und „Export“ tippen'), t('MyFitnessPal schickt dir dann eine E-Mail mit einer ZIP-Datei (Ernährung, Fortschritt, Training).')],
         [t('Hierher zurückkommen und „Export angefordert“ tippen'), t('FitScan merkt sich, dass du auf die E-Mail wartest.')]])}
-      <p class="hint">${t('Der Datenexport gehört bei MyFitnessPal zu Premium. Ohne Premium nimm den kostenlosen Weg über Apple Health.')} <button class="link-btn inline" id="gHealth">${t('Über Apple Health')}</button></p>
+      <p class="hint">${t('Kein Export-Symbol zu sehen? Den Datenexport gibt es bei MyFitnessPal nur mit Premium. ')} <button class="link-btn inline" id="gFree">${t('Gewichtsverlauf ohne Premium holen')}</button></p>
       <div class="stack"><a class="btn block secondary" href="${MFP_URL}" target="_blank" rel="noopener" id="gOpen">${I('arrowR')}${t('MyFitnessPal öffnen')}</a>
         <button class="btn block" id="gNext">${t('Export angefordert – weiter')}</button>
         <button class="btn plain block" id="gHave">${t('Ich habe die Datei schon')}</button></div>`, sh => {
-      $('#gBack', sh).onclick = importHelpSheet;
-      $('#gHealth', sh).onclick = healthGuide;
+      $('#gBack', sh).onclick = mfpStart;
+      $('#gFree', sh).onclick = () => mfpFree(0);
       $('#gOpen', sh).onclick = () => setPending('mfp');
       $('#gNext', sh).onclick = () => { setPending('mfp'); mfpGuide(2); };
       $('#gHave', sh).onclick = () => mfpGuide(2);
@@ -421,5 +422,191 @@ function applyImport({ W, M, F }, { keep, withFood, label }) {
     for (const [d, v] of Object.entries(undo.m)) v == null ? delete S.measures[d] : S.measures[d] = v;
     for (const d of undo.days) delete S.entries[d];
     save(); rerender(); toast(t('Import rückgängig gemacht'));
+  });
+}
+
+// ---------- MyFitnessPal weight history without Premium ----------
+// A bookmarklet the user runs on www.myfitnesspal.com while logged in. It reads the weight list page by page
+// (same origin, the browser's own session – no password leaves the phone), then offers the result as CSV to copy or save.
+// FitScan imports that CSV like any other file. The page structure is MyFitnessPal's, so the reader looks for any
+// {"date":"YYYY-MM-DD", "value": n} objects in the page data instead of relying on exact key paths.
+function mfpGrab() {
+  const D = document, old = D.getElementById('fsx'); if (old) old.remove();
+  const box = D.createElement('div'); box.id = 'fsx';
+  box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;font:16px/1.45 -apple-system,system-ui,sans-serif';
+  box.innerHTML = '<div style="background:#fff;color:#1d1d1f;border-radius:18px;padding:22px;max-width:420px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.3)"><b style="font-size:19px">FitScan · Gewicht holen</b><p id="fsxM" style="margin:10px 0 16px;color:#444">Starte …</p><div id="fsxB" style="display:grid;gap:8px"></div></div>';
+  D.body.appendChild(box);
+  const msg = s => { D.getElementById('fsxM').textContent = s; };
+  const btn = (label, fn, main) => { const b = D.createElement('button'); b.textContent = label; b.style.cssText = 'font:600 16px -apple-system,system-ui,sans-serif;padding:13px;border-radius:12px;border:0;' + (main ? 'background:#2563eb;color:#fff' : 'background:#eef2fb;color:#2563eb'); b.onclick = fn; D.getElementById('fsxB').appendChild(b); return b; };
+  const close = () => box.remove();
+  const copy = async txt => { try { await navigator.clipboard.writeText(txt); return true; } catch (e) {
+    const ta = D.createElement('textarea'); ta.value = txt; ta.style.cssText = 'position:fixed;top:0;opacity:0'; D.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, txt.length);
+    let ok = false; try { ok = D.execCommand('copy'); } catch (e2) {} ta.remove(); return ok; } };
+  if (!/(^|\.)myfitnesspal\.com$/.test(location.hostname)) {
+    msg('Öffne zuerst www.myfitnesspal.com hier in Safari, melde dich an und tippe dann erneut auf das Lesezeichen.');
+    btn('Zu MyFitnessPal', () => { location.href = 'https://www.myfitnesspal.com/'; }, true); btn('Schließen', close); return;
+  }
+  const objs = (html, re) => { const s = html.replace(/\\"/g, '"'), out = [], r = /\{[^{}]*\}/g; let m;
+    while ((m = r.exec(s))) if (re.test(m[0])) { try { out.push(JSON.parse(m[0])); } catch (e) {} } return out; };
+  const num = v => { const x = typeof v === 'number' ? v : parseFloat(String(v).replace(',', '.')); return Number.isFinite(x) && x > 0 ? x : null; };
+  const unitOf = u => /lb|pound/i.test(u || '') ? 'lbs' : /kg|kilo/i.test(u || '') ? 'kg' : /^st/i.test(u || '') ? 'st' : '';
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const load = async (n, type) => { const r = await fetch('/measurements/edit?page=' + n + (type ? '&type=' + encodeURIComponent(type) : ''), { credentials: 'include' });
+    if (/login|signin|sign_in/i.test(r.url)) throw new Error('login'); if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); };
+  const found = new Map(), info = [];
+  (async () => {
+    try {
+      msg('Lese Messwerte …');
+      const first = await load(1, '');
+      info.push('p1 ' + first.length + ' next:' + first.includes('__NEXT_DATA__') + ' rsc:' + first.includes('__next_f'));
+      const types = objs(first, /"description"\s*:/).filter(o => o.id != null && typeof o.description === 'string');
+      const wt = types.find(o => /weight|gewicht|poids|peso/i.test(o.description)) || types.find(o => String(o.id) === '1');
+      const type = wt ? wt.description : 'Weight';
+      info.push('types:' + types.length + ' type:' + type);
+      let unit = '';
+      for (let n = 1; n <= 500; n++) {
+        const html = await load(n, type);
+        const items = objs(html, /"date"\s*:\s*"\d{4}-\d\d-\d\d/).filter(o => num(o.value) != null && (o.type == null || !wt || String(o.type) === String(wt.id) || o.type === type));
+        let added = 0;
+        for (const o of items) { const d = String(o.date).slice(0, 10); if (!found.has(d)) { found.set(d, num(o.value)); added++; } unit = unit || unitOf(o.unit); }
+        if (n === 1) info.push('p1 items:' + items.length);
+        if (!added) break;
+        const oldest = [...found.keys()].sort()[0];
+        msg('Seite ' + n + ' · ' + found.size + ' Einträge, zurück bis ' + oldest.split('-').reverse().join('.') + ' …');
+        await sleep(250);
+      }
+      if (!found.size) {
+        msg('Keine Gewichtseinträge gefunden. Bist du angemeldet? Falls ja, hat MyFitnessPal die Seite wohl geändert – kopiere die Diagnose und schick sie dem Entwickler.');
+        btn('Diagnose kopieren', async () => { await copy('FitScan MFP ' + info.join(' | ')); msg('Diagnose kopiert.'); }, true); btn('Schließen', close); return;
+      }
+      const days = [...found.keys()].sort(), de = d => d.split('-').reverse().join('.');
+      const csv = 'Date,Weight\n' + days.map(d => d + ',' + found.get(d) + (unit ? ' ' + unit : '')).join('\n') + '\n';
+      msg(found.size + ' Gewichtseinträge gefunden (' + de(days[0]) + ' – ' + de(days[days.length - 1]) + '). Tippe auf „Kopieren“ und wechsle dann zurück zu FitScan.');
+      btn('Kopieren', async () => { msg((await copy(csv)) ? 'Kopiert ✓ Wechsle jetzt zurück zu FitScan – dort tippst du auf „Einfügen“.' : 'Kopieren ging nicht – nimm „Als Datei sichern“.'); }, true);
+      btn('Als Datei sichern', () => { const a = D.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'MyFitnessPal-Gewicht.csv'; D.body.appendChild(a); a.click(); a.remove(); });
+      btn('Schließen', close);
+    } catch (e) {
+      msg(e.message === 'login' ? 'Du bist nicht angemeldet. Melde dich auf myfitnesspal.com an und tippe dann erneut auf das Lesezeichen.' : 'Fehler beim Lesen: ' + e.message + (found.size ? ' – ' + found.size + ' Einträge bis hierher.' : ''));
+      btn('Schließen', close);
+    }
+  })();
+}
+const MFP_BOOKMARKLET = 'javascript:' + encodeURIComponent('(' + mfpGrab.toString() + ')()');
+
+// MyFitnessPal entry: Premium users take the official export, everyone else the free weight wizard.
+function mfpStart() {
+  importBack = mfpStart;
+  openSheet(`${guideHead('MyFitnessPal', t('Hast du MyFitnessPal Premium?'))}
+    <div class="card list wrap">${navRow('mcFree', 'scale', t('Nein, oder ich weiß es nicht'), t('Gewichtsverlauf kostenlos übertragen – FitScan führt dich Schritt für Schritt durch'))}
+      ${navRow('mcPrem', 'star', t('Ja, ich habe Premium'), t('Alles übertragen: Ernährung, Gewicht und Körpermaße – per Export-Datei'))}</div>
+    <p class="hint">${t('Woran du Premium erkennst: In der MyFitnessPal-App gibt es dann beim Fortschritt oben rechts ein Export-Symbol.')}</p>`, sh => {
+    $('#gBack', sh).onclick = importHelpSheet;
+    $('#mcFree', sh).onclick = () => mfpFree(0);
+    $('#mcPrem', sh).onclick = () => mfpGuide(1);
+  });
+}
+
+// ---------- Free weight wizard: one small task per screen ----------
+// The user switches between FitScan and Safari, so every screen holds only what fits in memory (3–4 taps).
+// Leaving for Safari is remembered; on returning FitScan moves on to the next screen by itself.
+const MFP_SAFARI = isIOS ? 'x-safari-https://www.myfitnesspal.com/' : MFP_URL; // iOS 17+: always the real Safari, not an in-app view
+let mfpAway = null;
+const mfpSetStep = (step, away = false) => { S.settings.importPending = { app: 'mfpw', at: today(), step, ...(away ? { left: Date.now() } : {}) }; save(); };
+const wzDots = step => `<div class="wz-dots" aria-hidden="true">${[1, 2, 3, 4].map(i => `<span class="${i < step ? 'done' : i === step ? 'on' : ''}"></span>`).join('')}</div>`;
+const safariBtn = (label, id) => `<a class="btn block" id="${id}" href="${MFP_SAFARI}" target="_blank" rel="noopener">${I('arrowR')}${label}</a>`;
+
+function mfpFree(step = 0) {
+  importBack = () => mfpFree(step);
+  mfpSetStep(step);
+  const head = guideHead(t('Gewicht aus MyFitnessPal'), step ? t('Schritt {n} von 4', { n: step }) : t('Kostenlos, auch ohne Premium'));
+  const back = () => step ? mfpFree(step - 1) : mfpStart();
+  const away = () => { mfpAway = step; mfpSetStep(step, true); };
+  const dots3 = '<span class="tap">···</span> / <span class="tap">≡</span>', icon = n => `<span class="tap">${I(n, 'tap-ic')}</span>`;
+  const screens = {
+    0: { body: `<h2 class="wz-title">${t('Dein Gewichtsverlauf aus MyFitnessPal')}</h2>
+        <div class="card list wrap">
+          <div class="row-item iconed"><span class="row-ic">${I('clock')}</span><span class="grow"><span class="nm">${t('Etwa 2 Minuten')}</span><span class="sub">${t('Die Einrichtung brauchst du nur beim ersten Mal.')}</span></span></div>
+          <div class="row-item iconed"><span class="row-ic">${I('user')}</span><span class="grow"><span class="nm">${t('Du brauchst deine MyFitnessPal-Anmeldung')}</span><span class="sub">${t('und Safari auf diesem iPhone.')}</span></span></div>
+          <div class="row-item iconed"><span class="row-ic">${I('check')}</span><span class="grow"><span class="nm">${t('Deine Daten bleiben bei dir')}</span><span class="sub">${t('Ein Lesezeichen liest den Verlauf direkt in Safari aus – nichts geht an fremde Server.')}</span></span></div></div>
+        <p class="hint">${t('Übertragen wird dein Gewicht. Ernährungsdaten gibt MyFitnessPal nur mit Premium heraus.')}</p>
+        <div class="stack"><button class="btn block" id="wzGo">${t('Los geht’s')}</button>
+          <button class="btn plain block" id="wzSkip">${t('Ich habe das Lesezeichen schon')}</button></div>`,
+      bind: sh => { $('#wzGo', sh).onclick = () => mfpFree(1); $('#wzSkip', sh).onclick = () => mfpFree(3); } },
+    1: { body: `${wzDots(1)}<h2 class="wz-title">${t('Lesezeichen anlegen')}</h2>
+        <p class="lead">${t('FitScan öffnet gleich MyFitnessPal in Safari. Dort legst du ein Lesezeichen an:')}</p>
+        ${guideList([
+          [t('Menü öffnen'), t('{a} in der Adressleiste antippen – bei älteren iPhones unten {b}.', { a: dots3, b: icon('share') })],
+          [t('„Lesezeichen hinzufügen“ antippen'), t('Steht es nicht direkt da: erst „Teilen“, dann nach unten scrollen.')],
+          [t('Als Namen „FitScan Export“ eingeben und sichern'), ''],
+          [t('Zurück zu FitScan wechseln'), t('Hier geht es dann automatisch weiter.')]])}
+        <div class="stack">${safariBtn(t('Safari öffnen'), 'wzSafari')}<button class="btn plain block" id="wzNext">${t('Schon erledigt – weiter')}</button></div>`,
+      bind: sh => { $('#wzSafari', sh).onclick = away; $('#wzNext', sh).onclick = () => mfpFree(2); } },
+    2: { body: `${wzDots(2)}<h2 class="wz-title">${t('Code ins Lesezeichen einsetzen')}</h2>
+        <p class="lead">${t('Der Code liest später deinen Verlauf aus. FitScan kopiert ihn beim Tippen auf den Knopf.')}</p>
+        ${guideList([
+          [t('Lesezeichen öffnen'), t('{a} › „Lesezeichen“ – bei älteren iPhones unten {b}.', { a: dots3, b: icon('book') })],
+          [t('Unten „Bearbeiten“, dann „FitScan Export“ antippen'), ''],
+          [t('Adresse ersetzen'), t('Adresse antippen, mit {x} löschen, Feld gedrückt halten › „Einfügen“ › „Fertig“.', { x: '<span class="tap">ⓧ</span>' })],
+          [t('Zurück zu FitScan wechseln'), '']])}
+        <div class="stack">${safariBtn(t('Code kopieren & Safari öffnen'), 'wzSafari')}<button class="btn plain block" id="wzNext">${t('Schon erledigt – weiter')}</button></div>`,
+      bind: sh => {
+        $('#wzSafari', sh).onclick = e => {
+          if (!navigator.clipboard?.writeText) { e.preventDefault(); return mfpCodeSheet(); }
+          away(); navigator.clipboard.writeText(MFP_BOOKMARKLET).then(() => toast(t('Code kopiert')), () => { mfpAway = null; mfpCodeSheet(); });
+        };
+        $('#wzNext', sh).onclick = () => mfpFree(3);
+      } },
+    3: { body: `${wzDots(3)}<h2 class="wz-title">${t('Verlauf auslesen')}</h2>
+        <p class="lead">${t('Jetzt holt das Lesezeichen deinen Gewichtsverlauf.')}</p>
+        ${guideList([
+          [t('Bei MyFitnessPal anmelden'), t('Nur falls Safari noch nicht angemeldet ist.')],
+          [t('In die Adressleiste „FitScan Export“ tippen'), t('und in der Liste darunter das Lesezeichen antippen.')],
+          [t('Warten, bis „Gewichtseinträge gefunden“ erscheint'), t('Dann im Fenster auf „Kopieren“ tippen.')],
+          [t('Zurück zu FitScan wechseln'), '']])}
+        <div class="stack">${safariBtn(t('Safari öffnen'), 'wzSafari')}<button class="btn plain block" id="wzNext">${t('Schon kopiert – weiter')}</button></div>`,
+      bind: sh => { $('#wzSafari', sh).onclick = away; $('#wzNext', sh).onclick = () => mfpFree(4); } },
+    4: { body: `${wzDots(4)}<h2 class="wz-title">${t('Fast geschafft!')}</h2>
+        <p class="lead">${t('Tippe auf „Einfügen“. Falls das iPhone fragt, bestätige mit „Einfügen erlauben“. Vor dem Übernehmen siehst du eine Vorschau.')}</p>
+        <div class="stack"><button class="btn block big" id="wzPaste">${I('download')}${t('Einfügen')}</button>${filePicker(t('Gesicherte Datei auswählen'), 'plain')}</div>
+        <details class="wz-help"><summary>${t('Es hat nicht geklappt?')}</summary><ul>
+          <li>${t('Beim Antippen des Lesezeichens passiert nichts oder MyFitnessPal lädt neu:')} <button class="link-btn inline" id="wzH2">${t('Code nochmal einsetzen')}</button></li>
+          <li>${t('Meldung „nicht angemeldet“: In Safari bei MyFitnessPal anmelden und das Lesezeichen erneut antippen.')} <button class="link-btn inline" id="wzH3">${t('Zu Schritt 3')}</button></li>
+          <li>${t('Meldung „Keine Gewichtseinträge gefunden“: Tippe dort „Diagnose kopieren“ und schick sie an den Entwickler – dann wird das Lesezeichen angepasst.')}</li></ul></details>`,
+      bind: sh => { $('#wzPaste', sh).onclick = importFromClipboard; $('#wzH2', sh).onclick = () => mfpFree(2); $('#wzH3', sh).onclick = () => mfpFree(3); bindPickers(sh); } },
+  };
+  const sc = screens[step];
+  openSheet(`${head}${sc.body}`, sh => { $('#gBack', sh).onclick = back; sc.bind(sh); });
+}
+// Back from Safari: continue with the next screen.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || mfpAway == null) return;
+  const next = Math.min(mfpAway + 1, 4); mfpAway = null; setTimeout(() => mfpFree(next), 300);
+});
+// FitScan was closed by iOS while the user was in Safari: pick up where they left off (within 30 min).
+function resumeMfpWizard() {
+  const p = S.settings.importPending;
+  if (p?.app !== 'mfpw' || !p.left || Date.now() - p.left > 30 * 60e3) return false;
+  setTimeout(() => mfpFree(Math.min(p.step + 1, 4)), 500); return true;
+}
+// Fallback when the clipboard API is blocked: show the code to select and copy by hand.
+function mfpCodeSheet() {
+  openSheet(`${sheetHead(t('Code kopieren'), t('Feld antippen, „Alles auswählen“ und „Kopieren“.'))}<textarea class="code-box" id="mcCode" readonly rows="6">${esc(MFP_BOOKMARKLET)}</textarea>
+    <div class="stack"><a class="btn block" href="${MFP_SAFARI}" target="_blank" rel="noopener" id="mcGo">${I('arrowR')}${t('Safari öffnen')}</a><button class="btn plain block" id="mcBack">${t('Zurück')}</button></div>`, sh => {
+    $('#mcCode', sh).onfocus = e => e.target.select();
+    $('#mcGo', sh).onclick = () => { mfpAway = 2; mfpSetStep(2, true); };
+    $('#mcBack', sh).onclick = () => mfpFree(2);
+  });
+}
+const csvFile = text => new File([text], 'MyFitnessPal-Gewicht.csv', { type: 'text/csv' });
+async function importFromClipboard() {
+  let text = ''; try { text = await navigator.clipboard.readText(); } catch {}
+  if (/^\s*date\s*,\s*weight/i.test(text)) return importOtherApp([csvFile(text)]);
+  const why = text.startsWith('javascript:') ? t('In der Zwischenablage ist noch der Code, nicht dein Verlauf. Hast du im Fenster auf MyFitnessPal „Kopieren“ getippt?')
+    : t('FitScan konnte die Zwischenablage nicht lesen. Füge die Daten hier ein: Feld gedrückt halten › „Einfügen“.');
+  openSheet(`${sheetHead(t('Einfügen'), '')}<p class="lead">${why}</p>
+    <textarea class="code-box" id="cpIn" rows="5" placeholder="Date,Weight …"></textarea>
+    <div class="stack"><button class="btn block" id="cpGo">${t('Übernehmen')}</button><button class="btn plain block" id="cpBack">${t('Zurück zu Schritt 3')}</button></div>`, sh => {
+    $('#cpBack', sh).onclick = () => mfpFree(3);
+    $('#cpGo', sh).onclick = () => { const v = $('#cpIn', sh).value; /^\s*date\s*,\s*weight/i.test(v) ? importOtherApp([csvFile(v)]) : toast(t('Das sind keine Gewichtsdaten von MyFitnessPal')); };
   });
 }
