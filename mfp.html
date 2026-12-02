@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- The title becomes the bookmark's name, so users never have to type it. -->
+<title>FitScan Export</title>
+<meta name="theme-color" content="#2563eb">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+:root { --bg: #f2f2f7; --card: #fff; --txt: #1d1d1f; --mut: #6e6e73; --sep: #e5e5ea; --acc: #2563eb; --acc-soft: #e8effd; --ok: #16a34a; --ok-soft: #e7f6ec; --bad: #c2410c; --bad-soft: #fdf0e8; }
+@media (prefers-color-scheme: dark) { :root { --bg: #000; --card: #1c1c1e; --txt: #f5f5f7; --mut: #98989d; --sep: #38383a; --acc: #3b82f6; --acc-soft: #1a2a4a; --ok: #22c55e; --ok-soft: #12301d; --bad: #fb923c; --bad-soft: #3a2414; } }
+* { box-sizing: border-box; }
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--txt); font: 17px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+header { background: var(--acc); color: #fff; padding: calc(env(safe-area-inset-top) + 18px) 20px 18px; display: flex; align-items: center; gap: 12px; }
+header img { width: 40px; height: 40px; border-radius: 10px; }
+header b { display: block; font-size: 19px; }
+header span { font-size: 14px; opacity: .85; }
+main { max-width: 520px; margin: 0 auto; padding: 18px 16px calc(env(safe-area-inset-bottom) + 120px); }
+.bar { display: flex; gap: 6px; margin: 2px 0 6px; }
+.bar i { flex: 1; height: 5px; border-radius: 3px; background: var(--sep); }
+.bar i.done { background: var(--acc-soft); } .bar i.on { background: var(--acc); }
+.stepno { font-size: 14px; color: var(--mut); margin: 0 0 4px; }
+h1 { font-size: 26px; line-height: 1.2; letter-spacing: -.01em; margin: 0 0 8px; }
+.lead { color: var(--mut); margin: 0 0 16px; }
+ol.steps { list-style: none; margin: 0 0 18px; padding: 6px 16px; background: var(--card); border-radius: 16px; counter-reset: s; }
+ol.steps li { counter-increment: s; display: flex; gap: 12px; padding: 12px 0; }
+ol.steps li + li { border-top: .5px solid var(--sep); }
+ol.steps li::before { content: counter(s); flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--acc); color: #fff; font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+.k { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 7px; background: var(--acc-soft); color: var(--acc); font-weight: 600; font-size: 15px; white-space: nowrap; vertical-align: 1px; }
+.k svg { width: 17px; height: 17px; }
+.small { font-size: 15px; color: var(--mut); }
+.btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 54px; border: 0; border-radius: 14px; background: var(--acc); color: #fff; font-family: inherit; font-size: 18px; font-weight: 600; line-height: 1.2; text-decoration: none; padding: 12px 16px; cursor: pointer; }
+.btn.alt { background: var(--acc-soft); color: var(--acc); }
+.btn.link { background: none; color: var(--acc); font-weight: 500; font-size: 16px; min-height: 44px; }
+.stack { display: grid; gap: 10px; }
+.box { border-radius: 16px; padding: 16px; margin: 0 0 16px; }
+.box b { display: block; font-size: 18px; margin-bottom: 4px; }
+.box.ok { background: var(--ok-soft); color: var(--ok); }
+.box.ok p, .box.bad p { color: var(--txt); margin: 0; }
+.box.bad { background: var(--bad-soft); color: var(--bad); }
+.wait { display: flex; align-items: center; gap: 12px; background: var(--card); border-radius: 16px; padding: 16px; margin: 0 0 16px; color: var(--mut); }
+.wait::before { content: ""; width: 20px; height: 20px; border-radius: 50%; border: 2.5px solid var(--sep); border-top-color: var(--acc); animation: spin .9s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 24px); transform: translateX(-50%); background: rgba(30,30,30,.92); color: #fff; padding: 10px 18px; border-radius: 20px; font-size: 15px; font-weight: 600; opacity: 0; transition: opacity .2s; pointer-events: none; }
+.toast.show { opacity: 1; }
+.tip { font-size: 14px; color: var(--mut); text-align: center; margin: 18px 0 0; }
+</style>
+</head>
+<body>
+<header><img src="icons/icon-192.png" alt=""><div><b>FitScan Export</b><span id="sub"></span></div></header>
+<main id="app"></main>
+<div class="toast" id="toast"></div>
+<script src="mfpgrab.js"></script>
+<script>
+'use strict';
+/* Step-by-step helper that runs in Safari, next to MyFitnessPal. It sets up the "FitScan Export" bookmark,
+   tests it on this very page (the bookmark calls window.fitscanBookmarkOk), and only then sends the user to MyFitnessPal. */
+const EN = !/^de\b/i.test(navigator.language || 'de');
+const L = (de, en) => EN ? en : de;
+const SVG = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const ICON = {
+  share: SVG('<path d="M12 3.5v11M8 7l4-3.5L16 7"/><path d="M8.5 10.5h-2A1.5 1.5 0 0 0 5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12a1.5 1.5 0 0 0-1.5-1.5h-2"/>'),
+  book: SVG('<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H19v14H5.5A1.5 1.5 0 0 0 4 19.5z"/><path d="M4 19.5A1.5 1.5 0 0 0 5.5 21H19v-3"/><path d="M8.5 8h6"/>'),
+  menu: SVG('<path d="M5 7h14M5 12h14M5 17h14"/>'),
+};
+const k = s => `<span class="k">${s}</span>`;
+const MENU = k(ICON.menu), SHARE = k(ICON.share), BOOK = k(ICON.book), NAME = k('FitScan Export');
+// Where bookmarks live differs between iOS versions and Safari layouts, so name every way in.
+const OPENBM = L(`${MENU} antippen, im Menü <b>nach unten scrollen</b> › <b>„Lesezeichen“</b>.<div class="small">Steht es dort nicht: neuen Tab öffnen und dort auf „Lesezeichen anzeigen“ bzw. ${BOOK} tippen. Ältere iPhones: ${BOOK} unten.</div>`,
+  `Tap ${MENU}, <b>scroll down</b> in the menu › <b>“Bookmarks”</b>.<div class="small">Not there? Open a new tab and tap “Show Bookmarks” or ${BOOK}. Older iPhones: ${BOOK} at the bottom.</div>`);
+const RUNBM = L(`Tippe oben bzw. unten in die <b>Adressleiste</b>, schreib <b>FitScan Export</b> und tippe in der Liste auf das Lesezeichen ${NAME}.<div class="small">Oder über die Lesezeichen-Liste: ${NAME} einfach antippen.</div>`,
+  `Tap the <b>address bar</b>, type <b>FitScan Export</b> and tap the bookmark ${NAME} in the list.<div class="small">Or from the bookmarks list: just tap ${NAME}.</div>`);
+const KEY = 'fitscan.mfpHelper', TOTAL = 5;
+let st = {}; try { st = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
+const $ = s => document.querySelector(s);
+const toast = s => { const t = $('#toast'); t.textContent = s; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2200); };
+const copy = async txt => { try { await navigator.clipboard.writeText(txt); return true; } catch (e) {
+  const ta = document.createElement('textarea'); ta.value = txt; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.appendChild(ta);
+  ta.select(); ta.setSelectionRange(0, txt.length); let ok = false; try { ok = document.execCommand('copy'); } catch (e2) {} ta.remove(); return ok; } };
+
+// Opened from FitScan: ?start=1 (set up) or ?start=data (bookmark exists). Clean the URL right away,
+// so a bookmark added on this page never carries the parameter.
+const q = new URLSearchParams(location.search);
+if (q.has('start')) { const m = q.get('start'); if (m !== 'resume' || !st.step) st = { step: m === 'data' ? 5 : 1 }; st.armed = 0; save(); history.replaceState(null, '', location.pathname); }
+if (!st.step) st.step = 1;
+// The page loaded while we were waiting for the test tap: the bookmark only reloaded this page,
+// so it still holds the normal address instead of the code.
+let failedTest = st.step === 4 && st.armed && Date.now() - st.armed < 20 * 60e3;
+
+window.fitscanBookmarkOk = () => { st = { step: 5, ok: true }; save(); render(); toast(L('✓ Lesezeichen funktioniert', '✓ Bookmark works')); };
+const go = step => { failedTest = false; st.step = step; st.armed = step === 4 ? Date.now() : 0; save(); render(); scrollTo(0, 0); };
+
+const SCREENS = {
+  1: () => `
+    <h1>${L('Lesezeichen anlegen', 'Add a bookmark')}</h1>
+    <p class="lead">${L('Lass diese Seite offen – sie zeigt dir jeden Schritt. Zuerst speicherst du sie als Lesezeichen:', 'Keep this page open – it shows you every step. First, save it as a bookmark:')}</p>
+    <ol class="steps">
+      <li><div>${L(`Tippe unten in der Adressleiste auf ${MENU}.`, `Tap ${MENU} in the address bar at the bottom.`)}<div class="small">${L(`Ältere iPhones: unten auf ${SHARE}.`, `Older iPhones: ${SHARE} at the bottom.`)}</div></div></li>
+      <li><div>${L('Tippe auf <b>„Zu Lesezeichen hinzufügen“</b>.', 'Tap <b>“Add to Bookmarks”</b>.')}<div class="small">${L('Ältere iPhones: im Teilen-Menü nach unten scrollen › „Lesezeichen hinzufügen“.', 'Older iPhones: scroll down in the Share menu › “Add Bookmark”.')}</div></div></li>
+      <li><div>${L(`Der Name ${NAME} steht schon drin. Tippe auf <b>„Sichern“</b>.`, `The name ${NAME} is already filled in. Tap <b>“Save”</b>.`)}</div></li>
+    </ol>
+    <p class="small">${L(`Du hast schon ein Lesezeichen ${NAME} von früher? Dann <b>kein neues anlegen</b> – tippe einfach auf „Erledigt – weiter“. In Schritt 3 wird es repariert.`, `Already have a ${NAME} bookmark from before? Then <b>don’t add a new one</b> – just tap “Done – next”. Step 3 fixes it.`)}</p>
+    <div class="stack"><button class="btn" id="next">${L('Erledigt – weiter', 'Done – next')}</button></div>`,
+  2: () => `
+    <h1>${L('Code kopieren', 'Copy the code')}</h1>
+    <p class="lead">${L('Das Lesezeichen bekommt gleich einen kleinen Code. Er liest später deinen Gewichtsverlauf aus – nur hier in Safari, nichts geht an fremde Server.', 'The bookmark gets a small code. Later it reads your weight history – only here in Safari, nothing goes to other servers.')}</p>
+    <div class="stack"><button class="btn" id="copy">${L('Code kopieren', 'Copy code')}</button></div>`,
+  3: () => `
+    <h1>${L('Code ins Lesezeichen einsetzen', 'Put the code into the bookmark')}</h1>
+    <p class="lead">${L('Der Code ist kopiert. Jetzt ersetzt du damit die Adresse des Lesezeichens:', 'The code is copied. Now replace the bookmark’s address with it:')}</p>
+    <ol class="steps">
+      <li><div>${L('Öffne deine Lesezeichen:', 'Open your bookmarks:')} ${OPENBM}</div></li>
+      <li><div>${L(`Halte ${NAME} gedrückt und tippe auf <b>„Bearbeiten“</b>.`, `Touch and hold ${NAME} and tap <b>“Edit”</b>.`)}</div></li>
+      <li><div>${L('Tippe ins <b>zweite Feld</b> (die Adresse, beginnt mit „https://“) und lösche es mit ⓧ.', 'Tap the <b>second field</b> (the address, starting with “https://”) and clear it with ⓧ.')}</div></li>
+      <li><div>${L('Halte das leere Feld gedrückt und tippe auf <b>„Einfügen“</b>.', 'Press and hold the empty field and tap <b>“Paste”</b>.')}<div class="small">${L('Die Adresse beginnt jetzt mit „javascript:“.', 'The address now starts with “javascript:”.')}</div></div></li>
+      <li><div>${L('Tippe auf <b>„Fertig“</b> und schließe die Lesezeichen.', 'Tap <b>“Done”</b> and close the bookmarks.')}</div></li>
+    </ol>
+    <div class="stack"><button class="btn" id="next">${L('Erledigt – jetzt testen', 'Done – test it')}</button><button class="btn link" id="recopy">${L('Code nochmal kopieren', 'Copy the code again')}</button></div>`,
+  4: () => `
+    <h1>${L('Kurzer Test', 'Quick test')}</h1>
+    ${failedTest ? `<div class="box bad"><b>${L('Das war noch nicht der Code', 'That wasn’t the code yet')}</b><p>${L('Das Lesezeichen hat nur diese Seite neu geladen. Seine Adresse ist also noch die normale Internetadresse. Kopiere den Code nochmal und ersetze die Adresse wie in Schritt 3.', 'The bookmark only reloaded this page, so its address is still the normal web address. Copy the code again and replace the address as in step 3.')}</p></div>` : ''}
+    <p class="lead">${L('Tippe jetzt einmal auf das Lesezeichen – hier auf dieser Seite:', 'Now tap the bookmark once – here on this page:')}</p>
+    <ol class="steps"><li><div>${RUNBM}</div></li></ol>
+    <div class="wait">${L('Warte auf das Lesezeichen … Wenn alles stimmt, geht es hier sofort weiter.', 'Waiting for the bookmark … If everything is right, it continues here right away.')}</div>
+    <div class="stack">${failedTest ? `<button class="btn" id="fix">${L('Code kopieren & Schritt 3 wiederholen', 'Copy code & repeat step 3')}</button>` : `<button class="btn link" id="back3">${L('Zurück zu Schritt 3', 'Back to step 3')}</button>`}</div>`,
+  5: () => `
+    ${st.ok ? `<div class="box ok"><b>✓ ${L('Lesezeichen funktioniert!', 'Bookmark works!')}</b><p>${L('Die Einrichtung ist geschafft. Ab jetzt reicht dieser letzte Schritt.', 'Setup is done. From now on, this last step is all it takes.')}</p></div>` : ''}
+    <h1>${L('Gewicht von MyFitnessPal holen', 'Get your weight from MyFitnessPal')}</h1>
+    <ol class="steps">
+      <li><div>${L('Tippe unten auf <b>„MyFitnessPal öffnen“</b>. Es öffnet sich in einem neuen Tab, diese Seite bleibt offen.', 'Tap <b>“Open MyFitnessPal”</b> below. It opens in a new tab, this page stays open.')}</div></li>
+      <li><div>${L('Melde dich dort an, falls du gefragt wirst.', 'Log in there if asked.')}</div></li>
+      <li><div>${L('Tippe dort wieder auf das Lesezeichen:', 'Tap the bookmark again there:')} ${RUNBM}</div></li>
+      <li><div>${L('Ein FitScan-Fenster liest deinen Verlauf und führt dich zu Ende: <b>„Kopieren“</b> antippen, dann zurück zur FitScan-App.', 'A FitScan window reads your history and guides you to the end: tap <b>“Kopieren”</b> (copy), then go back to the FitScan app.')}</div></li>
+    </ol>
+    <div class="stack"><a class="btn" href="https://www.myfitnesspal.com/" target="_blank" rel="noopener">${L('MyFitnessPal öffnen', 'Open MyFitnessPal')}</a>
+      <button class="btn link" id="redo">${L('Lesezeichen neu einrichten', 'Set up the bookmark again')}</button></div>`,
+};
+
+function render() {
+  const n = st.step;
+  $('#sub').textContent = L('Gewicht aus MyFitnessPal holen', 'Get your weight from MyFitnessPal');
+  $('#app').innerHTML = `<div class="bar">${Array.from({ length: TOTAL }, (_, i) => `<i class="${i + 1 < n ? 'done' : i + 1 === n ? 'on' : ''}"></i>`).join('')}</div>
+    <p class="stepno">${L(`Schritt ${n} von ${TOTAL}`, `Step ${n} of ${TOTAL}`)}</p>${SCREENS[n]()}
+    <p class="tip">${L('Kein Konto-Passwort nötig – alles läuft mit deiner Anmeldung hier in Safari.', 'No password needed – everything runs with your login here in Safari.')}</p>`;
+  const on = (id, fn) => { const el = $('#' + id); if (el) el.onclick = fn; };
+  const copyCode = async next => { if (await copy(MFP_BOOKMARKLET)) { toast(L('✓ Code kopiert', '✓ Code copied')); go(next); } else toast(L('Kopieren ging nicht – bitte nochmal tippen', 'Copy failed – please tap again')); };
+  on('next', () => go(n + 1));
+  on('copy', () => copyCode(3));
+  on('recopy', () => copyCode(3));
+  on('fix', () => copyCode(3));
+  on('back3', () => go(3));
+  on('redo', () => go(1));
+}
+if (st.step === 4 && !failedTest) st.armed = Date.now(), save();
+render();
+</script>
+</body>
+</html>
