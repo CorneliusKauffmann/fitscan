@@ -18,6 +18,8 @@ function renderDiary(v) {
 
   if (!S.profile) html += `<button class="card banner" id="setupBanner"><span class="banner-ic">${I('target')}</span><span class="grow"><b>${t('Ziele festlegen')}</b><span class="sub">${t('Persönliche Kalorien- und Makroziele in einer Minute')}</span></span>${I('chevR', 'chev')}</button>`;
   else if (d === today() && checkinDue()) html += `<button class="card banner" id="ciBanner"><span class="banner-ic">${I('calendar')}</span><span class="grow"><b>${t('Wöchentlicher Check-in')}</b><span class="sub">${t('Ziele an deinen echten Verbrauch anpassen')}</span></span>${I('chevR', 'chev')}</button>`;
+  if (d === today() && importPending()) html += `<div class="card banner"><button class="banner-main" id="imBanner"><span class="banner-ic">${I('download')}</span><span class="grow"><b>${t('MyFitnessPal-Import fortsetzen')}</b><span class="sub">${t('E-Mail mit dem Export angekommen? Dann jetzt die Datei auswählen.')}</span></span></button><button class="icon-plain" id="imBannerX" aria-label="${t('Schließen')}">${I('x')}</button></div>`;
+  else if (d === today() && backupDue()) html += `<div class="card banner"><button class="banner-main" id="bkBanner"><span class="banner-ic">${I('download')}</span><span class="grow"><b>${t('Backup sichern')}</b><span class="sub">${t('Deine Daten liegen nur auf diesem Gerät. Sichere sie in iCloud Drive – dauert 10 Sekunden.')}</span></span></button><button class="icon-plain" id="bkBannerX" aria-label="${t('Später')}">${I('x')}</button></div>`;
 
   const mrow = (k, l) => { const over = tt[k] > g[k] * 1.05;
     return `<div class="mrow"><div class="lbl"><span>${t(l)}</span><span class="val${over ? ' over' : ''}"><b>${r0(tt[k])}</b> / ${g[k]} g</span></div><div class="bar"><i style="width:${Math.min(100, g[k] ? tt[k] / g[k] * 100 : 0)}%;background:var(--${k})"></i></div></div>`; };
@@ -34,7 +36,7 @@ function renderDiary(v) {
     html += `<section class="card meal"><header class="card-h"><h3>${t(name)}</h3><span class="card-v">${me.length ? de(kc) + ' kcal' : ''}</span></header>
       ${me.length ? `<div class="list">${me.map(entryRow).join('')}</div>` : ''}
       <footer class="meal-f"><button class="link-btn" data-add="${id}">${I('plus')}${t('Hinzufügen')}</button>${canCopy ? `<button class="link-btn quiet" data-copy="${id}">${t('Wie gestern')}</button>` : ''}<span class="grow"></span>
-      <button class="icon-plain" data-quick="${id}" aria-label="${t('Schnelleintrag')}" title="${t('Schnelleintrag')}">${I('zap')}</button><button class="icon-plain" data-mscan="${id}" aria-label="${t('Scannen')}" title="${t('Scannen')}">${I('scan')}</button></footer></section>`;
+      ${me.length ? `<button class="icon-plain" data-share="${id}" aria-label="${t('Teilen')}" title="${t('Teilen')}">${I('share')}</button>` : ''}<button class="icon-plain" data-quick="${id}" aria-label="${t('Schnelleintrag')}" title="${t('Schnelleintrag')}">${I('zap')}</button><button class="icon-plain" data-mscan="${id}" aria-label="${t('Scannen')}" title="${t('Scannen')}">${I('scan')}</button></footer></section>`;
   }
 
   if (S.settings.showWater) html += waterCard(d);
@@ -48,12 +50,15 @@ function renderDiary(v) {
   $$('[data-day]', v).forEach(b => b.onclick = () => { ui.date = b.dataset.day; render(); });
   if ($('#setupBanner')) $('#setupBanner').onclick = () => onboarding(1);
   if ($('#ciBanner')) $('#ciBanner').onclick = checkinSheet;
+  if ($('#imBanner')) { $('#imBanner').onclick = () => mfpGuide(2); $('#imBannerX').onclick = () => { setPending(null); rerender(); }; }
+  if ($('#bkBanner')) { $('#bkBanner').onclick = exportBackup; $('#bkBannerX').onclick = () => { S.settings.backupNag = today(); save(); rerender(); }; }
   $('#sum').onclick = () => dayDetailSheet(d);
   $('#sum').onkeydown = e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), dayDetailSheet(d));
   if ($('#copyDay')) $('#copyDay').onclick = () => copyEntries(S.entries[addDays(d, -1)], d);
   $$('[data-add]', v).forEach(b => b.onclick = () => go('library', { targetMeal: b.dataset.add, query: '' }));
   $$('[data-copy]', v).forEach(b => b.onclick = () => copyEntries((S.entries[addDays(d, -1)] || []).filter(e => e.meal === b.dataset.copy), d));
   $$('[data-quick]', v).forEach(b => b.onclick = () => quickAddSheet(b.dataset.quick));
+  $$('[data-share]', v).forEach(b => b.onclick = () => shareMeal(d, b.dataset.share));
   $$('[data-mscan]', v).forEach(b => b.onclick = () => { ui.targetMeal = b.dataset.mscan; openScanner(); });
   $$('[data-eid]', v).forEach(el => el.onclick = () => { const e = es.find(x => x.id === el.dataset.eid); if (!e) return; e.quick ? quickAddSheet(e.meal, e) : foodSheet(e.food, { entry: e, date: d }); });
   $('#dWeight').onclick = () => weightSheet(d);

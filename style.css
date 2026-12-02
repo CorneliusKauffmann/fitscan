@@ -187,6 +187,19 @@ input[type=range] { width: 100%; accent-color: var(--acc); margin: 0; }
 .row-item.iconed .sub { line-height: 1.4; margin-top: 2px; }
 .banner-ic { width: 36px; height: 36px; border-radius: 50%; background: var(--acc-soft); color: var(--acc); display: flex; align-items: center; justify-content: center; flex: none; }
 .banner-ic .ic { width: 19px; height: 19px; }
+.banner-main { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.banner .icon-plain { color: var(--mut); margin: -8px -8px -8px 0; }
+/* Guided import: numbered steps and highlighted tap paths */
+.guide { list-style: none; margin: 0 0 12px; padding: 6px 16px; }
+.g-step { display: flex; gap: 12px; padding: 10px 0; }
+.g-step + .g-step { border-top: .5px solid var(--sep); }
+.g-step b { display: block; font-size: 15px; font-weight: 600; line-height: 1.35; }
+.g-step .sub { font-size: 13.5px; color: var(--mut); line-height: 1.5; margin-top: 3px; white-space: normal; }
+.g-n { width: 24px; height: 24px; border-radius: 50%; background: var(--acc); color: #fff; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none; margin-top: 1px; }
+.tap-path { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 3px; margin: 3px 0; }
+.tap { display: inline-block; padding: 1px 8px; border-radius: 7px; background: var(--acc-soft); color: var(--acc); font-size: 13px; font-weight: 600; line-height: 1.6; white-space: nowrap; }
+.tap-sep { width: 13px; height: 13px; color: var(--mut2); stroke-width: 2.2; }
+.link-btn.inline { display: inline; padding: 0; font-size: inherit; }
 .badge { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--acc); color: #fff; }
 .summary { cursor: pointer; padding: 18px; }
 .sum-top { display: flex; align-items: center; gap: 22px; }
@@ -285,6 +298,11 @@ input[type=range] { width: 100%; accent-color: var(--acc); margin: 0; }
 .amount { display: grid; grid-template-columns: 112px 1fr; gap: 8px; }
 .amount .qty { text-align: center; font-size: 18px; font-weight: 600; }
 .presets { margin: 10px -20px 14px; padding: 0 20px; }
+.row-item.shared-item { --inset: 68px; }
+.share-hint { margin-bottom: 14px; }
+.share-hint b { display: block; font-size: 15px; font-weight: 600; }
+.share-hint p { margin: 4px 0 12px; font-size: 14px; line-height: 1.45; color: var(--mut); }
+.share-per { margin: -6px 4px 12px; }
 .presets .chip { height: 30px; font-size: 13.5px; }
 .ntable .row-item { min-height: 42px; padding-top: 9px; padding-bottom: 9px; }
 .ntable .row-val { width: 76px; text-align: right; font-size: 14px; }
@@ -405,3 +423,4 @@ a.btn { text-decoration: none; }
   .ring .big { font-size: 25px; }
   .row-item .seg { min-width: 150px; }
 }
+.sh-head .g-back { margin: -6px 2px 0 -10px; }

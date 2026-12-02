@@ -15,6 +15,7 @@ FitScan is an installable web app (PWA) for tracking calories, macros and body w
 - **Weekly check-in (MacroFactor-style):** recalculates your expenditure from intake and trend weight and suggests new calorie/macro targets – accept or keep
 - **Unlimited barcode scanning** (EAN/UPC) via camera (native `BarcodeDetector`, bundled zxing-wasm fallback, e.g. on iPhone), photo or manual entry. Only the viewfinder area is read, check digits are verified and a code must be read twice, so lot and carton codes are ignored; continuous autofocus, zoom slider, low-light hint. **Continuous scan mode** adds products directly; beep + vibration, torch when supported; **scan history** works offline
 - **Fast logging:** quick add of kcal/macros (editable later), multi-select add, portion presets (½/1/2 servings, grams, "same as last time"), copy a meal or all of yesterday, per-meal scan button, **undo** for every add, copy and delete
+- **Share a meal or recipe:** send it as a link (e.g. via iMessage) – the dish is packed into the link itself, nothing is uploaded. The receiver opens the link or taps *Foods → Paste shared dish* in the app, picks the amount (½× to 2×) and meal, and adds it to the diary or saves it as a recipe
 - **Big food library:** Open Food Facts search with smarter ranking (exact/brand matches, German products, complete data, your recents & favorites), **500+ built-in foods offline**, custom foods, recipes
 - **Nutri-Score & NOVA** badges, **micronutrients** (vitamins, minerals, sodium, saturated fat… where OFF has data) per product and per day
 - **Diary** with week strip, calorie ring, macro bars, logging streak, **water tracker** and **intermittent fasting timer** (both can be switched off)
@@ -24,6 +25,17 @@ FitScan is an installable web app (PWA) for tracking calories, macros and body w
 - **Import from other apps:** weight history, body measurements and daily nutrition from MyFitnessPal (export ZIP/CSV), Apple Health (`export.zip`/`export.xml`), Withings, Fitbit, Google Fit or any CSV/JSON with a date and weight column – units and date formats are detected, a preview shows what will be added, existing entries are kept, and the import can be undone
 - **Backup** (JSON import/export), CSV export (diary; weight + water + measurements), delete all data – custom foods and recipes can be edited from their detail sheet
 - **Clean, minimal design** in light, dark or automatic mode; **German & English UI** (auto-detected, switch in Profile); works offline – no account, no paywall, no tracking
+
+## Install on iPhone
+1. Open https://corneliuskauffmann.github.io/fitscan/ in **Safari**.
+2. Tap **Share** – in the newer Safari layout it sits in the menu behind **≡** next to the address.
+3. Choose **Add to Home Screen**, keep **Open as Web App** switched on, tap **Add**.
+4. From now on, open FitScan from the home screen icon: it runs full-screen like a normal app, without the Safari bar.
+
+Data entered in a Safari tab is kept apart from the home screen app – move it with *Export backup* / *Import backup*.
+
+## Your data
+Everything is stored only on your device – no upload, no account. **Deleting the home screen icon deletes your data**, and it may not carry over to a new phone. Export a backup regularly: **Profile → Export backup → Save to Files → iCloud Drive**, and restore it with **Import backup**.
 
 ## Run locally
 Any static server works, e.g. `python3 -m http.server 8000` → http://localhost:8000. Camera scanning requires HTTPS or localhost.

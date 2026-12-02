@@ -122,7 +122,6 @@ function readTable(rows, res, fname = '') {
   const kc = col(/^(calories|kalorien|energy|energie|kcal)\b/), pc = col(/^protein/), cc = col(/^(carbohydrates|carbs|kohlenhydrate)/), fc = col(/^(fat|fett)\b(?! ?%| ?ratio| ?mass)/);
   if (kc >= 0 && [pc, cc, fc].filter(x => x >= 0).length >= 2) { // nutrition table
     const mc = col(/^(meal|mahlzeit)/), fib = col(/^(fiber|fibre|ballaststoffe)/), sug = col(/^(sugar|zucker)/), na = col(/^(sodium|natrium)/), naG = na >= 0 && /\(g\)/.test(H[na]);
-    const mealOf = s => /break|früh|frueh|morning/i.test(s) ? 'breakfast' : /lunch|mittag/i.test(s) ? 'lunch' : /dinner|abend|supper/i.test(s) ? 'dinner' : 'snacks';
     for (const r of data) { const dt = parse(r[dc]); if (!dt) continue; const v = i => i >= 0 ? Math.max(0, numCell(r[i]) || 0) : 0;
       const n = { kcal: v(kc), p: v(pc), c: v(cc), f: v(fc), fib: v(fib), sug: v(sug), salt: v(na) * 2.5 / (naG ? 1 : 1000) };
       if (n.kcal > 0 || n.p + n.c + n.f > 0) res.food.push({ d: dt.d, meal: mc >= 0 ? mealOf(r[mc] || '') : 'snacks', n }); }
@@ -160,24 +159,57 @@ function readJSON(text, res, fname) {
 }
 
 // Apple Health export.xml can be hundreds of MB – scan it as a stream.
+// Besides weight and body measurements it reads nutrition that apps such as MyFitnessPal write to Health.
+const HK_DIET = { DietaryEnergyConsumed: 'kcal', DietaryProtein: 'p', DietaryCarbohydrates: 'c', DietaryFatTotal: 'f', DietaryFiber: 'fib', DietarySugar: 'sug', DietarySodium: 'salt' };
+const mealOf = s => /break|früh|frueh|morning/i.test(s) ? 'breakfast' : /lunch|mittag/i.test(s) ? 'lunch' : /dinner|abend|supper/i.test(s) ? 'dinner' : 'snacks';
+const mealAt = time => { const h = +time.slice(0, 2) + time.slice(3, 5) / 60; return h < 10.5 ? 'breakfast' : h < 15 ? 'lunch' : h >= 17 && h < 22 ? 'dinner' : 'snacks'; };
+const xmlText = s => String(s ?? '').replace(/&(amp|apos|quot|lt|gt);/g, (_, e) => ({ amp: '&', apos: "'", quot: '"', lt: '<', gt: '>' }[e]));
 async function readHealthXml(stream, res) {
-  const rd = stream.pipeThrough(new TextDecoderStream()).getReader(), n0 = res.w.length + res.m.length, RE = /<Record type="HKQuantityTypeIdentifier(BodyMass|BodyFatPercentage|WaistCircumference)"[^>]*>/g;
+  const rd = stream.pipeThrough(new TextDecoderStream()).getReader(), n0 = res.w.length + res.m.length;
+  const RE = /<Record type="HKQuantityTypeIdentifier(BodyMass|BodyFatPercentage|WaistCircumference|Dietary(?:EnergyConsumed|Protein|Carbohydrates|FatTotal|Fiber|Sugar|Sodium))"[^>]*>/g;
   const attr = (tag, a) => (new RegExp(`\\s${a}="([^"]*)"`).exec(tag) || [])[1];
+  const diet = new Map(); // `day|source` → [{ meal, time, key, v }]
   let buf = '';
   for (;;) {
     const { value, done } = await rd.read(); if (value) buf += value;
-    let m, end = 0; RE.lastIndex = 0;
-    while ((m = RE.exec(buf))) { end = RE.lastIndex;
+    let m, end = 0, hold = -1; RE.lastIndex = 0;
+    while ((m = RE.exec(buf))) {
+      let body = '';
+      if (m[1][0] === 'D' && !m[0].endsWith('/>')) { // nutrition records carry the meal in <MetadataEntry> children
+        const close = buf.indexOf('</Record>', RE.lastIndex);
+        if (close < 0 && !done) { hold = m.index; break; }
+        if (close >= 0) { body = buf.slice(RE.lastIndex, close); RE.lastIndex = close + 9; }
+      }
+      end = RE.lastIndex;
       const sd = attr(m[0], 'startDate') || '', d = validYMD(+sd.slice(0, 4), +sd.slice(5, 7), +sd.slice(8, 10)), x = numCell(attr(m[0], 'value')), u = (attr(m[0], 'unit') || '').toLowerCase();
       if (!d || !(x > 0)) continue; const k = /\d\d:\d\d:\d\d/.exec(sd.slice(10))?.[0] || '~';
       if (m[1] === 'BodyMass') res.w.push({ d, k, v: x, u: u === 'lb' ? 'lb' : u === 'st' ? 'st' : u === 'g' ? 'g' : 'kg' });
       else if (m[1] === 'BodyFatPercentage') res.m.push({ d, k, key: 'bf', v: x <= 1 ? x * 100 : x, u: '%' });
-      else res.m.push({ d, k, key: 'waist', v: x, u: u === 'in' ? 'in' : u === 'm' ? 'm' : 'cm' });
+      else if (m[1] === 'WaistCircumference') res.m.push({ d, k, key: 'waist', v: x, u: u === 'in' ? 'in' : u === 'm' ? 'm' : 'cm' });
+      else {
+        const key = HK_DIET[m[1]], g = u === 'mg' ? x / 1000 : u === 'mcg' || u === 'µg' ? x / 1e6 : x;
+        const v = key === 'kcal' ? (u === 'kj' ? x / 4.184 : x) : key === 'salt' ? (u === 'g' ? x : x / 1000) * 2.5 : g;
+        let meal = null;
+        for (const [, mk, mv] of body.matchAll(/<MetadataEntry key="([^"]*)" value="([^"]*)"/g)) if (/meal|mahlzeit/i.test(mk) || /breakfast|lunch|dinner|snack/i.test(mv)) { meal = mealOf(mv); break; }
+        const id = d + '|' + xmlText(attr(m[0], 'sourceName') || 'Apple Health');
+        (diet.get(id) || diet.set(id, []).get(id)).push({ meal, time: k, key, v });
+      }
     }
     if (done) break;
-    const cut = buf.lastIndexOf('<'); buf = buf.slice(Math.max(end, cut));
+    buf = hold >= 0 ? buf.slice(hold) : buf.slice(Math.max(end, buf.lastIndexOf('<')));
   }
-  if (res.w.length + res.m.length > n0) res.src.add('Apple Health');
+  // Several apps may write nutrition for the same day – keep the one that logged the most calories, so nothing is counted twice.
+  const best = new Map();
+  for (const [id, recs] of diet) { const d = id.slice(0, 10), src = id.slice(11), kcal = recs.reduce((a, r) => a + (r.key === 'kcal' ? r.v : 0), 0);
+    if (!best.has(d) || kcal > best.get(d).kcal) best.set(d, { src, recs, kcal }); }
+  for (const [d, { src, recs }] of best) {
+    // Without meal metadata the time of day decides – unless the app wrote everything at one time (a daily total).
+    const byTime = new Set(recs.map(r => r.time)).size > 1, meals = {};
+    for (const r of recs) { const meal = r.meal || (byTime && r.time !== '~' ? mealAt(r.time) : 'snacks'); const n = meals[meal] ||= {}; n[r.key] = (n[r.key] || 0) + r.v; }
+    for (const [meal, n] of Object.entries(meals)) if (n.kcal > 0 || (n.p || 0) + (n.c || 0) + (n.f || 0) > 0) res.food.push({ d, meal, n });
+    res.src.add(src);
+  }
+  if (res.w.length + res.m.length > n0 || best.size) res.src.add('Apple Health');
 }
 
 async function readImportFiles(files, onProgress = () => {}) {
@@ -221,20 +253,101 @@ function mergeImport(res, wu) {
 }
 
 // ---------- UI ----------
+// A guided import: pick the app, then follow numbered steps that show exactly where to tap.
+// Waiting for the MyFitnessPal email is remembered (S.settings.importPending), so the diary can offer to continue later.
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const MFP_URL = 'https://www.myfitnesspal.com/';
+const IMPORT_ACCEPT = '.zip,.csv,.txt,.tsv,.json,.xml,application/zip,text/csv,application/json,text/xml';
+let importBack = () => importHelpSheet();
+const tapPath = (...steps) => `<span class="tap-path">${steps.map(s => `<span class="tap">${s}</span>`).join(I('chevR', 'tap-sep'))}</span>`;
+const gStep = (n, title, body = '') => `<li class="g-step"><span class="g-n">${n}</span><div class="grow"><b>${title}</b>${body ? `<div class="sub">${body}</div>` : ''}</div></li>`;
+const guideList = steps => `<ol class="card guide">${steps.map((s, i) => gStep(i + 1, ...s)).join('')}</ol>`;
+const guideHead = (title, sub) => sheetHead(title, sub).replace('<header class="sh-head">', `<header class="sh-head"><button class="icon-plain g-back" id="gBack" aria-label="${t('Zurück')}">${I('chevL')}</button>`);
+const filePicker = (label = t('Datei auswählen'), cls = '') => `<label class="btn block ${cls}">${I('upload')}${label}<input type="file" class="imFile" accept="${IMPORT_ACCEPT}" multiple hidden></label>`;
+const bindPickers = sh => $$('.imFile', sh).forEach(i => i.onchange = e => { const fs = [...e.target.files]; e.target.value = ''; importOtherApp(fs); });
+const importPending = () => { const p = S.settings.importPending; return p && daysBetween(p.at, today()) <= 14 ? p : null; };
+const setPending = app => { S.settings.importPending = app ? { app, at: today() } : null; save(); };
+
 function importHelpSheet() {
-  const step = (icon, title, text) => `<div class="row-item iconed"><span class="row-ic">${I(icon)}</span><span class="grow"><span class="nm">${title}</span><span class="sub">${text}</span></span></div>`;
-  openSheet(`${sheetHead(t('Aus anderer App importieren'), t('Wähle die Export-Datei deiner alten App – ZIP-Dateien musst du nicht entpacken.'))}
-    <div class="card list">${step('apple', 'Apple Health', t('Health-App → Profilbild oben rechts → „Alle Gesundheitsdaten exportieren“ → „In Dateien sichern“. Enthält auch Gewichte, die MyFitnessPal oder deine Waage an Health übertragen haben.'))}
-    ${step('scale', 'MyFitnessPal', t('Datenexport in MyFitnessPal anfordern. Die Datei aus der E-Mail über Teilen → „In Dateien sichern“ ablegen.'))}
-    ${step('file', t('Andere Apps'), t('Withings, Fitbit, Google Fit oder jede CSV-Datei mit Datum und Gewicht.'))}</div>
-    <p class="hint">${t('Es wird nichts gelöscht: Die Daten werden zu deinen bestehenden Einträgen hinzugefügt. Vor dem Übernehmen siehst du eine Vorschau.')}</p>
-    <div class="stack"><label class="btn block">${I('upload')}${t('Datei auswählen')}<input type="file" id="imOther" accept=".zip,.csv,.txt,.tsv,.json,.xml,application/zip,text/csv,application/json,text/xml" multiple hidden></label></div>`, sh => {
-    $('#imOther', sh).onchange = e => { const fs = [...e.target.files]; e.target.value = ''; importOtherApp(fs); };
+  importBack = importHelpSheet;
+  const p = importPending();
+  openSheet(`${sheetHead(t('Aus anderer App importieren'), t('Von welcher App kommen deine Daten?'))}
+    ${p?.app === 'mfp' ? `<button class="card banner" id="imResume"><span class="banner-ic">${I('download')}</span><span class="grow"><b>${t('MyFitnessPal-Import fortsetzen')}</b><span class="sub">${t('E-Mail mit dem Export angekommen? Dann jetzt die Datei auswählen.')}</span></span>${I('chevR', 'chev')}</button>` : ''}
+    <div class="card list">${navRow('imMfp', 'utensils', 'MyFitnessPal', t('Ernährung, Gewicht und Körpermaße – Export per E-Mail'))}
+      ${navRow('imHealth', 'heart', 'Apple Health', t('Kostenlos – auch für MyFitnessPal ohne Premium'))}
+      ${navRow('imFileGuide', 'file', t('Andere App oder Datei'), t('Withings, Fitbit, Google Fit, Lose It!, CSV …'))}</div>
+    <p class="hint">${t('Es wird nichts gelöscht: Die Daten werden zu deinen bestehenden Einträgen hinzugefügt. Vor dem Übernehmen siehst du eine Vorschau.')}</p>`, sh => {
+    if ($('#imResume', sh)) $('#imResume', sh).onclick = () => mfpGuide(2);
+    $('#imMfp', sh).onclick = () => mfpGuide(p?.app === 'mfp' ? 2 : 1);
+    $('#imHealth', sh).onclick = healthGuide;
+    $('#imFileGuide', sh).onclick = fileGuide;
+  });
+}
+
+function mfpGuide(step = 1) {
+  importBack = () => mfpGuide(step);
+  if (step === 1) {
+    openSheet(`${guideHead('MyFitnessPal', t('Schritt 1 von 2 · Export anfordern'))}
+      ${guideList([
+        [t('MyFitnessPal im Browser öffnen und anmelden'), t('Der Export klappt am zuverlässigsten über die Website, nicht in der App.')],
+        [t('Datenexport öffnen'), `${tapPath(t('Einstellungen'), t('Daten exportieren'))}<br>${t('Je nach Version heißt der Punkt auch „Export Data“ oder „Download Your Data“. Tipp: In Safari {aa} › „Auf Seite suchen“ › „Export“.', { aa: '<span class="tap">aA</span>' })}`],
+        [t('Zeitraum so weit zurück wie möglich wählen und Export starten'), t('MyFitnessPal schickt dir dann eine E-Mail mit dem Download-Link.')],
+        [t('Hierher zurückkommen und „Export angefordert“ tippen'), t('FitScan merkt sich, dass du auf die E-Mail wartest.')]])}
+      <p class="hint">${t('Der Datenexport gehört bei MyFitnessPal zu Premium. Ohne Premium nimm den kostenlosen Weg über Apple Health.')} <button class="link-btn inline" id="gHealth">${t('Über Apple Health')}</button></p>
+      <div class="stack"><a class="btn block secondary" href="${MFP_URL}" target="_blank" rel="noopener" id="gOpen">${I('arrowR')}${t('MyFitnessPal öffnen')}</a>
+        <button class="btn block" id="gNext">${t('Export angefordert – weiter')}</button>
+        <button class="btn plain block" id="gHave">${t('Ich habe die Datei schon')}</button></div>`, sh => {
+      $('#gBack', sh).onclick = importHelpSheet;
+      $('#gHealth', sh).onclick = healthGuide;
+      $('#gOpen', sh).onclick = () => setPending('mfp');
+      $('#gNext', sh).onclick = () => { setPending('mfp'); mfpGuide(2); };
+      $('#gHave', sh).onclick = () => mfpGuide(2);
+    });
+    return;
+  }
+  openSheet(`${guideHead('MyFitnessPal', t('Schritt 2 von 2 · Datei importieren'))}
+    ${guideList([
+      [t('Auf die E-Mail von MyFitnessPal warten'), t('Meist dauert es nur Minuten, manchmal einige Stunden. Du kannst FitScan solange schließen – im Tagebuch erscheint ein Hinweis, um hier weiterzumachen.')],
+      [t('In der E-Mail auf den Download-Link tippen'), t('Safari lädt eine ZIP-Datei in den Ordner „Downloads“. Nicht entpacken – FitScan liest die ZIP-Datei direkt.')],
+      [t('Zurück zu FitScan und die Datei auswählen'), tapPath(t('Datei auswählen'), t('Durchsuchen'), 'Downloads', t('ZIP-Datei antippen'))]])}
+    <div class="stack">${filePicker()}<button class="btn plain block" id="gLater">${t('Später weitermachen')}</button></div>
+    <p class="hint center">${t('Keine E-Mail bekommen? Schau im Spam-Ordner nach oder')} <button class="link-btn inline" id="gAgain">${t('fordere den Export neu an')}</button>.</p>`, sh => {
+    $('#gBack', sh).onclick = () => mfpGuide(1);
+    $('#gAgain', sh).onclick = () => mfpGuide(1);
+    $('#gLater', sh).onclick = () => { setPending('mfp'); closeSheet(); toast(t('FitScan erinnert dich im Tagebuch')); rerender(); };
+    bindPickers(sh);
+  });
+}
+
+function healthGuide() {
+  importBack = healthGuide;
+  openSheet(`${guideHead('Apple Health', t('Gewicht, Körpermaße und Ernährung aus der Health-App'))}
+    <div class="card list"><div class="row-item iconed"><span class="row-ic">${I('utensils')}</span><span class="grow"><span class="nm">${t('Nutzt du MyFitnessPal?')}</span>
+      <span class="sub">${t('Einmalig in MyFitnessPal die Verbindung zu Health einschalten und Ernährung und Gewicht erlauben:')}<br>${tapPath(t('Mehr'), t('Apps & Geräte'), 'Apple Health')}<br>${t('Einträge vor dem Verbinden überträgt MyFitnessPal eventuell nicht – für die ganze Historie ist der MyFitnessPal-Export besser.')}</span></span></div></div>
+    ${guideList([
+      [t('Health-App öffnen'), isIOS ? '' : t('Nur auf dem iPhone möglich.')],
+      [t('Alle Daten exportieren'), `${tapPath(t('Profilbild oben rechts'), t('Alle Gesundheitsdaten exportieren'), t('Exportieren'))}<br>${t('Das kann ein paar Minuten dauern.')}`],
+      [t('Im Teilen-Menü sichern'), tapPath(t('In Dateien sichern'), t('Auf meinem iPhone'), t('Sichern'))],
+      [t('Zurück zu FitScan und „Export.zip“ auswählen'), t('Große Exporte brauchen etwas, FitScan zeigt den Fortschritt an.')]])}
+    <div class="stack">${isIOS ? `<a class="btn block secondary" href="x-apple-health://">${I('heart')}${t('Health-App öffnen')}</a>` : ''}${filePicker()}</div>`, sh => {
+    $('#gBack', sh).onclick = importHelpSheet;
+    bindPickers(sh);
+  });
+}
+
+function fileGuide() {
+  importBack = fileGuide;
+  openSheet(`${guideHead(t('Andere App oder Datei'), t('Exportiere deine Daten in der alten App und wähle die Datei hier aus.'))}
+    <div class="card list"><div class="row-item iconed"><span class="row-ic">${I('scale')}</span><span class="grow"><span class="nm">${t('Was FitScan lesen kann')}</span><span class="sub">${t('Withings, Fitbit, Google Fit, Lose It!, Samsung Health oder jede CSV-Datei mit Datum und Gewicht, Körpermaßen oder Kalorien und Makros.')}</span></span></div>
+      <div class="row-item iconed"><span class="row-ic">${I('file')}</span><span class="grow"><span class="nm">${t('ZIP-Dateien nicht entpacken')}</span><span class="sub">${t('Du kannst auch mehrere Dateien auf einmal auswählen.')}</span></span></div></div>
+    <div class="stack">${filePicker()}</div>`, sh => {
+    $('#gBack', sh).onclick = importHelpSheet;
+    bindPickers(sh);
   });
 }
 
 const hideToast = () => $('#toast').classList.remove('show');
-const importError = msg => { hideToast(); openSheet(`${sheetHead(t('Import nicht möglich'))}<p class="lead">${esc(msg)}</p><div class="stack"><button class="btn block secondary" id="ieBack">${t('Andere Datei wählen')}</button></div>`, sh => $('#ieBack', sh).onclick = importHelpSheet); };
+const importError = msg => { hideToast(); openSheet(`${sheetHead(t('Import nicht möglich'))}<p class="lead">${esc(msg)}</p><div class="stack"><button class="btn block secondary" id="ieBack">${t('Andere Datei wählen')}</button></div>`, sh => $('#ieBack', sh).onclick = () => importBack()); };
 
 async function importOtherApp(files) {
   if (!files.length) return;
@@ -248,10 +361,10 @@ async function importOtherApp(files) {
     return importError(t(msg || 'Datei konnte nicht gelesen werden'));
   }
   if (!res.w.length && !res.m.length && !res.food.length) return importError(t('Keine Gewichts-, Körper- oder Ernährungsdaten gefunden'));
-  hideToast(); importSheet(res, files);
+  hideToast(); importPreview(res, files);
 }
 
-function importSheet(res, files) {
+function importPreview(res, files) {
   const unitW = res.w.some(r => !r.u), unitM = res.m.some(r => !r.u);
   let wu = guessWeightUnit(res), keep = true, withFood = true, mg;
   const src = [...res.src].join(', ') || [...files].map(f => f.name).join(', ');
@@ -300,7 +413,7 @@ function applyImport({ W, M, F }, { keep, withFood, label }) {
         return { id: uid(), meal: m, g: 100, label: 'Schnelleintrag', quick: true, imported: label, food: { id: 'quick:' + uid(), name: label, brand: '', img: '', cat: '', src: 'quick', n, serving: null, code: '' } }; });
       undo.days.push(d); }
   }
-  save(); closeSheet(); go(nW || nM ? 'progress' : 'diary');
+  S.settings.importPending = null; save(); closeSheet(); go(nW || nM ? 'progress' : 'diary');
   const parts = [nW && pl(nW, '{n} Gewichtswert', '{n} Gewichtswerte'), nM && pl(nM, '{n} Tag Maße', '{n} Tage Maße'), undo.days.length && pl(undo.days.length, '{n} Tag Ernährung', '{n} Tage Ernährung')].filter(Boolean);
   if (!parts.length) return toast(t('Alles schon vorhanden – nichts geändert'));
   undoable(t('Importiert: {x}', { x: parts.join(', ') }), () => {

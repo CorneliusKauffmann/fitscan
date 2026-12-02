@@ -22,6 +22,7 @@ function renderLibrary(v) {
   lq.onkeydown = e => { if (e.key === 'Enter') { clearTimeout(searchTimer); lq.blur(); doSearch(true); } };
   fillLibList(); multiBar();
 }
+const pasteRow = () => actionRow('aPaste', 'share', t('Geteiltes Gericht einfügen'), t('Link aus einer Nachricht übernehmen'));
 const actionRow = (id, icon, title, sub) => `<button class="row-item action" id="${id}"><span class="thumb acc">${I(icon)}</span><span class="grow"><span class="nm">${title}</span><span class="sub">${sub}</span></span>${I('chevR', 'chev')}</button>`;
 function foodRow(f) {
   const sub = f.src === 'recipe' ? esc(f.brand) : [esc(f.brand || tFood(f.cat)), `${de(f.n.kcal)} kcal/100 g`, f.serving?.g ? esc(tFood(f.serving.label)) : ''].filter(Boolean).join(' · ');
@@ -49,11 +50,11 @@ function fillLibList() {
   if (ui.query.trim()) return doSearch(true);
   let list = [], top = '', empty = null, grouped = false;
   switch (ui.libTab) {
-    case 'recent': top = actionRow('aQuick', 'zap', t('Schnelleintrag'), t('Nur Kalorien oder Makros')); list = S.recents; empty = ['clock', t('Hier erscheinen zuletzt eingetragene Lebensmittel.')]; break;
+    case 'recent': top = actionRow('aQuick', 'zap', t('Schnelleintrag'), t('Nur Kalorien oder Makros')) + pasteRow(); list = S.recents; empty = ['clock', t('Hier erscheinen zuletzt eingetragene Lebensmittel.')]; break;
     case 'fav': list = Object.values(S.favorites); empty = ['star', t('Noch keine Favoriten. Tippe beim Lebensmittel auf den Stern.')]; break;
     case 'scans': list = dedupe(S.scanHistory.map(h => Object.values(S.foods).find(f => f.code === h.code) || S.products[h.code]).filter(Boolean)); empty = ['scan', t('Hier erscheinen deine gescannten Produkte – auch offline verfügbar.')]; break;
     case 'custom': top = actionRow('aCustom', 'plus', t('Eigenes Lebensmittel anlegen'), t('Mit Nährwerten von der Verpackung')); list = Object.values(S.foods); break;
-    case 'recipes': top = actionRow('aRecipe', 'plus', t('Neues Gericht'), t('Mehrere Zutaten zu einer Portion kombinieren')); list = Object.values(S.recipes).map(recipeFood); break;
+    case 'recipes': top = actionRow('aRecipe', 'plus', t('Neues Gericht'), t('Mehrere Zutaten zu einer Portion kombinieren')) + pasteRow(); list = Object.values(S.recipes).map(recipeFood); break;
     case 'base': list = BASE_FOODS.slice().sort((a, b) => a.cat.localeCompare(b.cat) || a.name.localeCompare(b.name)); grouped = true; break;
   }
   let rows = '';
@@ -63,6 +64,7 @@ function fillLibList() {
   if ($('#aQuick')) $('#aQuick').onclick = () => quickAddSheet(ui.targetMeal);
   if ($('#aCustom')) $('#aCustom').onclick = () => customFoodSheet();
   if ($('#aRecipe')) $('#aRecipe').onclick = () => recipeSheet();
+  if ($('#aPaste')) $('#aPaste').onclick = pasteShared;
   bindList(el, list);
 }
 function doSearch(now) {
@@ -131,6 +133,7 @@ function foodSheet(food, { entry = null, date = ui.date } = {}) {
     <button class="btn block" id="fsSave">${entry ? t('Speichern') : t('Zu {m} hinzufügen', { m: mealName(meal) })}</button>
     ${entry ? `<button class="btn plain danger-text block" id="fsDel">${t('Eintrag löschen')}</button>` : ''}
     ${editable ? `<button class="btn plain block" id="fsEdit">${t(editable === 'recipe' ? 'Gericht bearbeiten' : 'Lebensmittel bearbeiten')}</button>` : ''}
+    ${editable === 'recipe' ? `<button class="btn plain block" id="fsShare">${I('share')}${t('Gericht teilen')}</button>` : ''}
     <div class="sec"><h4>${t('Nährwerte')}</h4><span class="cols"><span>100 g</span>${sv ? `<span>${t('Portion')}</span>` : ''}</span></div>
     <div class="card list ntable">${nrow(t('Energie'), 'kcal', 'kcal', 0)}${nrow(t('Protein'), 'p', 'g', 1)}${nrow(t('Kohlenhydrate'), 'c', 'g', 1)}${nrow(t('davon Zucker'), 'sug', 'g', 1, ' micro')}${nrow(t('Fett'), 'f', 'g', 1)}${nrow(t('Ballaststoffe'), 'fib', 'g', 1)}${nrow(t('Salz'), 'salt', 'g', 2)}${micros}</div>
     ${food.src === 'off' ? `<p class="hint">${t('Daten: Open Food Facts (ODbL) – Angaben können unvollständig sein.')}</p>` : ''}`, sh => {
@@ -155,6 +158,7 @@ function foodSheet(food, { entry = null, date = ui.date } = {}) {
       undoable(t('{name} hinzugefügt', { name: food.name }), () => deleteSilently(date, e));
     };
     if (entry) $('#fsDel').onclick = () => deleteEntry(date, entry);
+    if (editable === 'recipe') $('#fsShare').onclick = () => shareRecipe(S.recipes[food.id]);
     if (editable) $('#fsEdit').onclick = () => editable === 'recipe' ? recipeSheet(S.recipes[food.id]) : customFoodSheet(S.foods[food.id]);
   });
 }

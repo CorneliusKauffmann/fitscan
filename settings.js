@@ -30,11 +30,12 @@ function renderProfile(v) {
     <div class="row-item"><span class="grow nm">${t('Sprache')}</span>${seg('sLang', [['de', 'Deutsch'], ['en', 'English']], LANG, 'sm')}</div></div>
 
   <div class="sec"><h4>${t('Daten')}</h4></div>
-  <div class="card list">${navRow('exJson', 'download', t('Backup exportieren'), t('Alle Daten als JSON-Datei'))}
+  <div class="card list">${navRow('exJson', 'download', t('Backup exportieren'), st.lastBackup ? t('Zuletzt gesichert: {d}', { d: fmtDate(st.lastBackup) }) : t('Noch nie gesichert – empfohlen'))}
     <label class="row-item nav"><span class="row-ic">${I('upload')}</span><span class="grow"><span class="nm">${t('Backup importieren')}</span><span class="sub">${t('Ersetzt die aktuellen Daten')}</span></span>${I('chevR', 'chev')}<input type="file" id="imJson" accept=".json,application/json" hidden></label>
     ${navRow('imOtherBtn', 'upload', t('Aus anderer App importieren'), t('MyFitnessPal, Apple Health, Withings, Fitbit, CSV – ergänzt deine Daten'))}
     ${navRow('exCsv', 'file', t('Tagebuch als CSV'))}${navRow('exCsvW', 'file', t('Körperdaten als CSV'), t('Gewicht, Wasser und Maße'))}
     ${navRow('demo', 'flask', t('Demo-Daten laden'), t('Sechs Wochen Beispieldaten'))}${navRow('sOnb', 'compass', t('Einrichtung erneut starten'))}</div>
+  <p class="hint">${t('Updates behalten deine Daten. Verloren gehen sie nur, wenn du FitScan vom Home-Bildschirm löschst oder das Gerät wechselst – sichere deshalb ab und zu ein Backup in iCloud Drive.')}</p>
   <div class="card list"><button class="row-item danger-row" id="wipe">${t('Alle Daten löschen')}</button></div>
   <p class="foot">${t('Alles bleibt auf diesem Gerät – kein Konto, keine Cloud, keine Paywall.')}<br>${t('{p} Produkte offline · {b} Basis-Lebensmittel', { p: Object.keys(S.products).length, b: BASE_FOODS.length })} · <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a></p>`;
 
@@ -49,7 +50,7 @@ function renderProfile(v) {
   $$('#sWater,#sFast,#sBeep,#sCont,#sWG,#sGl', v).forEach(i => i.onchange = sv);
   bindSeg(v, 'sTheme', th => { st.theme = th; save(); applyTheme(); });
   bindSeg(v, 'sLang', l => { setLang(l); save(); rerender(); });
-  $('#exJson').onclick = () => download(`fitscan-backup-${today()}.json`, JSON.stringify({ app: 'fitscan', version: 3, exported: new Date().toISOString(), data: S }, null, 1), 'application/json');
+  $('#exJson').onclick = exportBackup;
   $('#exCsv').onclick = () => {
     const rows = [['Datum', 'Mahlzeit', 'Lebensmittel', 'Marke', 'Menge (g)', 'kcal', 'Protein (g)', 'Kohlenhydrate (g)', 'Fett (g)', 'Zucker (g)', 'Ballaststoffe (g)', 'Salz (g)'].map(x => t(x))];
     for (const d of Object.keys(S.entries).sort()) for (const e of S.entries[d]) { const n = nutr(e.food, e.g); rows.push([d, mealName(e.meal), e.food.name, e.food.brand, r1(e.g), r0(n.kcal), r1(n.p), r1(n.c), r1(n.f), r1(n.sug), r1(n.fib), r1(n.salt)]); }
@@ -76,6 +77,26 @@ function renderProfile(v) {
     if (!await confirmSheet({ title: t('Alle Daten löschen?'), text: t('Tagebuch, Gewicht, eigene Lebensmittel und Einstellungen werden von diesem Gerät entfernt. Das kann nicht rückgängig gemacht werden.'), ok: t('Alle Daten löschen'), danger: true })) return;
     const { theme, lang } = S.settings; S = sanitize({}); Object.assign(S.settings, { theme, lang }); save(); ui.date = today(); render(); toast(t('Alle Daten gelöscht'));
   };
+}
+
+// ---------- Backup ----------
+// On phones the share sheet offers „Save to Files“ (iCloud Drive), which survives deleting the app; elsewhere it downloads.
+async function exportBackup() {
+  const name = `fitscan-backup-${today()}.json`, text = JSON.stringify({ app: 'fitscan', version: 3, exported: new Date().toISOString(), data: S }, null, 1);
+  const file = new File([text], name, { type: 'application/json' });
+  let shared = false;
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); shared = true; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  if (!shared) download(name, text, 'application/json');
+  S.settings.lastBackup = today(); save(); rerender();
+  toast(t(shared ? 'Backup gesichert' : 'Backup heruntergeladen'));
+}
+// Remind after 30 days without a backup (and at most every 14 days), once there is something worth keeping.
+function backupDue() {
+  const st = S.settings, enough = Object.keys(S.entries).length + Object.keys(S.weights).length >= 14;
+  const old = d => !d || daysBetween(d, today()) >= 30;
+  return enough && old(st.lastBackup) && (!st.backupNag || daysBetween(st.backupNag, today()) >= 14);
 }
 
 // ---------- Profile & goals sheets ----------
@@ -160,6 +181,9 @@ function setLang(l) { S.settings.lang = l; applyLang(l); }
 setLang(S.settings.lang || (/^de\b/i.test(navigator.language || '') ? 'de' : 'en'));
 applyTheme();
 render();
-if (!S.settings.onboarded && !S.profile) onboarding(0);
+// A shared dish opened via link goes first; onboarding can wait (the goals banner stays in the diary).
+if (!checkShareLink() && !S.settings.onboarded && !S.profile) onboarding(0);
+// Ask the browser to keep FitScan's storage even when the device runs low on space.
+navigator.storage?.persisted?.().then(p => p || navigator.storage.persist()).catch(() => {});
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 window.FitScan = { lookupBarcode, searchOFF, dayTotals, estimateTDEE, weightSeries, decodeImageFile, seedDemo, checkinData, scoreFood, streak, get state() { return S; } };
