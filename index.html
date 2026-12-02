@@ -13,8 +13,23 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="stylesheet" href="style.css">
+<style>
+/* Launch screen – inline so it paints before anything else loads */
+#splash { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: #2563eb; color: #fff; transition: opacity .35s ease, visibility .35s; }
+#splash svg { width: 92px; height: 92px; animation: splash-in .55s cubic-bezier(.2, .8, .2, 1) both; }
+#splash b { font: 650 26px/1 -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif; letter-spacing: -.02em; animation: splash-in .55s .08s cubic-bezier(.2, .8, .2, 1) both; }
+#splash.out { opacity: 0; visibility: hidden; }
+@keyframes splash-in { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { #splash svg, #splash b { animation: none; } #splash { transition: none; } }
+</style>
+<script>
+// Pick the saved theme before first paint, so dark mode never flashes white.
+try { const th = (/"theme":"(\w+)"/.exec(localStorage.getItem('fitscan.v1') || '') || [])[1];
+  if (th === 'dark' || (th === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.theme = 'dark'; } catch (e) {}
+</script>
 </head>
 <body>
+<div id="splash" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5"/><path d="M8.5 16v-3M12 16V8M15.5 16v-5"/></svg><b>FitScan</b></div>
 <div id="app">
   <header class="topbar">
     <div class="grow"><p id="pageSub" class="eyebrow hidden"></p><h1 id="pageTitle">Tagebuch</h1></div>
@@ -50,6 +65,7 @@
 <script src="vendor/zxing-reader.min.js"></script>
 <script src="i18n.js"></script>
 <script src="foods.js"></script>
+<script src="chains.js"></script>
 <script src="icons.js"></script>
 <script>document.querySelectorAll('[data-ic]').forEach(e => e.insertAdjacentHTML('afterbegin', I(e.dataset.ic)));</script>
 <script src="core.js"></script>
@@ -57,6 +73,7 @@
 <script src="diary.js"></script>
 <script src="food.js"></script>
 <script src="progress.js"></script>
+<script src="body.js"></script>
 <script src="importer.js"></script>
 <script src="share.js"></script>
 <script src="settings.js"></script>

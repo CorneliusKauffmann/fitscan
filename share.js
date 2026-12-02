@@ -146,7 +146,7 @@ async function pasteShared() {
   openSheet(`${sheetHead(t('Geteiltes Gericht einfügen'), t('Den Link aus der Nachricht kopieren und hier einfügen.'))}
     <div class="form">${field('shIn', t('Link'), '', { ph: 'https://…#share=…', mode: 'url' })}<button class="btn block" id="shGo">${t('Übernehmen')}</button></div>`, () => {
     setTimeout(() => $('#shIn')?.focus(), 250);
-    $('#shIn').onkeydown = e => e.key === 'Enter' && $('#shGo').click();
+    $('#shIn').onkeydown = e => { if (e.key === 'Enter') $('#shGo').click(); };
     $('#shGo').onclick = () => { const c = shareCodeFrom($('#shIn').value); c ? openShared(c) : toast(t('Kein FitScan-Link gefunden')); };
   });
 }

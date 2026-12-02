@@ -2,13 +2,14 @@
 /* FitScan – profile & settings, onboarding, data import/export, startup. */
 const goalName = g => t(GOALS.find(x => x[0] === g)?.[1] || '');
 const actName = a => t(ACT.find(x => x[0] === +a)?.[1] || '');
-const profileSummary = p => [t(p.sex === 'm' ? 'Männlich' : 'Weiblich'), t('{n} Jahre', { n: p.age }), `${p.height} cm`, goalName(p.goal)].join(' · ');
+const profileSummary = p => [p.name, t(p.sex === 'm' ? 'Männlich' : 'Weiblich'), t('{n} Jahre', { n: p.age }), `${p.height} cm`, goalName(p.goal)].filter(Boolean).join(' · ');
 const switchRow = (id, title, on, sub = '') => `<label class="row-item"><span class="grow"><span class="nm">${title}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</span><input type="checkbox" class="switch" id="${id}" ${on ? 'checked' : ''}></label>`;
 const inputRow = (id, title, val, unit) => `<label class="row-item"><span class="grow nm">${title}</span><span class="inline-in"><input id="${id}" type="text" inputmode="numeric" autocomplete="off" value="${val}"><em>${unit}</em></span></label>`;
 
 function renderProfile(v) {
   const p = S.profile, g = S.goals, st = S.settings, lc = S.checkins.at(-1);
-  v.innerHTML = `
+  if (p?.name) $('#pageTitle').textContent = p.name;
+  v.innerHTML = `${profileCard()}
   <section class="card plan-card"><span class="sub">${t('Dein Tagesziel')}</span><div class="plan-k"><b>${de(g.kcal)}</b> kcal</div>
     <div class="legend">${MACROS.map(([k, l]) => `<span><i class="dot" style="background:var(--${k})"></i>${t(l)} <b>${g[k]} g</b></span>`).join('')}</div>
     ${p ? `<span class="sub">${goalName(p.goal)}${p.goal !== 'maintain' ? ' · ' + t('{r} kg pro Woche', { r: de(p.rate, 2) }) : ''}${g.manual ? ' · ' + t('manuell angepasst') : ''}</span>` : ''}</section>
@@ -37,8 +38,9 @@ function renderProfile(v) {
     ${navRow('demo', 'flask', t('Demo-Daten laden'), t('Sechs Wochen Beispieldaten'))}${navRow('sOnb', 'compass', t('Einrichtung erneut starten'))}</div>
   <p class="hint">${t('Updates behalten deine Daten. Verloren gehen sie nur, wenn du FitScan vom Home-Bildschirm löschst oder das Gerät wechselst – sichere deshalb ab und zu ein Backup in iCloud Drive.')}</p>
   <div class="card list"><button class="row-item danger-row" id="wipe">${t('Alle Daten löschen')}</button></div>
-  <p class="foot">${t('Alles bleibt auf diesem Gerät – kein Konto, keine Cloud, keine Paywall.')}<br>${t('{p} Produkte offline · {b} Basis-Lebensmittel', { p: Object.keys(S.products).length, b: BASE_FOODS.length })} · <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a></p>`;
+  <p class="foot">${t('Alles bleibt auf diesem Gerät – kein Konto, keine Cloud, keine Paywall.')}<br>${t('{p} Produkte offline · {b} Lebensmittel & Gerichte eingebaut', { p: Object.keys(S.products).length, b: BASE_FOODS.length + CHAIN_FOODS.length })} · <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a></p>`;
 
+  bindProfileCard(v);
   $('#pProfile').onclick = () => S.profile ? profileSheet() : onboarding(1);
   $('#pGoals').onclick = goalsSheet;
   $('#pCheckin').onclick = checkinSheet;
@@ -101,11 +103,18 @@ function backupDue() {
 
 // ---------- Profile & goals sheets ----------
 function profileForm(p) {
-  return `${seg('pSex', [['m', t('Männlich')], ['f', t('Weiblich')]], p.sex)}
-    <div class="grid3">${field('pAge', t('Alter'), p.age, { unit: t('J.') })}${field('pH', t('Größe'), p.height, { unit: 'cm' })}${field('pWt', t('Gewicht'), inputNum(p.weight), { unit: 'kg' })}</div>`;
+  const y = new Date().getFullYear();
+  return `${field('pName', t('Name'), p.name || '', { ph: t('Wie sollen wir dich nennen?'), mode: 'text' })}
+    ${seg('pSex', [['m', t('Männlich')], ['f', t('Weiblich')]], p.sex)}
+    <div class="grid2"><label class="field"><span>${t('Geburtsdatum')}</span><span class="field-in"><input id="pBorn" type="date" value="${esc(p.born || '')}" min="${y - 110}-01-01" max="${y - 12}-12-31"></span></label>${field('pH', t('Größe'), p.height || '', { unit: 'cm' })}</div>
+    <div class="grid2">${field('pWt', t('Gewicht'), inputNum(p.weight || ''), { unit: 'kg' })}${field('pGW', t('Zielgewicht'), inputNum(p.goalWeight), { unit: 'kg', ph: t('optional') })}</div>`;
 }
-const readProfileForm = (root, p) => Object.assign(p, { sex: segVal(root, 'pSex') || p.sex, age: num($('#pAge', root).value, 14, 100) || 30, height: num($('#pH', root).value, 120, 230) || 175, weight: num($('#pWt', root).value, 30, 300) || 75 });
-const validProfile = p => p.age > 10 && p.age < 110 && p.height > 100 && p.weight > 30;
+const readProfileForm = (root, p) => {
+  const born = $('#pBorn', root).value, gw = num($('#pGW', root).value, 30, 300), ok = validBorn(born);
+  return Object.assign(p, { name: $('#pName', root).value.trim().slice(0, 40), sex: segVal(root, 'pSex') || p.sex, born: ok ? born : '', age: ok ? ageFrom(born) : p.age,
+    height: num($('#pH', root).value, 120, 230) || 0, weight: num($('#pWt', root).value, 30, 300) || 0, goalWeight: gw >= 30 ? r1(gw) : null });
+};
+const validProfile = p => validBorn(p.born) && p.height > 100 && p.weight > 30;
 function profileSheet() {
   const p = { ...S.profile };
   openSheet(`${sheetHead(t('Profil & Ziel'))}<div class="form">${profileForm(p)}
@@ -118,7 +127,7 @@ function profileSheet() {
       $('#pRateBox').classList.toggle('hidden', p.goal === 'maintain'); $('#pRateL').textContent = t('{r} kg pro Woche', { r: de(p.rate, 2) });
       $('#pCalc').innerHTML = `<div class="plan-k"><b>${de(c.kcal)}</b> kcal</div><div class="legend">${MACROS.map(([k, l]) => `<span><i class="dot" style="background:var(--${k})"></i>${t(l)} <b>${c[k]} g</b></span>`).join('')}</div><span class="sub">${t('Grundumsatz {b} kcal · Gesamtumsatz ≈ {t} kcal', { b: de(c.bmr), t: de(c.tdee) })}</span>`; };
     $$('input,select', sh).forEach(i => i.oninput = upd); bindSeg(sh, 'pSex', upd); bindSeg(sh, 'pGoal', upd); upd();
-    $('#pSave').onclick = () => { upd(); if (!validProfile(p)) return toast(t('Bitte Werte prüfen'));
+    $('#pSave').onclick = () => { upd(); if (!validProfile(p)) return toast(t(validBorn(p.born) ? 'Bitte Größe und Gewicht prüfen' : 'Bitte Geburtsdatum eingeben'));
       S.profile = { ...p }; const c = computeGoals(p); S.goals = { kcal: c.kcal, p: c.p, c: c.c, f: c.f, manual: false };
       if (!S.weights[today()]) S.weights[today()] = r1(p.weight); save(); closeSheet(); rerender(); toast(t('Ziele übernommen')); };
   });
@@ -139,7 +148,7 @@ function goalsSheet() {
 
 // ---------- Onboarding ----------
 function onboarding(step = 0, d = null) {
-  d ||= { sex: 'm', age: 30, height: 178, weight: 80, activity: 1.375, goal: 'lose', rate: 0.5 };
+  d ||= { name: '', sex: 'm', born: '', age: 30, height: '', weight: '', goalWeight: null, activity: 1.375, goal: 'lose', rate: 0.5 };
   const el = $('#onb') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'onb', className: 'onb' }));
   const steps = 4, opt = (v, title, sub, on) => `<button class="row-item opt${on ? ' on' : ''}" data-v="${v}"><span class="grow"><span class="nm">${title}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</span><span class="ck${on ? ' on' : ''}">${I('check')}</span></button>`;
   let body = '', next = t('Weiter');
@@ -154,7 +163,7 @@ function onboarding(step = 0, d = null) {
   el.innerHTML = `<div class="onb-top">${step > 0 ? `<button class="icon-plain" id="oB" aria-label="${t('Zurück')}">${I('chevL')}</button>` : '<span></span>'}${step > 0 ? `<div class="progress"><i style="width:${step / steps * 100}%"></i></div>` : '<span class="grow"></span>'}<button class="top-btn" id="oSkip">${t('Überspringen')}</button></div>
     <div class="onb-body">${body}</div><div class="onb-foot"><button class="btn block" id="oN">${next}</button></div>`;
   const q = s => $(s, el);
-  const read = () => { if (q('#pAge')) readProfileForm(el, d); };
+  const read = () => { if (q('#pBorn')) readProfileForm(el, d); };
   const plan = () => { const c = computeGoals(d); q('#oK').textContent = de(c.kcal);
     q('#oM').innerHTML = MACROS.map(([k, l]) => `<span><i class="dot" style="background:var(--${k})"></i>${t(l)} <b>${c[k]} g</b></span>`).join('');
     if (q('#oRL')) q('#oRL').textContent = t('{r} kg pro Woche', { r: de(d.rate, 2) });
@@ -167,12 +176,12 @@ function onboarding(step = 0, d = null) {
   q('#oSkip').onclick = () => { S.settings.onboarded = true; save(); el.remove(); render(); };
   q('#oN').onclick = () => {
     read();
-    if (step === 2 && !validProfile(d)) return toast(t('Bitte Werte prüfen'));
+    if (step === 2 && !validProfile(d)) return toast(t(validBorn(d.born) ? 'Bitte Größe und Gewicht prüfen' : 'Bitte Geburtsdatum eingeben'));
     if (step < steps) return onboarding(step + 1, d);
-    S.profile = { sex: d.sex, age: d.age, height: d.height, weight: d.weight, activity: d.activity, goal: d.goal, rate: d.rate };
+    S.profile = { name: d.name, sex: d.sex, born: d.born, age: d.age, height: d.height, weight: d.weight, goalWeight: d.goalWeight, activity: d.activity, goal: d.goal, rate: d.rate };
     const c = computeGoals(S.profile); S.goals = { kcal: c.kcal, p: c.p, c: c.c, f: c.f, manual: false };
     S.weights[today()] ??= r1(d.weight); S.settings.onboarded = true; S.settings.planStart ||= today(); save();
-    el.classList.add('out'); setTimeout(() => el.remove(), 250); go('diary'); toast(t('Plan übernommen – viel Erfolg!'));
+    el.classList.add('out'); setTimeout(() => el.remove(), 250); go('diary'); toast(d.name ? t('Plan übernommen – viel Erfolg, {n}!', { n: d.name }) : t('Plan übernommen – viel Erfolg!'));
   };
 }
 
@@ -180,9 +189,18 @@ function onboarding(step = 0, d = null) {
 function setLang(l) { S.settings.lang = l; applyLang(l); }
 setLang(S.settings.lang || (/^de\b/i.test(navigator.language || '') ? 'de' : 'en'));
 applyTheme();
+if (S.profile && validBorn(S.profile.born)) S.profile.age = ageFrom(S.profile.born);
 render();
+// Launch screen: show the logo briefly (at least ~0.8 s after start), then fade into the app.
+(() => { const sp = $('#splash'); if (!sp) return;
+  const wait = Math.max(0, 800 - performance.now());
+  setTimeout(() => { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); }, wait); })();
 // A shared dish opened via link goes first; onboarding can wait (the goals banner stays in the diary).
-if (!checkShareLink() && !S.settings.onboarded && !S.profile) onboarding(0);
+if (!checkShareLink()) {
+  if (!S.settings.onboarded && !S.profile) onboarding(0);
+  // Profiles from before name and birth date existed: ask once.
+  else if (S.profile && (!S.profile.name || !S.profile.born) && !S.settings.profileAsked) setTimeout(() => completeProfileSheet(true), 400);
+}
 // Ask the browser to keep FitScan's storage even when the device runs low on space.
 navigator.storage?.persisted?.().then(p => p || navigator.storage.persist()).catch(() => {});
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

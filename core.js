@@ -239,7 +239,7 @@ async function searchOFF(q, signal) {
 }
 
 // ---------- Search & ranking ----------
-const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss');
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss').replace(/['’`´]/g, '');
 function scoreFood(f, q) {
   const nq = norm(q).trim(), name = norm(f.name), brand = norm(f.brand), words = nq.split(/\s+/).filter(Boolean);
   let s = 0;
@@ -257,8 +257,8 @@ function scoreFood(f, q) {
 const rank = (list, q) => list.map(f => [scoreFood(f, q), f]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
 function localSearch(q) {
   const nq = norm(q).split(/\s+/).filter(Boolean);
-  const pool = dedupe([...Object.values(S.recipes).map(recipeFood), ...Object.values(S.foods), ...Object.values(S.products), ...BASE_FOODS].filter(Boolean));
-  return rank(pool.filter(f => nq.every(w => norm(f.name + ' ' + (f.brand || '') + ' ' + (f.cat || '')).includes(w))), q).slice(0, 40);
+  const pool = dedupe([...Object.values(S.recipes).map(recipeFood), ...Object.values(S.foods), ...Object.values(S.products), ...BASE_FOODS, ...CHAIN_FOODS].filter(Boolean));
+  return rank(pool.filter(f => nq.every(w => norm(f.name + ' ' + (f.brand || '') + ' ' + (f.cat || '') + ' ' + (f.kw || '')).includes(w))), q).slice(0, 40);
 }
 function recipeFood(r) {
   if (!r) return null;
@@ -280,7 +280,7 @@ function seedDemo() {
   const F = n => BASE_FOODS.find(f => f.name === n);
   const plans = { breakfast: [['Haferflocken', 70], ['Milch 1,5%', 250], ['Banane', 120], ['Heidelbeeren', 80]], lunch: [['Hähnchenbrust gebraten', 160], ['Reis weiß gekocht', 220], ['Brokkoli', 180], ['Olivenöl', 10]],
     dinner: [['Vollkornbrot', 100], ['Gouda', 40], ['Kochschinken', 40], ['Tomate', 120], ['Skyr', 150]], snacks: [['Apfel', 180], ['Mandeln', 25], ['Proteinriegel', 60]] };
-  S.profile ||= { sex: 'm', age: 32, height: 182, weight: 86, activity: 1.375, goal: 'lose', rate: 0.5 };
+  S.profile ||= { name: 'Alex', sex: 'm', born: `${new Date().getFullYear() - 33}-03-14`, age: 32, height: 182, weight: 86, goalWeight: 80, activity: 1.375, goal: 'lose', rate: 0.5 };
   const c = computeGoals(S.profile); if (!S.goals.manual) S.goals = { kcal: c.kcal, p: c.p, c: c.c, f: c.f, manual: false };
   const start = addDays(today(), -42); let w = 86.4;
   const push = (d, meal, f, g) => S.entries[d].push({ id: uid(), meal, g, label: g + ' g', unit: 'g', qty: g, food: { id: f.id, name: f.name, cat: f.cat, n: f.n, src: 'base', serving: f.serving } });

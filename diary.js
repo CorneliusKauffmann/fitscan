@@ -53,7 +53,7 @@ function renderDiary(v) {
   if ($('#imBanner')) { $('#imBanner').onclick = () => mfpGuide(2); $('#imBannerX').onclick = () => { setPending(null); rerender(); }; }
   if ($('#bkBanner')) { $('#bkBanner').onclick = exportBackup; $('#bkBannerX').onclick = () => { S.settings.backupNag = today(); save(); rerender(); }; }
   $('#sum').onclick = () => dayDetailSheet(d);
-  $('#sum').onkeydown = e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), dayDetailSheet(d));
+  $('#sum').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); dayDetailSheet(d); } };
   if ($('#copyDay')) $('#copyDay').onclick = () => copyEntries(S.entries[addDays(d, -1)], d);
   $$('[data-add]', v).forEach(b => b.onclick = () => go('library', { targetMeal: b.dataset.add, query: '' }));
   $$('[data-copy]', v).forEach(b => b.onclick = () => copyEntries((S.entries[addDays(d, -1)] || []).filter(e => e.meal === b.dataset.copy), d));
@@ -150,7 +150,7 @@ function weightSheet(d = today()) {
     <button class="btn block" id="wSave">${t('Speichern')}</button>${cur ? `<button class="btn plain danger-text block" id="wDel">${t('Eintrag löschen')}</button>` : ''}`, () => {
     const vi = $('#wVal'), step = x => vi.value = inputNum(Math.max(20, num(vi.value, 0, 400) + x));
     $('#wM').onclick = () => step(-0.1); $('#wP').onclick = () => step(0.1);
-    vi.onkeydown = e => e.key === 'Enter' && $('#wSave').click();
+    vi.onkeydown = e => { if (e.key === 'Enter') $('#wSave').click(); };
     $('#wSave').onclick = () => {
       const w = num(vi.value, 0, 1e4), date = $('#wDate').value || d; if (!(w > 20 && w < 400)) return toast(t('Bitte gültiges Gewicht'));
       S.weights[date] = r1(w);

@@ -1,6 +1,6 @@
 'use strict';
 /* FitScan – foods: library & search, food sheet, custom foods, recipes, multi-select, barcode scanner. */
-const LIB_TABS = [['recent', 'Zuletzt'], ['fav', 'Favoriten'], ['scans', 'Scans'], ['custom', 'Eigene'], ['recipes', 'Gerichte'], ['base', 'Basis']];
+const LIB_TABS = [['recent', 'Zuletzt'], ['fav', 'Favoriten'], ['scans', 'Scans'], ['custom', 'Eigene'], ['recipes', 'Gerichte'], ['chains', 'Restaurants'], ['base', 'Basis']];
 let multi = false, searchCtl = null, searchTimer = null;
 const picked = new Map();
 
@@ -55,10 +55,11 @@ function fillLibList() {
     case 'scans': list = dedupe(S.scanHistory.map(h => Object.values(S.foods).find(f => f.code === h.code) || S.products[h.code]).filter(Boolean)); empty = ['scan', t('Hier erscheinen deine gescannten Produkte – auch offline verfügbar.')]; break;
     case 'custom': top = actionRow('aCustom', 'plus', t('Eigenes Lebensmittel anlegen'), t('Mit Nährwerten von der Verpackung')); list = Object.values(S.foods); break;
     case 'recipes': top = actionRow('aRecipe', 'plus', t('Neues Gericht'), t('Mehrere Zutaten zu einer Portion kombinieren')) + pasteRow(); list = Object.values(S.recipes).map(recipeFood); break;
-    case 'base': list = BASE_FOODS.slice().sort((a, b) => a.cat.localeCompare(b.cat) || a.name.localeCompare(b.name)); grouped = true; break;
+    case 'chains': list = CHAIN_FOODS; grouped = f => f.brand; break;
+    case 'base': list = BASE_FOODS.slice().sort((a, b) => a.cat.localeCompare(b.cat) || a.name.localeCompare(b.name)); grouped = f => tFood(f.cat); break;
   }
   let rows = '';
-  if (grouped) { let cat = null; for (const f of list) { if (f.cat !== cat) { cat = f.cat; rows += `<div class="list-h">${esc(tFood(cat))}</div>`; } rows += foodRow(f); } }
+  if (grouped) { let head = null; for (const f of list) { if (grouped(f) !== head) { head = grouped(f); rows += `<div class="list-h">${esc(head)}</div>`; } rows += foodRow(f); } }
   else rows = list.map(foodRow).join('');
   el.innerHTML = (top ? `<div class="card list">${top}</div>` : '') + (list.length ? `<div class="card list">${rows}</div>` : empty ? emptyState(...empty) : '');
   if ($('#aQuick')) $('#aQuick').onclick = () => quickAddSheet(ui.targetMeal);
@@ -75,7 +76,7 @@ function doSearch(now) {
     el.innerHTML = `<div class="card list">${actionRow('aCode', 'scan', t('Barcode {c} nachschlagen', { c: esc(q) }), 'Open Food Facts')}</div>`;
     $('#aCode').onclick = () => handleBarcode(q); if (now) handleBarcode(q); return;
   }
-  const loc = localSearch(q).slice(0, 12);
+  const loc = localSearch(q).slice(0, 20);
   el.innerHTML = `${loc.length ? `<div class="sec"><h4>${t('Bibliothek & Eigene')}</h4></div><div class="card list" id="locRes">${loc.map(foodRow).join('')}</div>` : ''}
     <div class="sec"><h4>Open Food Facts</h4></div><div id="offRes"><div class="spinner"></div></div>`;
   if (loc.length) bindList($('#locRes'), loc);
@@ -136,13 +137,14 @@ function foodSheet(food, { entry = null, date = ui.date } = {}) {
     ${editable === 'recipe' ? `<button class="btn plain block" id="fsShare">${I('share')}${t('Gericht teilen')}</button>` : ''}
     <div class="sec"><h4>${t('Nährwerte')}</h4><span class="cols"><span>100 g</span>${sv ? `<span>${t('Portion')}</span>` : ''}</span></div>
     <div class="card list ntable">${nrow(t('Energie'), 'kcal', 'kcal', 0)}${nrow(t('Protein'), 'p', 'g', 1)}${nrow(t('Kohlenhydrate'), 'c', 'g', 1)}${nrow(t('davon Zucker'), 'sug', 'g', 1, ' micro')}${nrow(t('Fett'), 'f', 'g', 1)}${nrow(t('Ballaststoffe'), 'fib', 'g', 1)}${nrow(t('Salz'), 'salt', 'g', 2)}${micros}</div>
-    ${food.src === 'off' ? `<p class="hint">${t('Daten: Open Food Facts (ODbL) – Angaben können unvollständig sein.')}</p>` : ''}`, sh => {
+    ${food.src === 'off' ? `<p class="hint">${t('Daten: Open Food Facts (ODbL) – Angaben können unvollständig sein.')}</p>` : ''}
+    ${food.src === 'base' && food.brand ? `<p class="hint">${t('Nährwerte nach Angaben von {b} (Stand 12/2026), Portionsgewicht teils geschätzt – Rezepturen können sich ändern.', { b: esc(food.brand) })}</p>` : ''}`, sh => {
     const qi = $('#fsQty'), ui2 = $('#fsUnit');
     const grams = () => num(qi.value, 0, 1e4) * units.find(x => x[0] === ui2.value)[2];
     const live = () => { const n = nutr(food, grams());
       $('#fsLive').innerHTML = `<div class="live-k"><b>${de(n.kcal)}</b><span>kcal</span></div><div class="live-m">${MACROS.map(([k, l]) => `<span><i class="dot" style="background:var(--${k})"></i>${t(l)} <b>${de(n[k], 1)} g</b></span>`).join('')}</div>`; };
     qi.oninput = live;
-    qi.onkeydown = e => e.key === 'Enter' && $('#fsSave').click();
+    qi.onkeydown = e => { if (e.key === 'Enter') $('#fsSave').click(); };
     ui2.onchange = () => { const u = ui2.value; qi.value = u === 'g' || u === 'ml' ? r0(food.serving?.g || 100) : 1; live(); };
     live();
     $$('[data-pi]', sh).forEach(b => b.onclick = () => { const p = presets[+b.dataset.pi]; if (units.some(u => u[0] === p[1])) ui2.value = p[1]; qi.value = inputNum(p[2]); live(); $$('[data-pi]', sh).forEach(x => x.classList.toggle('on', x === b)); });
@@ -434,7 +436,7 @@ function manualBarcode() {
       if ([8, 12, 13].includes(c.length) && !gtinOk(c)) return toast(t('Prüfziffer stimmt nicht – bitte Ziffern prüfen'));
       handleBarcode(c);
     };
-    $('#mbGo').onclick = goFn; $('#mbCode').onkeydown = e => e.key === 'Enter' && goFn(); setTimeout(() => $('#mbCode')?.focus(), 250);
+    $('#mbGo').onclick = goFn; $('#mbCode').onkeydown = e => { if (e.key === 'Enter') goFn(); }; setTimeout(() => $('#mbCode')?.focus(), 250);
   });
 }
 async function handleBarcode(code) {

@@ -507,6 +507,547 @@ Espresso|Getränke|2|0.1|0|0.2|0|0|30|1 Tasse
 Flat White|Getränke|55|3|4.5|3|0|4.5|180|1 Tasse
 Chai Latte|Getränke|70|2.5|11|2|0|10|300|
 Matcha Latte|Getränke|50|2.6|6|1.8|0|5.5|300|
+Pizza Tonno|Gerichte|240|12|28|9|2|3|350|1 Pizza
+Pizza Hawaii|Gerichte|235|11|30|8|2|5|350|1 Pizza
+Pizza Funghi|Gerichte|225|10|29|8|2|3|350|1 Pizza
+Pizza Prosciutto|Gerichte|240|12|29|9|2|3|350|1 Pizza
+Pizza Quattro Formaggi|Gerichte|285|13|28|14|1.5|3|350|1 Pizza
+Penne Arrabbiata|Gerichte|130|4.5|24|2|2|3|400|1 Teller
+Spaghetti Napoli|Gerichte|120|4|22|2|2|3|400|1 Teller
+Spaghetti Aglio e Olio|Gerichte|200|5.5|30|7|1.5|1|350|1 Teller
+Nudeln mit Pesto|Gerichte|240|7|29|11|2|1.5|350|1 Teller
+Tortellini à la Panna|Gerichte|220|8|22|11|1|1.5|350|1 Teller
+Schinkennudeln|Gerichte|180|9|20|7|1.2|1.5|350|1 Teller
+Chicken Wings|Gerichte|260|22|4|17|0.2|2|150|ca. 6 Stück
+Hot Dog|Gerichte|245|9|25|12|1|4|150|1 Hot Dog
+Bratwurst im Brötchen|Gerichte|285|11|22|17|1|2.5|160|1 Brötchen
+Leberkäsbrötchen|Gerichte|275|10|24|15|1.2|1.5|170|1 Brötchen
+Pommes rot-weiß|Gerichte|330|3|36|19|3|3|200|1 Portion
+Dönerbox|Gerichte|240|10|20|13|2|1.5|400|1 Box
+Ćevapčići|Gerichte|250|17|2|20|0|0|150|ca. 5 Stück
+Grillhähnchen|Gerichte|215|25|0|13|0|0|300|1 halbes Hähnchen
+Jägerschnitzel|Gerichte|175|14|7|10|0.7|1.5|300|1 Portion
+Cordon bleu|Gerichte|255|18|11|15|0.5|0.5|200|1 Stück
+Pulled-Pork-Burger|Gerichte|235|12|25|9.5|1.5|7|250|1 Burger
+Club Sandwich|Gerichte|235|12|20|12|1.5|3|250|1 Sandwich
+Quiche Lorraine|Gerichte|290|10|17|20|0.8|1.5|150|1 Stück
+Bauernfrühstück|Gerichte|165|7|12|10|1.5|1|350|1 Teller
+Kartoffeln mit Quark|Gerichte|95|6|12|2.5|1.3|2|400|1 Teller
+Kaiserschmarrn|Gerichte|230|6.5|30|9|1|14|250|1 Portion
+Germknödel mit Vanillesoße|Gerichte|240|6|40|6|1.5|15|250|1 Knödel
+Nasi Goreng|Gerichte|170|7|22|6|1.2|2|350|1 Teller
+Hähnchen süß-sauer|Gerichte|175|9|20|6.5|1|9|350|1 Portion
+Frühlingsrolle|Gerichte|230|5|25|12|2|2|80|1 Rolle
+Gyoza|Gerichte|200|8|24|8|1.5|1.5|25|1 Stück
+Chicken Tikka Masala|Gerichte|140|12|5|8|1|2.5|350|1 Portion
+Bibimbap|Gerichte|135|6.5|19|3.8|1.5|2|450|1 Schale
+Ramen (Restaurant)|Gerichte|85|4.5|10|3|0.8|1|600|1 Schale
+Burrito Bowl|Gerichte|140|7|18|4.5|3.5|1.5|450|1 Bowl
+Enchiladas|Gerichte|170|8.5|15|8.5|2|2.5|350|1 Portion
+Pizza Diavola|Gerichte|260|11|29|11|2|3|380|1 Pizza
+Pizza Quattro Stagioni|Gerichte|245|11|28|9.5|2|3|400|1 Pizza
+Pizza Capricciosa|Gerichte|240|11|28|9|2|3|400|1 Pizza
+Pizza Spinaci|Gerichte|225|10|27|8.5|2.5|3|400|1 Pizza
+Pizza Vegetaria|Gerichte|205|8|28|6.5|2.5|3.5|400|1 Pizza
+Pizza Frutti di Mare|Gerichte|215|11|27|6.5|2|3|400|1 Pizza
+Pizza Parma mit Rucola|Gerichte|245|12|28|9|2|2.5|380|1 Pizza
+Pizza Chicken BBQ|Gerichte|240|12|30|7.5|2|6|400|1 Pizza
+Pizza Sucuk|Gerichte|275|11|28|13|2|3|400|1 Pizza
+Pizza Döner|Gerichte|250|12|27|10.5|2|3|450|1 Pizza
+Calzone|Gerichte|245|11|28|9.5|2|3|450|1 Pizza
+Pinsa Margherita|Gerichte|240|9.5|33|7.5|2|3|300|1 Pizza
+Focaccia|Brot|290|7|42|10|2|2|100|1 Stück
+Bruschetta|Snacks|200|5.5|26|8|2|3|150|ca. 4 Stück
+Knoblauchbrot|Brot|340|8|42|15.5|2|2.5|80|1 Portion
+Vitello tonnato|Gerichte|190|20|2|11.5|0.2|1|200|1 Portion
+Saltimbocca alla Romana|Gerichte|200|25|1.5|10.5|0.1|0.5|200|1 Portion
+Ossobuco|Gerichte|140|16|4|6.5|1|2.5|350|1 Portion
+Tagliata vom Rind|Gerichte|170|21|1.5|9|0.5|1|250|1 Teller
+Antipasti-Teller|Gerichte|215|10|6|17|2|3|250|1 Teller
+Insalata Caprese|Gerichte|170|9|3|13.5|1|2.5|250|1 Teller
+Carpaccio vom Rind|Gerichte|165|17|1.5|10|0.3|0.5|150|1 Teller
+Melanzane alla Parmigiana|Gerichte|135|6|8|9|2.5|5|300|1 Portion
+Spaghetti Frutti di Mare|Gerichte|150|9|20|3.5|1.5|2|400|1 Teller
+Spaghetti alle Vongole|Gerichte|145|8|20|3.5|1.2|1|400|1 Teller
+Penne al Salmone|Gerichte|185|8|19|8.5|1.2|2|400|1 Teller
+Tagliatelle ai Funghi|Gerichte|170|5.5|20|7.5|1.5|1.5|400|1 Teller
+Penne Gorgonzola|Gerichte|200|7.5|20|10|1|1.5|400|1 Teller
+Spaghetti Puttanesca|Gerichte|140|4.5|21|4|2|3|400|1 Teller
+Fettuccine Alfredo|Gerichte|230|7.5|23|12|1|1|350|1 Teller
+Ravioli in Salbeibutter|Gerichte|210|7.5|24|9|1.5|1|300|1 Teller
+Cannelloni|Gerichte|155|7.5|14|7.5|1.5|3|400|1 Portion
+Lasagne vegetarisch|Gerichte|130|5.5|13|6|1.8|3|400|1 Portion
+Baked Feta Pasta|Gerichte|190|6.5|21|8.5|1.5|3|400|1 Teller
+Risotto ai Funghi|Gerichte|145|3.8|20|5.3|0.8|0.8|350|1 Teller
+Arancini|Snacks|225|6.5|28|9.5|1.2|1|150|ca. 2 Stück
+Panino Tomate-Mozzarella|Gerichte|240|10|28|9.5|1.8|2.5|200|1 Stück
+Panino Schinken-Käse|Gerichte|255|13|27|10.5|1.5|2|200|1 Stück
+Panna cotta|Süßes|220|3|20|14.5|0|19|120|1 Portion
+Cannoli|Süßes|360|7|40|19|1|20|80|1 Stück
+Dürüm Hähnchen|Gerichte|205|12|21|8|1.5|2.5|380|1 Stück
+Hähnchendöner|Gerichte|215|12|23|8|1.5|3|350|1 Stück
+Gemüsedöner|Gerichte|200|7|25|8|2.5|3.5|330|1 Stück
+Iskender Kebap|Gerichte|175|9.5|13|9.5|1|2.5|450|1 Teller
+Adana Kebap mit Reis und Salat|Gerichte|190|10|13|11|1.2|2|450|1 Teller
+Köfte (gegrillt)|Fleisch|250|17|4|18.5|0.5|1|150|ca. 6 Stück
+Pide mit Käse|Gerichte|265|11|34|9|1.5|2|300|1 Stück
+Pide mit Hackfleisch|Gerichte|245|11.5|30|8.5|1.8|2|350|1 Stück
+Pide mit Sucuk und Käse|Gerichte|275|12.5|30|11.5|1.5|2|350|1 Stück
+Börek mit Schafskäse|Gerichte|300|9.5|27|17|1.2|1.5|150|1 Stück
+Börek mit Hackfleisch|Gerichte|290|10.5|25|16|1.3|1.5|150|1 Stück
+Börek mit Spinat|Gerichte|260|8|25|14|2|1.5|150|1 Stück
+Sigara Börek|Snacks|320|9|28|19|1|1.5|100|ca. 4 Stück
+Gözleme mit Spinat und Käse|Gerichte|230|8.5|30|8.5|2|1.5|250|1 Stück
+Mantı|Gerichte|175|8|21|6.5|1|2|350|1 Teller
+Çiğ Köfte Dürüm|Gerichte|175|4.5|33|2.5|5|3|250|1 Stück
+Kumpir|Gerichte|170|5|19|8.5|2.5|2|500|1 Stück
+Simit|Brot|330|11|55|7|3|5|120|1 Stück
+Bulgur-Pilav|Beilagen|150|3.5|26|3.5|5|1.5|200|1 Portion
+Baba Ghanoush|Saucen|130|2.5|7|10|3|3|60|1 Portion
+Muhammara|Saucen|270|5|14|21.5|3.5|6|50|1 Portion
+Knoblauchsoße (Döner)|Saucen|300|1.5|5|30.5|0.2|3.5|30|1 Portion
+Tabouleh|Gerichte|130|2.8|16|6.5|3|2|150|1 Schale
+Fattoush|Gerichte|110|2.5|11|6.5|2|3|200|1 Schale
+Falafel-Teller|Gerichte|200|6.5|21|10|5|2.5|400|1 Teller
+Mezze-Teller|Gerichte|210|6.5|16|13.5|4|3|350|1 Teller
+Manakish Zaatar|Brot|330|7.5|42|15|3|2|150|1 Stück
+Shawarma Hähnchen|Gerichte|220|12|22|9.5|1.5|2|350|1 Stück
+Shawarma-Teller|Gerichte|185|11|16|8.5|1.5|2|500|1 Teller
+Souvlaki (Spieß)|Fleisch|200|24|1.5|11|0.2|0.5|150|ca. 2 Stück
+Souvlaki-Teller|Gerichte|185|11|14|9.5|1.5|2|500|1 Teller
+Bifteki|Fleisch|250|16|4|19|0.5|1.5|200|ca. 2 Stück
+Gyros-Teller mit Pommes und Zaziki|Gerichte|200|10.5|14|11.5|1.5|1.5|500|1 Teller
+Gyros Metaxa|Gerichte|200|13|5|14.5|0.5|2|400|1 Teller
+Gyros Pita|Gerichte|230|11.5|24|9.5|1.5|2.5|300|1 Stück
+Grillteller griechisch|Gerichte|220|13|12|13.5|1.2|1.5|600|1 Teller
+Pastitsio|Gerichte|175|9|15|8.5|1|2.5|400|1 Portion
+Dolmades|Snacks|170|3|20|8.5|2.5|1.5|100|ca. 5 Stück
+Saganaki|Gerichte|310|17|8|23.5|0.3|0.5|150|1 Portion
+Halloumi-Teller|Gerichte|175|10|6|12.5|1.5|3|350|1 Teller
+Schafskäse überbacken|Gerichte|210|11|4|16.5|1|3|250|1 Portion
+Calamari gegrillt|Fisch|135|17|3|6|0|0|200|1 Portion
+Baklava|Süßes|430|6.5|48|23.5|2|30|60|ca. 2 Stück
+Künefe|Süßes|330|7|38|17|0.5|25|150|1 Portion
+Couscous mit Gemüse|Gerichte|135|4.5|21|3.5|3|3.5|400|1 Teller
+Tajine mit Hähnchen|Gerichte|125|12|6|6|2|3|400|1 Teller
+Tajine mit Lamm und Pflaumen|Gerichte|160|11|10|8.5|2|7|400|1 Teller
+Ente kross mit Reis|Gerichte|205|9.5|19|10|1|3.5|450|1 Teller
+Knusprige Ente (ohne Beilage)|Fleisch|300|17|8|22|0.5|3|200|1 Portion
+Peking-Ente|Gerichte|260|15|10|18|0.5|7|250|1 Portion
+Gebratene Nudeln mit Ente|Gerichte|190|8|21|8|1.5|3|450|1 Teller
+Gebratene Nudeln mit Hähnchen|Gerichte|170|8.5|21|5.5|1.5|3|450|1 Teller
+Chop Suey mit Hähnchen|Gerichte|85|7.5|5|4|1.5|2.5|400|1 Teller
+Kung Pao Hähnchen mit Reis|Gerichte|155|8|20|4.5|1.2|3.5|450|1 Teller
+Hähnchen mit Cashewkernen und Reis|Gerichte|170|9|20|6|1.2|3.5|450|1 Teller
+Rindfleisch mit Brokkoli|Gerichte|105|9.5|5|5|1.5|2.5|350|1 Portion
+Mapo Tofu|Gerichte|120|7.5|4|8|0.8|1|350|1 Portion
+Saté-Spieße mit Erdnusssoße|Fleisch|215|20|6|12.5|1|4|150|ca. 4 Stück
+Wan-Tan-Suppe|Gerichte|55|3.5|6|1.8|0.4|0.5|350|1 Schale
+Sauer-Scharf-Suppe|Gerichte|45|3|5|1.3|0.5|1.5|350|1 Schale
+Wan Tan frittiert|Snacks|330|10|30|18.5|1.2|2|100|ca. 6 Stück
+Dim Sum (gedämpft)|Gerichte|190|8|23|7|1.2|1.5|150|ca. 6 Stück
+Bao Bun mit Schweinebauch|Gerichte|250|9|30|10.5|1.5|6|120|1 Stück
+Krabbenchips|Snacks|520|1|62|29.5|0.5|2|30|1 Portion
+Gebackene Banane mit Honig|Süßes|250|2.5|36|11|1.5|20|150|1 Portion
+Glasnudelsalat|Gerichte|130|5|18|4.2|1.2|5|250|1 Schale
+Grünes Curry mit Hähnchen und Reis|Gerichte|150|7.5|16|6.5|1|2.5|450|1 Teller
+Rotes Curry mit Ente und Reis|Gerichte|170|7.5|16|8.5|1|3|450|1 Teller
+Massaman Curry mit Hähnchen und Reis|Gerichte|170|8|17|7.5|1.2|3.5|450|1 Teller
+Panang Curry mit Rind und Reis|Gerichte|175|8.5|16|8.5|1|3|450|1 Teller
+Tom Kha Gai|Gerichte|95|5|3|7|0.5|2|350|1 Schale
+Tom Yam Gung|Gerichte|40|4.5|3|1.2|0.5|1.5|350|1 Schale
+Som Tam|Gerichte|65|2|10|2|2|7|200|1 Schale
+Pad Kra Pao mit Reis und Spiegelei|Gerichte|175|10|18|7|0.8|2.5|450|1 Teller
+Mango Sticky Rice|Süßes|200|2.5|36|5.5|1.2|18|200|1 Portion
+Bun Bo Nam Bo|Gerichte|145|8.5|18|4.5|1.5|4|400|1 Schale
+Sommerrollen mit Garnelen|Gerichte|108|5|18|1.5|1.2|2|160|ca. 2 Stück
+Banh Mi|Gerichte|230|11|28|8|1.8|5|250|1 Stück
+California Roll|Gerichte|150|4.5|24|4|1.5|4.5|200|ca. 8 Stück
+Inside-Out Roll Lachs-Avocado|Gerichte|165|5.5|24|5|1.5|4|200|ca. 8 Stück
+Tempura Roll (Ebi)|Gerichte|210|6|27|8.5|1.2|4.5|220|ca. 8 Stück
+Kappa Maki (Gurke)|Gerichte|130|2.5|28|0.5|1|4.5|110|ca. 6 Stück
+Tekka Maki (Thunfisch)|Gerichte|140|6|26|0.8|0.8|4|110|ca. 6 Stück
+Avocado Maki|Gerichte|150|2.5|27|3.5|2|4|110|ca. 6 Stück
+Sushi Nigiri (Thunfisch)|Gerichte|140|8|24|1.2|0.3|4|120|ca. 4 Stück
+Sushi gemischt (Box)|Gerichte|155|6|26|2.8|1|4.5|300|1 Portion
+Temaki Lachs|Gerichte|170|6.5|24|5|1.5|3.5|120|1 Stück
+Sashimi Lachs|Fisch|200|20|0|13.4|0|0|100|ca. 6 Stück
+Sashimi gemischt|Fisch|160|22|0|8|0|0|120|ca. 8 Stück
+Onigiri Lachs|Gerichte|170|4.5|35|1.3|0.8|1|110|1 Stück
+Onigiri Thunfisch-Mayo|Gerichte|190|5|34|3.8|0.8|1.5|110|1 Stück
+Miso-Suppe|Gerichte|35|2.5|3.5|1.2|0.5|1|250|1 Schale
+Teriyaki-Hähnchen mit Reis|Gerichte|165|10|23|3.5|0.6|6|400|1 Teller
+Teriyaki-Lachs mit Reis|Gerichte|175|9.5|22|5.5|0.5|5.5|400|1 Teller
+Katsu Curry|Gerichte|175|7.5|24|5.5|1.2|3|500|1 Teller
+Gyudon|Gerichte|165|7|22|5.5|0.5|4|450|1 Schale
+Oyakodon|Gerichte|145|8|21|3.2|0.4|3.5|450|1 Schale
+Chicken Karaage|Gerichte|250|17|11|15.5|0.3|0.5|150|1 Portion
+Yakitori|Fleisch|180|18|8|8.5|0.2|6|120|ca. 4 Stück
+Tempura-Garnelen|Fisch|230|10|18|13|0.8|0.5|120|ca. 5 Stück
+Yaki Udon|Gerichte|150|6.5|20|4.8|1.3|3.5|400|1 Teller
+Wakame-Salat|Gerichte|80|1.5|9|4|3|6|100|1 Schale
+Mochi-Eis|Süßes|230|3.5|36|8|0.5|24|70|ca. 2 Stück
+Korean Fried Chicken|Gerichte|270|16|17|15.5|0.5|7|250|1 Portion
+Bulgogi mit Reis|Gerichte|165|9|21|4.8|0.6|5|400|1 Teller
+Kimchi Fried Rice|Gerichte|165|5.5|24|5.3|1.5|2.5|400|1 Teller
+Japchae|Gerichte|150|4.5|22|5|1.5|5|300|1 Portion
+Tteokbokki|Gerichte|155|3|32|1.6|1|8|300|1 Portion
+Korean Corn Dog|Snacks|280|9|30|14|1|7|150|1 Stück
+Dal Makhani|Gerichte|130|5|13|6.5|4|1.5|300|1 Schale
+Palak Paneer|Gerichte|150|7.5|5|11|2|2|300|1 Portion
+Chana Masala|Gerichte|125|5.5|15|4.5|5|3|300|1 Portion
+Chicken Biryani|Gerichte|175|9|23|5.5|1|1.5|400|1 Teller
+Chicken Korma|Gerichte|170|11|6|11.5|1|3.5|350|1 Portion
+Chicken Vindaloo|Gerichte|135|12|5|7.5|1.2|2.5|350|1 Portion
+Lamm Rogan Josh|Gerichte|150|12|5|9|1.2|2.5|350|1 Portion
+Paneer Tikka Masala|Gerichte|190|8.5|7|14.5|1.5|4|350|1 Portion
+Aloo Gobi|Gerichte|95|2.5|11|4.5|2.5|3|300|1 Portion
+Tandoori Chicken|Fleisch|150|22|3|5.5|0.5|2|250|1 Portion
+Samosa|Snacks|260|5|30|13.5|3|2|120|ca. 2 Stück
+Gemüse-Pakora|Snacks|260|6.5|24|15|3.5|2.5|120|ca. 6 Stück
+Naan|Brot|290|9|50|5.5|2|3|90|1 Stück
+Knoblauch-Naan|Brot|310|8.5|48|9|2|3|100|1 Stück
+Chapati|Brot|270|9|46|5.5|5|1.5|50|1 Stück
+Raita|Saucen|65|3.2|4.5|3.5|0.5|4|100|1 Schale
+Mango-Chutney|Saucen|230|0.5|55|0.5|1.5|50|20|1 Portion
+Mango Lassi|Getränke|85|2.8|14|2|0.3|13.5|300|1 Glas
+Gulab Jamun|Süßes|320|5|50|11.5|0.5|40|80|ca. 2 Stück
+Quesadilla mit Käse|Gerichte|300|12.5|28|15.5|1.5|1.5|200|1 Stück
+Quesadilla mit Hähnchen|Gerichte|265|15|24|12|1.5|1.5|250|1 Stück
+Nachos mit Käsesoße|Snacks|330|8|38|16.5|3|2|150|1 Portion
+Nachos überbacken|Gerichte|270|11|22|15.5|3|2|300|1 Teller
+Fajitas mit Hähnchen|Gerichte|170|11|17|6.5|1.8|2.5|350|1 Portion
+Mexikanischer Reis|Beilagen|145|2.8|26|3.3|1|1.5|150|1 Portion
+Refried Beans|Beilagen|95|5.5|14|1.8|5|0.5|150|1 Portion
+Käsesoße (Nacho-Dip)|Saucen|180|5|7|14.5|0.3|2|50|1 Portion
+Chili Cheese Fries|Gerichte|240|7.5|23|13|2.5|1.5|300|1 Portion
+Chili Cheese Nuggets|Snacks|300|8|27|17.5|1.5|1.5|100|ca. 6 Stück
+Empanadas|Snacks|300|9|30|16|1.5|2|120|1 Stück
+Churros|Süßes|400|5|45|22|1.5|15|100|ca. 5 Stück
+Spareribs (BBQ)|Gerichte|290|19|8|20|0.3|7|350|1 Portion
+Pulled Pork|Fleisch|190|20|6|9.5|0.3|5.5|150|1 Portion
+Mac and Cheese|Gerichte|190|7.5|20|9|1|3|350|1 Portion
+Bacon Burger|Gerichte|270|14|20|15|1.2|4|250|1 Stück
+Smash Burger (Double)|Gerichte|285|15|18|17|1|4|250|1 Stück
+Chicken Burger|Gerichte|250|11.5|25|11.5|1.5|4|220|1 Stück
+Veggie Burger|Gerichte|220|8|27|9|3|5|230|1 Stück
+Halloumi Burger|Gerichte|275|12|25|14|1.5|5|250|1 Stück
+BLT Sandwich|Gerichte|250|9.5|23|13.5|1.8|3.5|180|1 Stück
+Grilled Cheese Sandwich|Gerichte|340|13|30|19|1.5|3|150|1 Stück
+Bagel mit Frischkäse|Gerichte|270|9|38|9|2|5|130|1 Stück
+Bagel mit Lachs und Frischkäse|Gerichte|245|11|31|8.5|1.8|4|160|1 Stück
+Chicken Strips|Gerichte|250|17|15|13.5|1|0.5|150|ca. 4 Stück
+Popcorn Chicken|Snacks|280|16|17|16.5|1|0.5|150|1 Portion
+Mozzarella Sticks|Snacks|300|13|24|17|1.2|2|120|ca. 5 Stück
+Jalapeño Poppers|Snacks|290|7|26|17.5|2|3|120|ca. 5 Stück
+Eggs Benedict|Gerichte|235|11|14|15|0.6|1.5|250|1 Portion
+French Toast|Gerichte|230|8|26|10.5|1|9|150|1 Portion
+Pancakes (amerikanisch)|Gerichte|230|6.5|31|8.5|1|6|150|ca. 3 Stück
+Protein Pancakes|Gerichte|180|15|20|4.5|2|5|200|ca. 3 Stück
+Coleslaw|Beilagen|150|1|10|12|1.8|8|100|1 Schale
+Onion Rings|Beilagen|330|4.5|35|19|2|5|100|1 Portion
+Süßkartoffelpommes|Beilagen|210|2|28|10|3.5|7|150|1 Portion
+Kartoffelwedges|Beilagen|155|2.5|21|6.5|2.5|0.5|150|1 Portion
+Apple Pie|Süßes|265|2.5|36|12.5|1.8|17|130|1 Stück
+Carrot Cake|Süßes|390|4.5|46|21|1.5|33|120|1 Stück
+Banana Bread|Süßes|320|5|46|13|1.8|25|80|1 Scheibe
+Cinnamon Roll|Süßes|360|6|50|15|1.8|22|100|1 Stück
+Schokoladen-Lava-Cake|Süßes|380|6|38|23|2.5|30|100|1 Stück
+Tortilla de patatas|Gerichte|150|5.5|12|9|1.3|1.5|200|1 Stück
+Patatas bravas|Beilagen|170|2.3|20|9|2.5|2|200|1 Portion
+Gambas al ajillo|Fisch|200|15|1.5|15|0.2|0.3|150|1 Portion
+Albóndigas|Gerichte|175|10.5|7|11.5|1.2|3.5|200|1 Portion
+Croquetas de jamón|Snacks|240|7|22|13.5|1|1.5|100|ca. 4 Stück
+Datteln im Speckmantel|Snacks|330|7|30|20|3|28|80|ca. 4 Stück
+Pimientos de Padrón|Beilagen|90|1.8|4|7.5|2|2|150|1 Portion
+Tapas-Teller gemischt|Gerichte|230|10.5|9|17|1.5|2|250|1 Teller
+Gazpacho|Gerichte|55|1.2|5|3.3|1.2|3.5|250|1 Schale
+Pastel de nata|Süßes|300|5|35|15.5|0.6|17|60|1 Stück
+Croque Monsieur|Gerichte|265|14|20|14.5|1.2|3|200|1 Stück
+Croque Madame|Gerichte|255|14|18|14.5|1|2.5|250|1 Stück
+Quiche mit Spinat und Feta|Gerichte|250|8.5|17|16.5|1.5|2|180|1 Stück
+Gemüsequiche|Gerichte|235|7|18|15|1.8|2.5|180|1 Stück
+Crêpe mit Nuss-Nougat-Creme|Süßes|290|6|38|12.5|1.5|20|150|1 Stück
+Crêpe mit Zimt und Zucker|Süßes|240|6.5|34|8.5|0.8|12|120|1 Stück
+Coq au Vin|Gerichte|145|15|3|8|0.7|1.5|400|1 Portion
+Bœuf bourguignon|Gerichte|145|15|4|7.5|0.8|2|400|1 Portion
+Französische Zwiebelsuppe|Gerichte|95|4|9|4.8|0.8|3|350|1 Schale
+Salade Niçoise|Gerichte|110|8|5|6.5|1.5|2|350|1 Teller
+Crème brûlée|Süßes|290|4.5|20|21.5|0|19|120|1 Portion
+Mousse au Chocolat|Süßes|300|5.5|26|19.5|1.5|22|100|1 Portion
+Éclair|Süßes|260|5.5|30|13|0.5|18|80|1 Stück
+Macarons|Süßes|420|7|58|17.5|2|52|40|ca. 3 Stück
+Pierogi (Kartoffel-Käse)|Gerichte|200|6|30|6|1.5|1.5|250|ca. 8 Stück
+Pierogi mit Fleisch|Gerichte|215|9|27|7.5|1.5|1.5|250|ca. 8 Stück
+Pelmeni mit Schmand|Gerichte|240|10|25|11|1|1.5|250|1 Portion
+Borschtsch|Gerichte|55|2.5|6|2.3|1.5|3.5|400|1 Teller
+Soljanka|Gerichte|75|5|3.5|4.5|0.8|2|400|1 Teller
+Blini mit Lachs und Schmand|Gerichte|210|9|20|10.5|1|2.5|150|ca. 3 Stück
+Schaschlik-Spieß|Fleisch|180|17|4|10.5|0.8|2.5|200|1 Stück
+Djuvec-Reis|Beilagen|130|2.8|23|3|1.2|2.5|200|1 Portion
+Lángos mit Schmand und Käse|Gerichte|330|8.5|35|17|1.5|2|250|1 Stück
+Açaí Bowl|Gerichte|130|2|22|4|3.5|14|350|1 Schale
+Smoothie Bowl|Gerichte|105|2.5|19|2.2|3|13|350|1 Schale
+Buddha Bowl|Gerichte|145|5.5|16|6.5|4|3.5|450|1 Schale
+Falafel Bowl|Gerichte|175|6|18|8.5|5|3|450|1 Schale
+Quinoa-Salat|Gerichte|140|4.5|17|6|3|3|250|1 Schale
+Avocado Toast|Gerichte|220|5|20|13|5|2|150|1 Portion
+Avocado Toast mit Ei|Gerichte|210|7.5|16|13|4|1.5|200|1 Portion
+Joghurt-Bowl mit Granola|Gerichte|170|6|22|6.5|2.5|11|300|1 Schale
+Chia-Pudding mit Kokosmilch|Süßes|170|4|13|11|5.5|7|150|1 Glas
+Energy Balls|Snacks|400|9|48|19|6|33|30|ca. 2 Stück
+Sweet-Chili-Sauce|Saucen|210|0.5|50|0.5|0.5|45|20|1 Portion
+Teriyaki-Sauce|Saucen|88|5|16|0.1|0.2|14|20|1 Portion
+Erdnusssoße|Saucen|260|8|14|19.5|2.5|9|50|1 Portion
+Hoisin-Sauce|Saucen|220|3.3|44|3.4|2.8|27|20|1 Portion
+Sriracha|Saucen|95|1.9|19|0.9|2|15|10|1 Portion
+Chimichurri|Saucen|420|1|4|44.5|1.5|1|30|1 Portion
+Königsberger Klopse mit Kapernsoße|Gerichte|163|10|6|11|0.4|1.2|350|1 Portion
+Königsberger Klopse mit Salzkartoffeln|Gerichte|124|6.5|11|6|1|1|450|1 Teller
+Labskaus|Gerichte|118|7|10|5.5|1.2|2.5|400|1 Teller
+Sauerkraut mit Kassler und Kartoffelpüree|Gerichte|110|7.5|8|5.3|1.8|1.5|450|1 Teller
+Kohlrouladen|Gerichte|125|7.5|4.5|8.5|1.8|2.5|300|ca. 2 Stück
+Senfeier mit Kartoffeln|Gerichte|120|5.5|11|6|1.2|1.5|400|1 Teller
+Arme Ritter|Gerichte|245|7.5|30|10.5|1.5|10|200|1 Portion
+Dampfnudeln mit Vanillesoße|Gerichte|235|6|38|6.5|1.3|14|250|1 Portion
+Rinderroulade mit Rotkohl und Klößen|Gerichte|120|7|12|4.8|1.8|3.5|500|1 Teller
+Schweinebraten mit Knödel und Soße|Gerichte|150|9|13|6.8|1|1|500|1 Teller
+Rinderschmorbraten mit Soße|Gerichte|150|22|2|6|0.2|1|200|1 Portion
+Tafelspitz mit Meerrettich|Gerichte|137|21|2|5|0.3|1|250|1 Portion
+Linseneintopf mit Würstchen|Gerichte|118|7|11|5|3|1.2|400|1 Teller
+Bohneneintopf|Gerichte|74|4|6.5|3.5|2|1.5|400|1 Teller
+Weißkohleintopf|Gerichte|70|4.5|5|3.5|1.8|2.5|400|1 Teller
+Steckrübeneintopf|Gerichte|74|4.5|7|3|1.8|3.5|400|1 Teller
+Gemüseeintopf|Gerichte|50|2|7|1.5|2|2.5|400|1 Teller
+Graupensuppe|Gerichte|75|3.5|9.5|2.5|1.5|1|400|1 Teller
+Pichelsteiner Eintopf|Gerichte|84|6|7|3.5|1.5|1.5|400|1 Teller
+Hochzeitssuppe|Gerichte|45|3.5|3|2|0.3|0.4|350|1 Teller
+Leberknödelsuppe|Gerichte|55|3.5|4|2.8|0.3|0.4|400|1 Teller
+Grießnockerlsuppe|Gerichte|49|2|5|2.3|0.2|0.3|350|1 Teller
+Frittatensuppe|Gerichte|49|2.5|4.5|2.3|0.2|0.5|350|1 Teller
+Spargelcremesuppe|Gerichte|60|1.5|4|4.3|0.5|1.5|300|1 Teller
+Champignoncremesuppe|Gerichte|60|1.6|3.5|4.4|0.5|1|300|1 Teller
+Zwiebelsuppe überbacken|Gerichte|85|3.5|7|4.8|0.8|2.5|350|1 Teller
+Serbische Bohnensuppe|Gerichte|85|5|8|3.5|3.5|1|400|1 Teller
+Fischsuppe|Gerichte|64|6|3.5|2.8|0.5|1.2|350|1 Teller
+Szegediner Gulasch|Gerichte|105|8|3|6.8|1.5|1.5|350|1 Portion
+Erdäpfelgulasch mit Würstchen|Gerichte|99|3.5|11|4.5|1.5|1.5|400|1 Teller
+Wildgulasch|Gerichte|128|17|3.5|5|0.5|2|250|1 Portion
+Zürcher Geschnetzeltes|Gerichte|150|13|3|9.5|0.3|1.5|250|1 Portion
+Putengeschnetzeltes in Rahmsoße|Gerichte|130|14|3|7|0.4|1.5|250|1 Portion
+Rahmschnitzel|Gerichte|178|15|6|10.5|0.4|1|250|1 Portion
+Paprikaschnitzel|Gerichte|169|14|8|9|1|4|300|1 Portion
+Schnitzel Holstein|Gerichte|208|18|7|12|0.3|0.5|250|1 Portion
+Schnitzel mit Pommes|Gerichte|240|11|22|12|2|0.5|400|1 Teller
+Putenschnitzel paniert|Gerichte|192|20|10|8|0.5|0.5|150|1 Stück
+Hähnchenschnitzel paniert|Gerichte|210|19|11|10|0.5|0.5|150|1 Stück
+Schnitzelbrötchen|Gerichte|252|12|26|11|1.5|2|200|1 Brötchen
+Schweinekotelett gebraten|Fleisch|220|26|0|13|0|0|180|1 Stück
+Leberkäse mit Spiegelei und Kartoffelsalat|Gerichte|184|8|9.5|12.5|1|1.5|400|1 Teller
+Bratwurst mit Sauerkraut und Kartoffelpüree|Gerichte|145|6|9|9.5|1.5|1.5|450|1 Teller
+Bratwurst mit Kartoffelsalat|Gerichte|194|7|11|13.5|1|1.5|350|1 Teller
+Würstchen mit Kartoffelsalat|Gerichte|185|6.5|11.5|12.5|1|1.5|350|1 Teller
+Grünkohl mit Pinkel|Gerichte|171|7.5|6|13|2.5|1.5|400|1 Teller
+Himmel und Erde|Gerichte|129|4.5|13|6.5|1.5|5|400|1 Teller
+Eisbein mit Sauerkraut|Gerichte|164|12|2|12|1.2|1|500|1 Teller
+Schweinshaxe|Fleisch|245|23|0|17|0|0|450|1 Stück
+Schäufele|Gerichte|239|21|0.5|17|0|0|300|1 Portion
+Kalbsleber Berliner Art|Gerichte|164|16|8|7.5|1|5|250|1 Portion
+Zwiebelrostbraten|Gerichte|209|18|5|13|0.6|2|300|1 Portion
+Backhendl|Gerichte|237|19|11|13|0.5|0.5|250|1 Portion
+Gänsebraten|Fleisch|298|25|0|22|0|0|250|1 Portion
+Gänsekeule mit Rotkohl und Klößen|Gerichte|174|10|12|9.5|1.5|3.5|550|1 Teller
+Entenbraten|Fleisch|319|19|0|27|0|0|250|1 Portion
+Karpfen gebacken|Fisch|209|16|8|12.5|0.4|0.5|250|1 Portion
+Spargel mit Hollandaise, Schinken und Kartoffeln|Gerichte|120|5.5|7.5|7.5|1.3|1.5|500|1 Teller
+Frankfurter Grüne Soße mit Eiern und Kartoffeln|Gerichte|121|6|10|6.3|1.5|2|400|1 Teller
+Dicke Bohnen mit Speck|Gerichte|125|7|9|6|5|1.5|300|1 Portion
+Birnen, Bohnen und Speck|Gerichte|110|5|10|5.5|3|5|400|1 Teller
+Handkäs mit Musik|Gerichte|128|17|6|4|0.8|4|150|1 Portion
+Saumagen|Gerichte|199|11|6|14.5|0.8|1|250|1 Portion
+Sülze|Wurst|132|14|1|8|0|0.5|100|1 Portion
+Matjes nach Hausfrauenart|Gerichte|192|9|4|15.5|0.4|3.5|200|1 Portion
+Bratheringe|Fisch|201|15|6|13|0.2|4|150|1 Stück
+Rollmops|Fisch|161|14|5|9.5|0.3|4.5|80|1 Stück
+Fischfrikadelle|Fisch|182|11|12|10|0.8|1|80|1 Stück
+Scholle Finkenwerder Art|Gerichte|163|14|2|11|0.2|0.5|300|1 Portion
+Fischfilet mit Kräuterkruste|Gerichte|149|11|6|9|0.3|1|200|1 Portion
+Fischfilet mit Senfsoße und Kartoffeln|Gerichte|100|7.5|9|3.8|1|1|400|1 Teller
+Fischstäbchen mit Kartoffelpüree|Gerichte|130|6|14|5.5|1|1.5|350|1 Teller
+Steckerlfisch|Fisch|200|19|0.5|13.5|0|0|250|1 Stück
+Forelle Müllerin Art|Fisch|165|19|3|8.5|0.1|0.2|250|1 Stück
+Krabbenbrötchen|Gerichte|207|11|25|7|1.3|2|120|1 Brötchen
+Bismarckbrötchen|Gerichte|225|10|25|9.5|1.3|3|130|1 Brötchen
+Lachsbrötchen|Gerichte|217|11|24|8.5|1.3|2|120|1 Brötchen
+Backfischbrötchen|Gerichte|239|10|26|10.5|1.3|2|170|1 Brötchen
+Rösti|Beilagen|155|2.5|17|8.5|2|0.6|200|1 Portion
+Petersilienkartoffeln|Beilagen|90|2|15|2.4|1.8|0.8|200|1 Portion
+Kartoffelspalten|Beilagen|149|2.5|20|6.5|2.5|0.5|200|1 Portion
+Kartoffelauflauf mit Schinken|Gerichte|129|5.5|11|7|1.2|1.5|350|1 Portion
+Nudelauflauf mit Schinken und Käse|Gerichte|164|8|16|7.5|1|2|350|1 Portion
+Gemüseauflauf mit Käse|Gerichte|100|5|6|6.2|1.8|3|350|1 Portion
+Schupfnudeln mit Sauerkraut|Gerichte|138|4|17|6|2|1|350|1 Teller
+Pommes Spezial|Gerichte|254|3|30|13.5|2.7|4|250|1 Portion
+Currywurst mit Pommes|Gerichte|215|6|22|11.5|2|5|400|1 Portion
+Schaschlik|Gerichte|165|13|7|9.5|1|5|250|1 Portion
+Frikadellenbrötchen|Gerichte|256|12|24|12.5|1.5|2.5|170|1 Brötchen
+Mettbrötchen|Gerichte|257|12|23|13|1.2|1.5|120|1 Brötchen
+Bockwurst|Wurst|264|12|1|23.5|0|0.5|100|1 Würstchen
+Krakauer|Wurst|289|15|1|25|0|0.5|100|1 Würstchen
+Käsekrainer|Wurst|301|13|1.5|27|0|0.5|150|1 Würstchen
+Nürnberger Rostbratwürstchen|Wurst|312|14|1|28|0|0.5|150|ca. 6 Würstchen
+Bosna|Gerichte|275|10|25|15|1.5|2.5|200|1 Stück
+Langos|Gerichte|318|6.5|38|15.5|1.8|2|200|1 Stück
+Champignons in Kräutersoße|Gerichte|85|3|4|6.3|1.5|2|250|1 Schale
+Zwiebelringe frittiert|Snacks|329|4.5|35|19|2.5|5|100|1 Portion
+Maronen geröstet|Snacks|202|3|43|2|8|11|100|1 Portion
+Obatzda|Gerichte|299|12|3|26.5|0.5|2|100|1 Portion
+Weißwurstfrühstück|Gerichte|265|9.4|18.7|16.7|1.2|4.5|260|1 Portion
+Brotzeitteller|Gerichte|282|13|17|18|2.5|1.5|300|1 Teller
+Wurstsalat|Gerichte|192|9|3|16|0.5|2|250|1 Portion
+Schweizer Wurstsalat|Gerichte|240|12|3|20|0.5|2|250|1 Portion
+Butterbrezel|Gerichte|329|8|45|13|2|1.5|100|1 Stück
+Laugenstange mit Käse überbacken|Gerichte|307|11|42|10.5|2|1|110|1 Stück
+Laugenbrezel mit Schinken und Käse|Gerichte|272|12.5|34|9.5|1.7|1.5|150|1 Stück
+Laugencroissant|Brot|389|8|42|21|2|4|70|1 Stück
+Belegtes Brötchen (Salami)|Gerichte|283|11|27|14.5|1.3|1.5|110|1 Brötchen
+Belegtes Brötchen (Ei)|Gerichte|252|8.5|24|13.5|1.2|1.5|120|1 Brötchen
+Belegtes Brötchen (Putenbrust)|Gerichte|192|12|27|4|1.5|2|130|1 Brötchen
+Belegtes Brötchen (Mozzarella, Tomate)|Gerichte|239|10|25|11|1.5|2|150|1 Brötchen
+Belegtes Brötchen (Fleischsalat)|Gerichte|281|8|24|17|1.2|2|120|1 Brötchen
+Brötchen mit Butter und Marmelade|Gerichte|302|6|47|10|1.8|17|95|1 Brötchen
+Käse-Schinken-Croissant|Gerichte|331|12|28|19|1.5|3|120|1 Stück
+Käsestange|Snacks|401|13|30|25.5|1.5|1|90|1 Stück
+Schinken-Käse-Toast|Gerichte|248|13|23|11.5|1.5|3|150|1 Stück
+Toast Hawaii|Gerichte|212|11|20|9.8|1.3|6|180|1 Stück
+Strammer Max|Gerichte|209|11|13|12.5|1.5|1|200|1 Portion
+Schmalzbrot|Gerichte|378|5.5|36|23.5|3.5|1.5|80|1 Scheibe
+Spiegelei|Eier|196|13.5|0.5|15.5|0|0.4|60|1 Stück
+Russische Eier|Eier|175|9|1.5|14.8|0|1|100|ca. 2 Stück
+Eiersalat|Gerichte|212|8.5|3|18.5|0.3|2|100|1 Portion
+Bircher Müsli|Gerichte|120|3.8|17|3.8|2.2|9|250|1 Schale
+Quarkspeise mit Früchten|Süßes|107|7|13|3|1|11|200|1 Schale
+Thunfischsalat|Gerichte|172|13|3|12|0.8|2|150|1 Portion
+Fleischsalat|Gerichte|287|7|3|27.5|0.3|2|100|1 Portion
+Heringssalat|Gerichte|170|5.5|9|12.5|1.2|6|150|1 Portion
+Geflügelsalat|Gerichte|240|10|5|20|0.5|4|100|1 Portion
+Waldorfsalat|Gerichte|199|2.5|8|17.5|2|6.5|150|1 Portion
+Schichtsalat|Gerichte|179|6|5|15|1|3.5|250|1 Portion
+Feldsalat mit Speck und Croutons|Gerichte|141|4.5|6|11|1.5|2|150|1 Portion
+Gurkensalat|Beilagen|39|1|3|2.5|0.6|2.5|150|1 Portion
+Tomatensalat mit Zwiebeln|Beilagen|59|1|3.5|4.5|1.2|3|150|1 Portion
+Bohnensalat|Beilagen|70|2|6|4|2.5|3|150|1 Portion
+Möhrensalat mit Apfel|Beilagen|66|0.8|8|3|2.5|7|150|1 Portion
+Rote-Bete-Salat|Beilagen|60|1.3|8|2.5|2|7|150|1 Portion
+Krautsalat|Beilagen|65|1.3|6|4|2|5|150|1 Portion
+Speckkrautsalat|Beilagen|106|2.5|5|8.5|2|4|150|1 Portion
+Rahmspinat|Beilagen|65|3|3.5|4.3|1.8|1|150|1 Portion
+Rahmspinat mit Spiegelei und Kartoffeln|Gerichte|105|5|10|5|2|1|450|1 Teller
+Leipziger Allerlei|Beilagen|60|3|7|2|3.5|3.5|150|1 Portion
+Bayerisch Kraut|Beilagen|84|1.5|8|5|2.5|5|150|1 Portion
+Semmelknödel mit Pilzrahmsoße|Gerichte|149|4.5|17|7|1.5|1.5|400|1 Teller
+Pfifferlinge in Rahmsoße|Gerichte|94|2.5|4|7.5|2.5|1.5|200|1 Portion
+Gefüllte Paprika|Gerichte|109|6.5|6|6.5|1.5|3.5|350|1 Portion
+Linsen mit Spätzle und Saitenwürstchen|Gerichte|152|7.5|17|6|3.5|1|450|1 Teller
+Gaisburger Marsch|Gerichte|85|6.5|7.5|3.2|1|1|450|1 Teller
+Geröstete Maultaschen mit Ei|Gerichte|200|9.5|17|10.5|1.2|1.5|300|1 Portion
+Zwiebelkuchen|Gerichte|261|7|20|17|1.5|3|150|1 Stück
+Käsewähe|Gerichte|262|9.5|20|16|0.8|2|150|1 Stück
+Bandnudeln mit Lachs-Sahne-Soße|Gerichte|175|8|19|7.5|1|1.5|400|1 Teller
+Älplermagronen|Gerichte|200|7.5|20|10|1.2|3|400|1 Teller
+Käsefondue mit Brot|Gerichte|258|13|20|13.5|1|1|350|1 Portion
+Raclette mit Kartoffeln|Gerichte|200|8.5|11|13.5|1.2|1|400|1 Portion
+Kasnocken|Gerichte|240|10|22|12.5|1|1|350|1 Portion
+Kaspressknödel|Gerichte|237|10|20|13|1.5|1.5|150|ca. 2 Stück
+Speckknödel|Gerichte|218|8|25|9.5|1.8|1.5|180|ca. 2 Stück
+Spinatknödel mit Parmesan|Gerichte|175|7|20|7.5|2|1.5|300|ca. 2 Stück
+Krautfleckerl|Gerichte|164|4.5|22|6.5|2|3|350|1 Teller
+Tiroler Gröstl|Gerichte|159|7|12|9.2|1.5|1|350|1 Teller
+Eiernockerl|Gerichte|210|9|22|9.5|1|1.5|300|1 Teller
+Palatschinken mit Marmelade|Süßes|228|6|33|8|0.8|17|150|ca. 2 Stück
+Topfenknödel|Süßes|216|9|27|8|1|12|200|ca. 3 Stück
+Marillenknödel|Süßes|199|5.5|33|5|1.5|12|240|ca. 3 Stück
+Salzburger Nockerl|Süßes|190|8|25|6.5|0.2|22|200|1 Portion
+Topfenstrudel|Süßes|260|8|31|11.5|1|15|130|1 Stück
+Apfelküchle|Süßes|230|4|30|10.5|1.8|16|150|1 Portion
+Quarkkeulchen|Süßes|230|8|28|9.5|1|12|150|ca. 3 Stück
+Kirschenmichel|Süßes|197|5.5|28|7|1.5|15|250|1 Portion
+Quarkauflauf mit Obst|Süßes|161|8|21|5|0.8|14|250|1 Portion
+Reisauflauf mit Äpfeln|Süßes|135|4|22|3.4|0.8|12|250|1 Portion
+Rote Grütze|Süßes|105|0.7|25|0.2|1.5|21|150|1 Schale
+Vanillesoße|Saucen|110|3.5|15|4|0|13|100|1 Portion
+Herrencreme|Süßes|211|3.5|20|13|0.5|18|150|1 Schale
+Bayerische Creme|Süßes|231|4|20|15|0|18|120|1 Portion
+Götterspeise|Süßes|70|1.5|16|0|0|15|125|1 Schale
+Vanillepudding|Süßes|100|3.2|16|2.6|0|12|125|1 Becher
+Obstsalat|Süßes|61|0.7|13|0.3|1.8|12|200|1 Schale
+Bratapfel|Süßes|118|0.8|22|3|2.5|20|200|1 Stück
+Spaghettieis|Süßes|191|3|26|8.3|0.5|23|200|1 Portion
+Erdbeerbecher mit Sahne|Süßes|181|2.8|21|9.5|1|19|250|1 Portion
+Schlagsahne gesüßt|Süßes|321|2.4|8|31|0|8|30|1 Portion
+Schmalzkuchen|Süßes|431|6|50|23|1.5|15|100|1 Portion
+Bienenstich|Süßes|327|5.5|38|17|1|20|110|1 Stück
+Donauwelle|Süßes|378|5|40|22|1.2|28|120|1 Stück
+Mohnkuchen|Süßes|340|8|42|15|4|22|120|1 Stück
+Apfelkuchen|Süßes|253|3.5|35|11|1.5|18|120|1 Stück
+Pflaumenkuchen|Süßes|197|3.5|31|6.5|2|17|130|1 Stück
+Rhabarberkuchen|Süßes|229|4|33|9|1.5|20|120|1 Stück
+Kirschkuchen|Süßes|300|4.5|38|14.5|1.5|22|110|1 Stück
+Käsesahnetorte|Süßes|260|6|24|15.5|0.3|18|120|1 Stück
+Frankfurter Kranz|Süßes|388|5|38|24|0.8|26|110|1 Stück
+Prinzregententorte|Süßes|415|5.5|42|25|1.5|30|100|1 Stück
+Sachertorte|Süßes|378|5|48|18.5|3|38|100|1 Stück
+Linzer Torte|Süßes|417|6|52|20.5|3|28|100|1 Stück
+Esterházy-Torte|Süßes|441|8|36|29.5|2|30|100|1 Stück
+Zuger Kirschtorte|Süßes|398|5|45|22|1.2|32|100|1 Stück
+Engadiner Nusstorte|Süßes|453|6.5|55|23|2.5|35|80|1 Stück
+Buttercremetorte|Süßes|418|4|42|26|0.5|32|110|1 Stück
+Erdbeertorte|Süßes|139|3|25|3|1.3|17|130|1 Stück
+Russischer Zupfkuchen|Süßes|328|7|39|16|1.8|24|120|1 Stück
+Eierschecke|Süßes|298|6.5|33|15.5|0.6|20|120|1 Stück
+Mandarinen-Schmand-Kuchen|Süßes|260|4.5|30|13.5|0.8|20|120|1 Stück
+Butterkuchen|Süßes|379|6|46|19|1.5|20|90|1 Stück
+Gugelhupf|Süßes|377|6|50|17|1.5|28|80|1 Stück
+Zitronenkuchen|Süßes|399|5|52|19|0.8|35|80|1 Stück
+Rüblikuchen|Süßes|370|5|42|20|2|30|100|1 Stück
+Kalter Hund|Süßes|481|5|50|29|2.5|38|80|1 Stück
+Cremeschnitte|Süßes|258|4|29|14|0.5|17|120|1 Stück
+Windbeutel|Süßes|302|4.5|18|23.5|0.5|12|90|1 Stück
+Punschkrapfen|Süßes|380|3.5|60|14|1|48|60|1 Stück
+Schweineohr|Süßes|507|5|52|31|1.5|25|60|1 Stück
+Nussecke|Süßes|490|7|47|30|3|30|90|1 Stück
+Amerikaner|Süßes|363|5|62|10.5|1|36|80|1 Stück
+Rosinenschnecke|Süßes|325|6.5|50|11|2|22|100|1 Stück
+Nussschnecke|Süßes|378|7|46|18|2.5|22|100|1 Stück
+Zimtschnecke|Süßes|359|6|50|15|2|22|90|1 Stück
+Puddingplunder|Süßes|337|6|40|17|1.3|17|100|1 Stück
+Kirschplunder|Süßes|320|5|40|15.5|1.5|18|100|1 Stück
+Apfeltasche|Süßes|298|3.5|35|16|1.5|14|110|1 Stück
+Quarktasche (Topfengolatsche)|Süßes|318|8.5|36|15.5|1|16|110|1 Stück
+Florentiner|Süßes|500|8|45|32|3|38|40|1 Stück
+Kokosmakronen|Süßes|445|5|50|24|8|45|20|1 Stück
+Vanillekipferl|Süßes|520|6|52|32|2.5|22|10|1 Stück
+Zimtsterne|Süßes|417|8|58|17|5|52|10|1 Stück
+Butterplätzchen|Süßes|479|6|62|23|1.5|28|10|1 Stück
+Christstollen|Süßes|385|6|52|17|2.5|30|80|1 Scheibe
+Quarkstollen|Süßes|349|8|50|13|2|25|80|1 Scheibe
+Dominosteine|Süßes|389|5|64|12.5|3|48|10|1 Stück
+Printen|Süßes|372|5.5|74|6|3|40|25|1 Stück
+Pfeffernüsse|Süßes|377|5|78|5|2.5|45|10|1 Stück
+Baumkuchen|Süßes|427|6|50|22.5|1.5|38|50|1 Stück
+Gebrannte Mandeln|Süßes|505|13|47|28.5|7|43|100|1 Packung
+Magenbrot|Süßes|376|5|72|7.5|3|42|100|1 Portion
+Meringue mit Doppelrahm|Süßes|395|2.5|40|25|0|40|100|1 Portion
+Vermicelles|Süßes|305|3|42|13|4|28|120|1 Portion
+Kinderpunsch|Getränke|50|0|12|0|0|11|200|1 Tasse
+Eiskaffee|Getränke|125|2.5|13|7|0|12|250|1 Glas
+Kräuterquark|Saucen|99|10|3.5|5|0.4|3|100|1 Portion
+Jägersoße|Saucen|65|1.5|5|4.3|0.5|1.5|100|1 Portion
+Preiselbeeren (Kompott)|Saucen|175|0.3|43|0.2|1.5|40|30|1 Portion
+Süßer Senf|Saucen|180|2|35|3.5|1.5|30|20|1 Portion
+Glühwein|Getränke|95|0|11|0|0|10|200|1 Tasse
+Federweißer|Getränke|65|0.3|8|0|0|7.5|200|1 Glas
+Apfelwein|Getränke|40|0|1.5|0|0|1|300|1 Glas
 `.trim();
 
 const BASE_FOODS = BASE_FOODS_RAW.split('\n').map((l, i) => {

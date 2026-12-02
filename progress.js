@@ -34,7 +34,7 @@ function renderProgress(v) {
     <p class="hint">${t('Ø Aufnahme {i} kcal · Trend {c} kg · {n} Tage geloggt. Berechnet aus Aufnahme und Veränderung des Trendgewichts (7.700 kcal ≈ 1 kg).', { i: de(est.avgIn), c: signed(est.change, 2), n: est.logged })}</p>`
     : `<p class="hint flush">${t('Logge etwa zwei Wochen lang Essen und wiege dich regelmäßig. Dann berechnet FitScan deinen tatsächlichen Verbrauch – genauer als jede Formel.')}</p>`}</section>
 
-  <div class="sec"><h4>${t('Körpermaße')}</h4><button class="link-btn" id="mAdd">${I('plus')}${t('Messen')}</button></div>
+  <div class="sec"><h4>${t('Körpermaße')}</h4><span><button class="link-btn" id="mBf">${t('Körperfett')}</button><button class="link-btn" id="mAdd">${I('plus')}${t('Messen')}</button></span></div>
   <section class="card">${md.length ? `<div class="grid3 gap">${MEAS.filter(([k]) => lastM[k] != null).map(([k, l]) => { const dlt = firstM[k] != null && md.length > 1 ? lastM[k] - firstM[k] : null;
       return stat(t(l), de(lastM[k], 1), measUnit(k), dlt == null ? '' : signed(dlt, 1)); }).join('')}</div><p class="hint">${t('Zuletzt {a} · Veränderung seit {b}', { a: fmtDate(md.at(-1)), b: fmtDate(md[0]) })}</p>`
     : `<p class="hint flush">${t('Taille, Hüfte, Brust & Co. zeigen Fortschritt, den die Waage nicht sieht.')}</p>`}</section>
@@ -44,6 +44,7 @@ function renderProgress(v) {
 
   $('#ciOpen').onclick = checkinSheet;
   $('#mAdd').onclick = () => measureSheet();
+  $('#mBf').onclick = () => bodyFatSheet();
   $$('[data-cm]', v).forEach(b => b.onclick = () => { ui.chart.metric = b.dataset.cm; $$('[data-cm]', v).forEach(x => x.classList.toggle('on', x === b)); drawChart(); });
   bindSeg(v, 'cRange', r => { ui.chart.range = +r; drawChart(); });
   $$('[data-wd]', v).forEach(el => el.onclick = () => weightSheet(el.dataset.wd));
@@ -136,7 +137,9 @@ function measureSheet(d = today()) {
     $('#msSave').onclick = () => {
       const o = {}; MEAS.forEach(([k]) => { const x = num($('#ms_' + k).value, 0, 500); if (x > 0) o[k] = x; });
       if (!Object.keys(o).length) return toast(t('Bitte mindestens einen Wert eingeben'));
-      S.measures[$('#msD').value || d] = o; save(); closeSheet(); rerender(); toast(t('Gespeichert'));
+      const day = $('#msD').value || d, prev = S.measures[day] || {};
+      if (prev.bfm && o.bf === prev.bf) o.bfm = prev.bfm;
+      S.measures[day] = o; save(); closeSheet(); rerender(); toast(t('Gespeichert'));
     };
   });
 }
