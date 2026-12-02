@@ -91,11 +91,12 @@ function computeGoals(p) {
 // ---------- Weight trend & expenditure ----------
 function weightSeries() {
   const ds = Object.keys(S.weights).sort(); if (!ds.length) return [];
-  const end = ds.at(-1) > today() ? ds.at(-1) : today(), out = []; let trend = null;
-  for (let d = ds[0]; d <= end; d = addDays(d, 1)) { const w = S.weights[d]; if (w != null) trend = trend == null ? w : trend + 0.1 * (w - trend); out.push({ d, w: w ?? null, t: trend }); }
+  const end = ds.at(-1) > today() ? ds.at(-1) : today(), out = []; let trend = null, last = null;
+  // After a break of more than 3 weeks (e.g. imported history from another app) the trend restarts instead of lagging behind.
+  for (let d = ds[0]; d <= end; d = addDays(d, 1)) { const w = S.weights[d]; if (w != null) { trend = trend == null || daysBetween(last, d) > 21 ? w : trend + 0.1 * (w - trend); last = d; } out.push({ d, w: w ?? null, t: trend }); }
   return out;
 }
-const trendAt = (series, d) => series.find(s => s.d === d)?.t ?? null;
+const trendAt = (series, d) => { const s = series.length ? series[daysBetween(series[0].d, d)] : null; return s?.d === d ? s.t : series.find(x => x.d === d)?.t ?? null; };
 const weeklyRate = series => series.length < 8 ? null : series.at(-1).t - series.at(-8).t;
 function estimateTDEE(end = today(), windows = [28, 21, 14], series = weightSeries()) {
   if (!series.length) return null;
@@ -155,16 +156,70 @@ function parseOFF(p, code) {
   f.compl = +p.completeness || 0;
   return f;
 }
+// ---------- Product codes (GTIN) ----------
+// Valid EAN-8 / UPC-A / EAN-13 / GTIN-14 check digit (weights 3,1,3,… from the right, check digit excluded).
+function gtinOk(c) {
+  if (!/^(\d{8}|\d{12,14})$/.test(c)) return false;
+  let s = 0; for (let i = c.length - 2, w = 3; i >= 0; i--, w = 4 - w) s += +c[i] * w;
+  return (10 - s % 10) % 10 === +c[c.length - 1];
+}
+// UPC-E (8 digits: number system, 6 data, check) → UPC-A (12 digits).
+function upcEtoA(c) {
+  if (!/^[01]\d{7}$/.test(c)) return '';
+  const [ns, d1, d2, d3, d4, d5, d6, ck] = c, l = +d6;
+  const body = l <= 2 ? d1 + d2 + d6 + '0000' + d3 + d4 + d5 : l === 3 ? d1 + d2 + d3 + '00000' + d4 + d5 : l === 4 ? d1 + d2 + d3 + d4 + '00000' + d5 : d1 + d2 + d3 + d4 + d5 + '0000' + d6;
+  return ns + body + ck;
+}
+// UPC-A (12 digits) → UPC-E (8 digits) where the number allows it, else ''. Some OFF entries exist only under the short form.
+function upcAtoE(a) {
+  if (!/^[01]\d{11}$/.test(a)) return '';
+  const ns = a[0], m = a.slice(1, 6), p = a.slice(6, 11); let e = '';
+  if (/^\d\d[012]00$/.test(m) && p.startsWith('00')) e = m[0] + m[1] + p.slice(2) + m[2];
+  else if (m.endsWith('00') && p.startsWith('000')) e = m.slice(0, 3) + p.slice(3) + '3';
+  else if (m.endsWith('0') && p.startsWith('0000')) e = m.slice(0, 4) + p[4] + '4';
+  else if (p.startsWith('0000') && +p[4] >= 5) e = m + p[4];
+  e = e && ns + e + a[11];
+  return e && upcEtoA(e) === a ? e : '';
+}
+// One spelling per product: UPC-A gets a leading 0 (13 digits, as Open Food Facts stores it).
+const normCode = c => { c = String(c).replace(/\D/g, ''); return c.length === 12 ? '0' + c : c; };
+const sameCode = (a, b) => !!a && !!b && String(a).replace(/^0+/, '') === String(b).replace(/^0+/, '');
+// A camera/photo reading → normalized product code, or '' for anything that is not a valid EAN/UPC (lot numbers, carton codes, misreads).
+function productCode(raw, format = '') {
+  let c = String(raw).trim(); if (!/^\d{8,14}$/.test(c)) return '';
+  if (/upc_?e/i.test(format) && c.length === 8) c = upcEtoA(c);
+  if (c.length === 14 && c[0] === '0') c = c.slice(1);
+  return gtinOk(c) && c.length !== 14 ? normCode(c) : '';
+}
+// Retries on rate limits, server errors and network hiccups (OFF is occasionally overloaded); 10 s per attempt.
+async function offFetch(url, tries = 3) {
+  for (let i = 0; ; i++) {
+    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 10000);
+    try {
+      const r = await fetch(url, { headers: { Accept: 'application/json' }, signal: ctl.signal });
+      if ((r.status === 429 || r.status >= 500) && i < tries - 1) throw new Error('HTTP ' + r.status);
+      return r;
+    } catch (e) {
+      if (i >= tries - 1 || !navigator.onLine) throw e;
+      await new Promise(res => setTimeout(res, 800 * 2 ** i));
+    } finally { clearTimeout(to); }
+  }
+}
 async function lookupBarcode(code) {
-  code = String(code).replace(/\D/g, '');
-  const custom = Object.values(S.foods).find(f => f.code === code); if (custom) return { product: custom, cached: true };
-  if (S.products[code]) return { product: S.products[code], cached: true };
-  const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${OFF_FIELDS}&lc=de`, { headers: { Accept: 'application/json' } });
-  if (res.status === 404) return { product: null };
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  const j = await res.json();
-  if (j.status !== 1 || !j.product) return { product: null };
-  const prod = parseOFF(j.product, code); S.products[code] = prod; save();
+  code = normCode(code);
+  const custom = Object.values(S.foods).find(f => sameCode(f.code, code)); if (custom) return { product: custom, cached: true };
+  const hit = S.products[code] || Object.values(S.products).find(p => sameCode(p.code, code));
+  if (hit) return { product: hit, cached: true };
+  const get = async c => {
+    const res = await offFetch(`https://world.openfoodfacts.org/api/v2/product/${c}.json?fields=${OFF_FIELDS}&lc=de`);
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const j = await res.json(); return j.status === 1 && j.product ? j.product : null;
+  };
+  const short = code.length === 13 && code[0] === '0' ? upcAtoE(code.slice(1)) : '';
+  const p = await get(code) || (short ? await get(short) : null);
+  if (!p) return { product: null };
+  const prod = parseOFF(p, code); S.products[code] = prod; save();
   return { product: prod, cached: false };
 }
 const dedupe = arr => { const s = new Set(); return arr.filter(x => !s.has(x.id) && s.add(x.id)); };

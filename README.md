@@ -13,7 +13,7 @@ FitScan is an installable web app (PWA) for tracking calories, macros and body w
 ## Features
 - **Guided onboarding:** goal, body data, activity and pace with a live calorie & macro preview
 - **Weekly check-in (MacroFactor-style):** recalculates your expenditure from intake and trend weight and suggests new calorie/macro targets – accept or keep
-- **Unlimited barcode scanning** (EAN/UPC/QR) via camera (native `BarcodeDetector`, bundled ZXing fallback), photo or manual entry. **Continuous scan mode** adds products directly; beep + vibration, torch when supported; **scan history** works offline
+- **Unlimited barcode scanning** (EAN/UPC) via camera (native `BarcodeDetector`, bundled zxing-wasm fallback, e.g. on iPhone), photo or manual entry. Only the viewfinder area is read, check digits are verified and a code must be read twice, so lot and carton codes are ignored; continuous autofocus, zoom slider, low-light hint. **Continuous scan mode** adds products directly; beep + vibration, torch when supported; **scan history** works offline
 - **Fast logging:** quick add of kcal/macros (editable later), multi-select add, portion presets (½/1/2 servings, grams, "same as last time"), copy a meal or all of yesterday, per-meal scan button, **undo** for every add, copy and delete
 - **Big food library:** Open Food Facts search with smarter ranking (exact/brand matches, German products, complete data, your recents & favorites), **500+ built-in foods offline**, custom foods, recipes
 - **Nutri-Score & NOVA** badges, **micronutrients** (vitamins, minerals, sodium, saturated fat… where OFF has data) per product and per day
@@ -21,6 +21,7 @@ FitScan is an installable web app (PWA) for tracking calories, macros and body w
 - **Weight & body:** smoothed trend weight, weekly rate, adaptive TDEE, **body measurements** (waist, hips, chest, arm, thigh, neck, body fat %)
 - **Insights:** weekly averages vs. last week, days on target (±10 %), protein goal hits
 - **Charts:** weight + trend, calories vs. goal, macros, protein, weekly averages, expenditure over time, body measurements, water – 7D/30D/90D/1Y/All
+- **Import from other apps:** weight history, body measurements and daily nutrition from MyFitnessPal (export ZIP/CSV), Apple Health (`export.zip`/`export.xml`), Withings, Fitbit, Google Fit or any CSV/JSON with a date and weight column – units and date formats are detected, a preview shows what will be added, existing entries are kept, and the import can be undone
 - **Backup** (JSON import/export), CSV export (diary; weight + water + measurements), delete all data – custom foods and recipes can be edited from their detail sheet
 - **Clean, minimal design** in light, dark or automatic mode; **German & English UI** (auto-detected, switch in Profile); works offline – no account, no paywall, no tracking
 
@@ -31,5 +32,5 @@ Any static server works, e.g. `python3 -m http.server 8000` → http://localhost
 Hosted on GitHub Pages (Settings → Pages → Deploy from branch `main`, folder `/ (root)`). All paths are relative, so it works under `/fitscan/`.
 
 ## Credits & license
-Product data © Open Food Facts contributors (ODbL). Bundled: Chart.js (MIT), ZXing-js (Apache-2.0). Basic food values are approximations based on public-domain USDA data.
+Product data © Open Food Facts contributors (ODbL). Bundled: Chart.js (MIT), zxing-wasm (MIT, built on zxing-cpp, Apache-2.0). Basic food values are approximations based on public-domain USDA data.
 FitScan is released under the MIT License.

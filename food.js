@@ -221,44 +221,169 @@ function recipeSheet(r = null) {
 }
 
 // ---------- Barcode scanner ----------
-let scanStream = null, scanLoop = null, zxReader = null, scanning = false, lastCode = '', lastAt = 0;
-const zxHints = () => { const h = new Map(), F = ZXing.BarcodeFormat; h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.QR_CODE]); h.set(ZXing.DecodeHintType.TRY_HARDER, true); return h; };
+// Own frame loop: every ~120 ms the area around the viewfinder is cut out of the video and decoded – with the native
+// BarcodeDetector where it exists (Android Chrome), otherwise with zxing-wasm (iPhone, Firefox, desktop Safari).
+// Only EAN/UPC codes with a valid check digit count, and a code must be read twice in a row before it is accepted.
+// Misread guard (tested on zxing-cpp's real phone photos): conflicting readings in one image → no result, and a weak reading
+// (fewer than 4 agreeing scan lines) must come out the same at another scale – this removed every wrong product number.
+const SCAN_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'], MIN_LINES = 4;
+const ZX_OPTS = { formats: ['EAN13', 'EAN8', 'UPCA', 'UPCE'], tryHarder: true, tryInvert: false, maxNumberOfSymbols: 4 };
+const cam = { torch: false, torchCap: false, zoom: null, focus: false };
+let scanStream = null, scanTimer = 0, scanSession = 0, lastCode = '', lastAt = 0, cand = { code: '', n: 0, at: 0 }, darkSince = 0, isDark = false, zxPrepared = false;
+const scanCanvas = document.createElement('canvas'), scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
 const scanStatus = s => $('#scanStatus').textContent = s;
 function scanModeUI() { const on = S.settings.continuousScan; $('#scanMode').classList.toggle('on', on); $('#scanModeL').textContent = t(on ? 'Serienscan an' : 'Serienscan aus'); }
+function zxPrepare() {
+  if (zxPrepared || !window.ZXingWASM) return; zxPrepared = true;
+  const wasm = new URL('vendor/zxing_reader.wasm', document.baseURI).href;
+  ZXingWASM.prepareZXingModule({ overrides: { locateFile: (p, prefix) => p.endsWith('.wasm') ? wasm : prefix + p }, fireImmediately: true }).catch(() => { zxPrepared = false; });
+}
+// Readings of one image ([{ text, format, lines, box: [x0, y0, x1, y1] }], image size w×h) → { code, lines } or null.
+// Readings whose boxes touch belong to the same barcode; if they disagree without a clear winner, that barcode is unreadable.
+// With several separate barcodes in view, the one nearest the centre wins.
+function bestRead(rs, w, h) {
+  const items = rs.map(r => ({ code: productCode(r.text, r.format), lines: r.lines ?? 99, box: r.box })).filter(r => r.code);
+  const near = (a, b) => { const p = 0.25 * Math.max(a[2] - a[0], a[3] - a[1], b[2] - b[0], b[3] - b[1]); return a[0] - p <= b[2] && b[0] - p <= a[2] && a[1] - p <= b[3] && b[1] - p <= a[3]; };
+  const groups = [];
+  for (const it of items) { const g = groups.find(g => g.some(o => near(o.box, it.box))); g ? g.push(it) : groups.push([it]); }
+  const dist = g => Math.min(...g.map(o => Math.hypot((o.box[0] + o.box[2]) / 2 - w / 2, (o.box[1] + o.box[3]) / 2 - h / 2)));
+  const g = groups.sort((a, b) => dist(a) - dist(b))[0]; if (!g) return null;
+  const m = new Map(); for (const o of g) m.set(o.code, Math.max(m.get(o.code) || 0, o.lines));
+  const s = [...m].sort((a, b) => b[1] - a[1]);
+  return s.length > 1 && s[0][1] < 2 * s[1][1] ? null : { code: s[0][0], lines: s[0][1] };
+}
+const zxBox = p => { const xs = [p.topLeft.x, p.topRight.x, p.bottomRight.x, p.bottomLeft.x], ys = [p.topLeft.y, p.topRight.y, p.bottomRight.y, p.bottomLeft.y]; return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+// zxing-wasm on a canvas (img = its ImageData if already read) → product code or ''.
+async function zxRead(canvas, opts, img) {
+  const read = async k => {
+    let data = img;
+    if (k !== 1 || !data) {
+      const c = document.createElement('canvas'); c.width = Math.round(canvas.width * k); c.height = Math.round(canvas.height * k);
+      const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(canvas, 0, 0, c.width, c.height);
+      data = x.getImageData(0, 0, c.width, c.height);
+    }
+    return bestRead((await ZXingWASM.readBarcodes(data, opts)).map(r => ({ text: r.text, format: r.format, lines: r.lineCount, box: zxBox(r.position) })), data.width, data.height);
+  };
+  const b = await read(1); if (!b) return '';
+  if (b.lines >= MIN_LINES) return b.code;
+  for (const k of [1.5, 0.75]) if ((await read(k))?.code === b.code) return b.code;
+  return '';
+}
+// Second pass for blurry, small, dark or glare-hit codes: grey copy with contrast stretched (0.1 % tails clipped), then a fixed
+// threshold. Synthetic test with real OFF codes: blurred 9 % → 91 %, dark 57 % → 100 %; real photos: no wrong numbers.
+const ZX_FIXED = { ...ZX_OPTS, binarizer: 'FixedThreshold' };
+function stretched(src) {
+  const W = src.width, H = src.height, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0);
+  const id = x.getImageData(0, 0, W, H), d = id.data, hist = new Uint32Array(256), cut = W * H * 0.001;
+  for (let i = 0; i < d.length; i += 4) { const v = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; d[i] = v; hist[v]++; }
+  let lo = 0, hi = 255, acc = 0; while (lo < 255 && (acc += hist[lo]) < cut) lo++; acc = 0; while (hi > 0 && (acc += hist[hi]) < cut) hi--;
+  const k = 255 / Math.max(16, hi - lo); for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = Math.max(0, Math.min(255, (d[i] - lo) * k));
+  x.putImageData(id, 0, 0); return c;
+}
+const nativeRead = async (det, img) => bestRead((await det.detect(img)).map(r => ({ text: r.rawValue, format: r.format, box: [r.boundingBox.x, r.boundingBox.y, r.boundingBox.right, r.boundingBox.bottom] })), img.width, img.height)?.code || '';
+// Decoder: (canvas, ImageData, frame number) → product code or ''. zxing alternates normal and fixed-threshold frames.
+async function makeDetector() {
+  if ('BarcodeDetector' in window) {
+    try {
+      const sup = await BarcodeDetector.getSupportedFormats(), formats = SCAN_FORMATS.filter(f => sup.includes(f));
+      if (formats.includes('ean_13')) { const d = new BarcodeDetector({ formats }); return { native: true, detect: (canvas, img) => nativeRead(d, img) }; }
+    } catch {}
+  }
+  zxPrepare();
+  return { native: false, detect: (canvas, img, n) => n % 2 ? zxRead(stretched(canvas), ZX_FIXED) : zxRead(canvas, ZX_OPTS, img) };
+}
 async function openScanner() {
+  const session = ++scanSession;
   $('#scanner').classList.remove('hidden'); $('#scanTray').innerHTML = ''; scanModeUI();
-  scanStatus(t('Kamera wird gestartet…')); scanning = true; $('#scanTorch').style.visibility = 'hidden';
+  scanStatus(t('Kamera wird gestartet…')); $('#scanTorch').style.visibility = 'hidden'; $('#scanTorch').classList.remove('on'); $('#scanZoom').classList.add('hidden');
+  Object.assign(cam, { torch: false, torchCap: false, zoom: null, focus: false }); cand = { code: '', n: 0, at: 0 }; isDark = false; darkSince = 0;
   const video = $('#scanVideo');
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error(t(location.protocol === 'https:' ? 'Kamera nicht verfügbar' : 'Kamera braucht HTTPS'));
-    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-    if (!scanning) return stopStream();
-    video.srcObject = scanStream; await video.play();
+    const [stream, det] = await Promise.all([
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }),
+      makeDetector()]);
+    if (session !== scanSession) return stream.getTracks().forEach(tr => tr.stop());
+    scanStream = stream; video.srcObject = stream; await video.play();
+    if (session !== scanSession) return;
+    setupCamera(det.native);
     scanStatus(t('Barcode in den Rahmen halten'));
-    const caps = scanStream.getVideoTracks()[0]?.getCapabilities?.() || {}; $('#scanTorch').style.visibility = caps.torch ? 'visible' : 'hidden';
-    if ('BarcodeDetector' in window) {
-      const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'qr_code'] });
-      const tick = async () => { if (!scanning) return; try { const r = await det.detect(video); if (r.length) onScanned(r[0].rawValue); } catch {} if (scanning) scanLoop = requestAnimationFrame(tick); };
-      tick();
-    } else {
-      zxReader = new ZXing.BrowserMultiFormatReader(zxHints());
-      zxReader.decodeFromVideoElementContinuously(video, res => { if (res && scanning) onScanned(res.getText()); });
-    }
-  } catch (e) { scanStatus(t('{e} – nutze „Nummer eingeben“ oder „Foto“.', { e: e.message || t('Kein Kamerazugriff') })); }
+    scanFrame(session, det.detect, 0);
+  } catch (e) { if (session === scanSession) scanStatus(t('{e} – nutze „Nummer eingeben“ oder „Foto“.', { e: e.message || t('Kein Kamerazugriff') })); }
 }
-function stopStream() { scanning = false; cancelAnimationFrame(scanLoop); try { zxReader?.reset(); } catch {} zxReader = null; scanStream?.getTracks().forEach(tr => tr.stop()); scanStream = null; }
+// Continuous autofocus, zoom slider (remembered) and torch – whatever the camera offers.
+function setupCamera(native) {
+  const tr = scanStream?.getVideoTracks()[0], caps = tr?.getCapabilities?.() || {};
+  cam.focus = (caps.focusMode || []).includes('continuous');
+  cam.torchCap = !!caps.torch; $('#scanTorch').style.visibility = cam.torchCap ? 'visible' : 'hidden';
+  const z = caps.zoom;
+  if (z && z.max > z.min) {
+    // A little zoom lets you hold the phone further away, inside the lens's close-focus range (helps a lot on iPhones).
+    const want = S.settings.scanZoom ?? (native ? z.min : 2);
+    cam.zoom = Math.min(z.max, Math.max(z.min, want));
+    const r = $('#scanZoom'); Object.assign(r, { min: z.min, max: Math.min(z.max, 8), step: z.step || 0.1, value: cam.zoom }); r.classList.remove('hidden');
+  }
+  camApply();
+}
+function camApply() {
+  const tr = scanStream?.getVideoTracks()[0]; if (!tr) return Promise.resolve();
+  const adv = []; if (cam.focus) adv.push({ focusMode: 'continuous' }); if (cam.zoom != null) adv.push({ zoom: cam.zoom }); if (cam.torchCap) adv.push({ torch: cam.torch });
+  return adv.length ? tr.applyConstraints({ advanced: adv }).catch(() => {}) : Promise.resolve();
+}
+// The viewfinder rectangle in video pixels (object-fit: cover), with some margin, downscaled for speed.
+function grabFrame(v) {
+  const vw = v.videoWidth, vh = v.videoHeight, box = v.getBoundingClientRect(), fr = $('.scan-frame').getBoundingClientRect();
+  const s = Math.max(box.width / vw, box.height / vh), ox = (box.width - vw * s) / 2, oy = (box.height - vh * s) / 2;
+  const px = fr.width * 0.12, py = fr.height * 0.2;
+  let x = (fr.left - box.left - px - ox) / s, y = (fr.top - box.top - py - oy) / s, w = (fr.width + 2 * px) / s, h = (fr.height + 2 * py) / s;
+  if (!(w > 0 && h > 0)) { x = 0; y = 0; w = vw; h = vh; }
+  x = Math.max(0, x); y = Math.max(0, y); w = Math.min(vw - x, w); h = Math.min(vh - y, h);
+  const k = Math.min(1, 1280 / w), cw = Math.round(w * k), ch = Math.round(h * k);
+  if (scanCanvas.width !== cw || scanCanvas.height !== ch) { scanCanvas.width = cw; scanCanvas.height = ch; }
+  scanCtx.drawImage(v, x, y, w, h, 0, 0, cw, ch);
+  return scanCtx.getImageData(0, 0, cw, ch);
+}
+// Average brightness of the cut-out; after 1.5 s of darkness show a hint (torch if available).
+function checkLight(img) {
+  const d = img.data; let sum = 0, n = 0; for (let i = 0; i < d.length; i += 64) { sum += d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11; n++; }
+  const dark = sum / n < 50, now = Date.now();
+  if (!dark) { darkSince = 0; if (isDark) { isDark = false; scanStatus(t('Barcode in den Rahmen halten')); } return; }
+  darkSince ||= now;
+  if (!isDark && now - darkSince > 1500 && !cam.torch) { isDark = true; scanStatus(t(cam.torchCap ? 'Zu dunkel – Licht einschalten' : 'Zu dunkel – mehr Licht nötig')); }
+}
+// Two identical readings within 1.5 s → accepted.
+function confirmRead(code) {
+  const now = Date.now();
+  cand = code === cand.code && now - cand.at < 1500 ? { code, n: cand.n + 1, at: now } : { code, n: 1, at: now };
+  if (cand.n < 2) return false;
+  cand = { code: '', n: 0, at: 0 }; return true;
+}
+function scanFrame(session, detect, n) {
+  if (session !== scanSession) return;
+  const v = $('#scanVideo'), next = ms => { if (session === scanSession) scanTimer = setTimeout(() => scanFrame(session, detect, n + 1), ms); };
+  if (v.readyState < 2 || !v.videoWidth) return next(100);
+  let img; try { img = grabFrame(v); checkLight(img); } catch { return next(250); }
+  detect(scanCanvas, img, n).then(code => {
+    if (session !== scanSession) return;
+    if (code && confirmRead(code)) onScanned(code);
+    next(code ? 30 : 120);
+  }, () => next(250));
+}
+function stopStream() {
+  scanSession++; clearTimeout(scanTimer);
+  scanStream?.getTracks().forEach(tr => tr.stop()); scanStream = null; $('#scanVideo').srcObject = null;
+}
 function closeScanner() {
   const added = $('#scanTray').children.length; stopStream(); $('#scanner').classList.add('hidden');
   if (added) { ui.targetMeal = null; go('diary'); }
 }
-function onScanned(raw) {
-  const s = String(raw).trim(), code = /^\d{6,14}$/.test(s) ? s : (s.match(/\d{8,14}/) || [])[0];
-  if (code && code === lastCode && Date.now() - lastAt < 2500) return;
+function onScanned(code) {
+  if (code === lastCode && Date.now() - lastAt < 3000) return;
   lastCode = code; lastAt = Date.now(); navigator.vibrate?.(60); beep();
-  if (S.settings.continuousScan && code) { pushScan(code); return serialAdd(code); }
+  if (S.settings.continuousScan && scanStream) { pushScan(code); return serialAdd(code); }
   stopStream(); $('#scanner').classList.add('hidden');
-  if (code) handleBarcode(code);
-  else openSheet(`${sheetHead(t('QR-Code erkannt'))}<p class="lead break">${esc(s)}</p><p class="hint">${t('Dieser Code enthält keine Produktnummer.')}</p>`);
+  handleBarcode(code);
 }
 async function serialAdd(code) {
   scanStatus(t('Suche {c}…', { c: code }));
@@ -273,34 +398,54 @@ async function serialAdd(code) {
 }
 $('#scanClose').onclick = closeScanner;
 $('#scanMode').onclick = () => { S.settings.continuousScan = !S.settings.continuousScan; save(); scanModeUI(); };
-$('#scanTorch').onclick = async () => { const tr = scanStream?.getVideoTracks()[0]; if (!tr) return; try { tr._on = !tr._on; await tr.applyConstraints({ advanced: [{ torch: tr._on }] }); $('#scanTorch').classList.toggle('on', tr._on); } catch { toast(t('Licht nicht unterstützt')); } };
+$('#scanTorch').onclick = async () => {
+  if (!scanStream) return; cam.torch = !cam.torch; await camApply();
+  const on = !!scanStream?.getVideoTracks()[0]?.getSettings?.().torch;
+  if (cam.torch && !on) { cam.torch = false; toast(t('Licht nicht unterstützt')); }
+  $('#scanTorch').classList.toggle('on', cam.torch); if (cam.torch && isDark) { isDark = false; scanStatus(t('Barcode in den Rahmen halten')); }
+};
+$('#scanZoom').oninput = e => { cam.zoom = +e.target.value; S.settings.scanZoom = cam.zoom; camApply(); };
+$('#scanZoom').onchange = () => save();
 $('#scanManual').onclick = () => { closeScanner(); manualBarcode(); };
 $('#scanFile').onchange = async e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return; scanStatus(t('Foto wird gelesen…'));
-  try { onScanned(await decodeImageFile(file)); } catch { scanStatus(t('Kein Barcode im Foto gefunden')); }
+  let code = ''; try { code = await decodeImageFile(file); } catch {}
+  if (code) onScanned(code); else scanStatus(t('Kein Barcode im Foto gefunden'));
 };
+// Photos go through the browser's own decoder (HEIC, EXIF rotation), then the same detectors with extra effort.
 async function decodeImageFile(file) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image(); img.src = url; await img.decode();
-    if ('BarcodeDetector' in window) { try { const r = await new BarcodeDetector().detect(img); if (r.length) return r[0].rawValue; } catch {} }
-    return (await new ZXing.BrowserMultiFormatReader(zxHints()).decodeFromImageElement(img)).getText();
-  } finally { URL.revokeObjectURL(url); }
+  const bmp = await createImageBitmap(file), k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+  const img = ctx.getImageData(0, 0, c.width, c.height);
+  if ('BarcodeDetector' in window) { try { const code = await nativeRead(new BarcodeDetector({ formats: SCAN_FORMATS }), img); if (code) return code; } catch {} }
+  zxPrepare();
+  return await zxRead(c, { ...ZX_OPTS, tryInvert: true, tryDownscale: true }, img) || zxRead(stretched(c), { ...ZX_FIXED, tryDownscale: true });
 }
 function manualBarcode() {
   openSheet(`${sheetHead(t('Barcode eingeben'), t('Die Ziffern unter dem Strichcode (EAN/UPC, 8–13 Stellen).'))}
     <div class="form">${field('mbCode', t('Barcode'), '', { ph: '4000417025005', mode: 'numeric' })}<button class="btn block" id="mbGo">${t('Produkt suchen')}</button></div>`, () => {
-    const goFn = () => { const c = $('#mbCode').value.replace(/\D/g, ''); if (c.length < 6) return toast(t('Ungültiger Code')); handleBarcode(c); };
+    const goFn = () => {
+      const c = $('#mbCode').value.replace(/\D/g, ''); if (c.length < 6) return toast(t('Ungültiger Code'));
+      if ([8, 12, 13].includes(c.length) && !gtinOk(c)) return toast(t('Prüfziffer stimmt nicht – bitte Ziffern prüfen'));
+      handleBarcode(c);
+    };
     $('#mbGo').onclick = goFn; $('#mbCode').onkeydown = e => e.key === 'Enter' && goFn(); setTimeout(() => $('#mbCode')?.focus(), 250);
   });
 }
 async function handleBarcode(code) {
-  code = String(code); pushScan(code);
+  code = normCode(code); pushScan(code);
   openSheet(`${sheetHead(t('Suche {c}…', { c: esc(code) }))}<div class="spinner"></div>`);
   try {
     const { product, cached } = await lookupBarcode(code);
     if (!product) return openSheet(`${sheetHead(t('Produkt nicht gefunden'))}<p class="lead">${t('Der Barcode {c} ist noch nicht bei Open Food Facts. Lege das Produkt selbst an – es wird lokal gespeichert und beim nächsten Scan erkannt.', { c: `<b>${esc(code)}</b>` })}</p>
-      <button class="btn block" id="nfAdd">${t('Lebensmittel anlegen')}</button>`, () => $('#nfAdd').onclick = () => customFoodSheet(null, code));
+      <div class="stack"><button class="btn block" id="nfAdd">${t('Lebensmittel anlegen')}</button>
+      <button class="btn block secondary" id="nfScan">${t('Weiter scannen')}</button><button class="btn block secondary" id="nfName">${t('Per Name suchen')}</button>
+      <a class="btn block plain" href="https://world.openfoodfacts.org/cgi/product.pl?type=search_or_add&action=process&code=${encodeURIComponent(code)}" target="_blank" rel="noopener">${t('Bei Open Food Facts eintragen')}</a></div>`, () => {
+      $('#nfAdd').onclick = () => customFoodSheet(null, code);
+      $('#nfScan').onclick = () => { closeSheet(); openScanner(); };
+      $('#nfName').onclick = () => { closeSheet(); go('library', { query: '' }); setTimeout(() => $('#lq')?.focus(), 250); };
+    });
     if (!product.hasNutr && product.src === 'off') toast(t('Hinweis: Für dieses Produkt fehlen Nährwerte – bitte prüfen'));
     else if (cached && product.src === 'off' && !navigator.onLine) toast(t('Aus lokalem Speicher (offline verfügbar)'));
     foodSheet(product);

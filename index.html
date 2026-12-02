@@ -37,6 +37,7 @@
   <div class="scan-top"><button class="glass-btn" id="scanClose" data-ic="x" data-tl="Schließen"></button><span id="scanStatus"></span><button class="glass-btn" id="scanTorch" data-ic="torch" data-tl="Licht"></button></div>
   <div id="scanTray" class="tray"></div>
   <div class="scan-bottom">
+    <input type="range" id="scanZoom" class="zoom-range hidden" data-tl="Zoom">
     <button class="glass-pill" id="scanMode"><span data-ic="repeat"></span><span id="scanModeL"></span></button>
     <div class="scan-actions">
       <button class="glass-pill" id="scanManual"><span data-ic="keyboard"></span><span data-t="Nummer eingeben">Nummer eingeben</span></button>
@@ -46,7 +47,7 @@
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script src="vendor/chart.umd.min.js"></script>
-<script src="vendor/zxing.min.js"></script>
+<script src="vendor/zxing-reader.min.js"></script>
 <script src="i18n.js"></script>
 <script src="foods.js"></script>
 <script src="icons.js"></script>
@@ -56,6 +57,7 @@
 <script src="diary.js"></script>
 <script src="food.js"></script>
 <script src="progress.js"></script>
+<script src="importer.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>

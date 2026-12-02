@@ -65,7 +65,7 @@ main { padding: 6px 16px 24px; }
 .row-item { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 11px 16px; border: 0; background: none; text-align: left; color: inherit; font: inherit; --inset: 16px; }
 .row-item + .row-item::before { content: ''; position: absolute; top: 0; right: 0; left: var(--inset); height: .5px; background: var(--sep); }
 .row-item.food, .row-item.entry, .row-item.action { --inset: 68px; }
-.row-item.nav { --inset: 60px; }
+.row-item.nav, .row-item.iconed { --inset: 60px; }
 button.row-item:active, .row-item.food:active, .row-item.entry:active, label.row-item.nav:active { background: var(--fill2); }
 .row-item.food, .row-item.entry, label.row-item.nav { cursor: pointer; }
 .nm { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -183,7 +183,8 @@ input[type=range] { width: 100%; accent-color: var(--acc); margin: 0; }
 .wd i.on { background: var(--mut2); }
 .banner { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; text-align: left; color: inherit; font: inherit; padding: 14px 16px; }
 .banner b { display: block; font-size: 15px; font-weight: 600; }
-.banner .sub, label.row-item .sub { white-space: normal; }
+.banner .sub, label.row-item .sub, .row-item.iconed .sub { white-space: normal; }
+.row-item.iconed .sub { line-height: 1.4; margin-top: 2px; }
 .banner-ic { width: 36px; height: 36px; border-radius: 50%; background: var(--acc-soft); color: var(--acc); display: flex; align-items: center; justify-content: center; flex: none; }
 .banner-ic .ic { width: 19px; height: 19px; }
 .badge { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--acc); color: #fff; }
@@ -359,6 +360,8 @@ input[type=range] { width: 100%; accent-color: var(--acc); margin: 0; }
 .glass-pill > span:first-child { display: flex; }
 .glass-pill .ic { width: 18px; height: 18px; }
 #scanMode.on { background: #fff; color: #000; }
+.zoom-range { width: min(70%, 280px); accent-color: #fff; }
+a.btn { text-decoration: none; }
 .tray { position: absolute; left: 16px; right: 16px; bottom: calc(132px + var(--safeb)); display: flex; flex-direction: column; gap: 6px; max-height: 30vh; overflow: hidden; }
 .tray-item { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-radius: 14px; background: rgba(255, 255, 255, .94); color: #1d1d1f; font-size: 14px; font-weight: 500; animation: rise .25s; }
 .tray-item .ic { color: #0071e3; stroke-width: 2.5; }

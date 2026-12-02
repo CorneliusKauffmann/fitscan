@@ -32,6 +32,7 @@ function renderProfile(v) {
   <div class="sec"><h4>${t('Daten')}</h4></div>
   <div class="card list">${navRow('exJson', 'download', t('Backup exportieren'), t('Alle Daten als JSON-Datei'))}
     <label class="row-item nav"><span class="row-ic">${I('upload')}</span><span class="grow"><span class="nm">${t('Backup importieren')}</span><span class="sub">${t('Ersetzt die aktuellen Daten')}</span></span>${I('chevR', 'chev')}<input type="file" id="imJson" accept=".json,application/json" hidden></label>
+    ${navRow('imOtherBtn', 'upload', t('Aus anderer App importieren'), t('MyFitnessPal, Apple Health, Withings, Fitbit, CSV – ergänzt deine Daten'))}
     ${navRow('exCsv', 'file', t('Tagebuch als CSV'))}${navRow('exCsvW', 'file', t('Körperdaten als CSV'), t('Gewicht, Wasser und Maße'))}
     ${navRow('demo', 'flask', t('Demo-Daten laden'), t('Sechs Wochen Beispieldaten'))}${navRow('sOnb', 'compass', t('Einrichtung erneut starten'))}</div>
   <div class="card list"><button class="row-item danger-row" id="wipe">${t('Alle Daten löschen')}</button></div>
@@ -65,6 +66,7 @@ function renderProfile(v) {
     if (!await confirmSheet({ title: t('Backup importieren?'), text: t('Deine aktuellen Daten werden durch das Backup ersetzt.'), ok: t('Importieren') })) return;
     const keepLang = S.settings.lang; S = sanitize(data); S.settings.lang ||= keepLang; save(); setLang(S.settings.lang || LANG); applyTheme(); rerender(); toast(t('Backup importiert'));
   };
+  $('#imOtherBtn').onclick = importHelpSheet;
   $('#demo').onclick = async () => {
     if (Object.keys(S.entries).length && !await confirmSheet({ title: t('Demo-Daten laden?'), text: t('Die letzten sechs Wochen im Tagebuch werden mit Beispieldaten überschrieben.'), ok: t('Laden') })) return;
     seedDemo(); toast(t('Demo-Daten geladen')); go('progress');
