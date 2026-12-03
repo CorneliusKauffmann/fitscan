@@ -93,7 +93,7 @@ function bodyFatSheet(d = today(), method = null) {
     draw();
     $('#bfSave', sh).onclick = () => {
       if (res == null) return;
-      const day = $('#bfD', sh).value || d, o = { ...(S.measures[day] || {}), bf: Math.round(res * 10) / 10, bfm: m }; delete o.bfci;
+      const day = $('#bfD', sh).value || d, o = { ...(S.measures[day] || {}), bf: Math.round(res * 10) / 10, bfm: m }; delete o.bfci; delete o.bfv; delete o.bfcam;
       if (m === 'tape') for (const [k, id] of [['neck', 'bfNeck'], ['waist', 'bfWaist'], ['hip', 'bfHip']]) { const x = num($('#' + id, sh)?.value || '', 0, 500); if (x > 0) o[k] = x; }
       S.measures[day] = o; S.settings.bfMethod = m; save(); closeSheet(); rerender();
       toast(t('Körperfett {v} % gespeichert', { v: de(o.bf, 1) }));

@@ -28,7 +28,8 @@ const BS = (() => {
     if (lm) {
       out = { lm: lm.map(p => ({ x: p.x, y: p.y, v: p.visibility ?? 1 })) };
       const m = r.segmentationMasks?.[0];
-      if (withMask && m) Object.assign(out, { mask: m.getAsFloat32Array().slice(), w: m.width, h: m.height });
+      // stored as bytes (0–255): a burst of frames per view stays small in memory
+      if (withMask && m) { const a = m.getAsFloat32Array(), u = new Uint8Array(a.length); for (let i = 0; i < a.length; i++) u[i] = a[i] * 255 + 0.5; Object.assign(out, { mask: u, w: m.width, h: m.height, th: 127, mx: 255 }); }
     }
     r.segmentationMasks?.forEach(m => m.close()); r.close?.();
     return out;
@@ -90,8 +91,8 @@ const BS = (() => {
   // ---------- Measuring the outline ----------
   const TH = 0.5;
   function runs(f, y) {
-    const out = [], row = Math.round(y) * f.w; let s = -1;
-    for (let x = 0; x < f.w; x++) { const on = f.mask[row + x] > TH; if (on && s < 0) s = x; else if (!on && s >= 0) { out.push([s, x - 1]); s = -1; } }
+    const out = [], row = Math.round(y) * f.w, th = f.th ?? TH; let s = -1;
+    for (let x = 0; x < f.w; x++) { const on = f.mask[row + x] > th; if (on && s < 0) s = x; else if (!on && s >= 0) { out.push([s, x - 1]); s = -1; } }
     if (s >= 0) out.push([s, f.w - 1]);
     return out;
   }
@@ -139,38 +140,47 @@ const BS = (() => {
   // Without the feet in the picture, the scale comes from the top of the head to the hip joints: on full-body
   // photos of three different people MediaPipe put the hip joints at 50.5 % of the body height (spread ±1.5 points).
   const HIP_AT = 0.505, HIP_SD = 0.03;
-  // views: { front, side, back, side2 } (each { lm, mask, w, h }), p: profile, upper: no feet → raw dimensions in cm
+  const med = a => median(a.filter(x => x != null && Number.isFinite(x)));
+  // views: { front, side, back, side2 }, each one frame { lm, mask, w, h } or a short burst of frames of the same pose.
+  // Every frame is measured on its own and the median taken: that evens out breathing and a ragged mask edge.
+  // p: profile, upper: no feet → raw dimensions in cm
   function measure(views, p, upper = false) {
-    const fem = p.sex === 'f', out = { issues: [], upper }, dims = { front: [], side: [] };
-    for (const [k, f] of Object.entries(views)) {
-      if (!f?.mask) continue;
-      const g = geometry(f, upper), kind = k.startsWith('side') ? 'side' : 'front';
-      const len = upper ? g.hip.y - g.top : g.bottom - g.top;
-      if (g.cut || g.top < 0 || len < f.h * (upper ? 0.2 : 0.35)) { out.issues.push(k + ':cut'); continue; }
-      const cm = upper ? p.height * HIP_AT / len : p.height / len, n = neckAt(f, g);
-      // front: waist = navel height for men, narrowest point for women; side: the same height as found in front
-      const d = { view: k, cm, g, neck: n ? n.w * cm : null, neckY: n?.y };
-      d.waistT = fem && kind === 'front' ? scan(f, g, 0.5, 0.8, (a, b) => a < b)?.t ?? 0.65 : 0.74;
-      d.hipT = kind === 'front' ? scan(f, g, 0.92, 1.3, (a, b) => a > b)?.t ?? 1.1 : 1.1;
-      dims[kind].push(d);
+    const out = { issues: [], upper }, dims = { front: [], side: [] };
+    for (const [k, v] of Object.entries(views)) {
+      const kind = k.startsWith('side') ? 'side' : 'front', frames = [];
+      for (const f of Array.isArray(v) ? v : [v]) {
+        if (!f?.mask) continue;
+        const g = geometry(f, upper), len = upper ? g.hip.y - g.top : g.bottom - g.top;
+        if (g.cut || g.top < 0 || len < f.h * (upper ? 0.2 : 0.35)) continue;
+        const cm = upper ? p.height * HIP_AT / len : p.height / len, n = neckAt(f, g);
+        // waist: the narrowest point between ribs and pelvis, for men too (at navel height the camera read 4–5 % more
+        // than the tape waist the DEXA model is calibrated with, at the narrowest point about 1 %); hip: the widest point
+        frames.push({ f, g, cm, neck: n ? n.w * cm : null, neckY: n?.y,
+          waistT: kind === 'front' ? scan(f, g, 0.5, 0.8, (a, b) => a < b)?.t ?? 0.65 : null,
+          hipT: kind === 'front' ? scan(f, g, 0.92, 1.3, (a, b) => a > b)?.t ?? 1.1 : null });
+      }
+      if (!frames.length) { out.issues.push(k + ':cut'); continue; }
+      dims[kind].push({ view: k, frames, g: frames[0].g, neckY: frames[0].neckY, neck: med(frames.map(x => x.neck)), waistT: med(frames.map(x => x.waistT)), hipT: med(frames.map(x => x.hipT)) });
     }
     const F = dims.front, Sd = dims.side;
     if (!F.length || !Sd.length) { out.error = 'views'; return out; }
     // the side views use the heights found in the front views
     const waistT = avg(F.map(d => d.waistT)), hipT = avg(F.map(d => d.hipT));
-    const val = (d, t) => { const f = views[d.view]; return at(f, d.g, t); };
+    // one view's width (or depth) at fraction t, in cm: median over its frames
+    const val = (d, t) => med(d.frames.map(x => { const w = at(x.f, x.g, t); return w == null ? null : w * x.cm; }));
     const mean = arr => { const a = arr.filter(x => x != null && Number.isFinite(x)); return a.length ? avg(a) : null; };
     out.neckW = mean(F.map(d => d.neck)); out.neckD = mean(Sd.map(d => d.neck)) * 0.95; // the neck leans forward: the horizontal cut is a bit longer than its true depth
-    out.waistW = mean(F.map(d => (val(d, waistT) ?? NaN) * d.cm)); out.waistD = mean(Sd.map(d => (val(d, waistT) ?? NaN) * d.cm));
-    out.hipW = mean(F.map(d => (val(d, hipT) ?? NaN) * d.cm)); out.hipD = mean(Sd.map(d => (val(d, hipT) ?? NaN) * d.cm));
-    out.waistT = waistT; out.hipT = hipT;
+    out.waistW = mean(F.map(d => val(d, waistT))); out.waistD = mean(Sd.map(d => val(d, waistT)));
+    out.hipW = mean(F.map(d => val(d, hipT))); out.hipD = mean(Sd.map(d => val(d, hipT)));
+    out.waistT = waistT; out.hipT = hipT; out.frames = Object.values(dims).flat().reduce((s, d) => s + d.frames.length, 0);
     // spread between the two views of each kind = how consistent the photos were
     const spread = (arr, f) => { const a = arr.map(f).filter(x => x != null && Number.isFinite(x)); return a.length > 1 ? Math.abs(a[0] - a[1]) / avg(a) : null; };
-    out.consistency = Math.max(spread(F, d => (val(d, waistT) ?? NaN) * d.cm) || 0, spread(Sd, d => (val(d, waistT) ?? NaN) * d.cm) || 0);
+    out.consistency = Math.max(spread(F, d => val(d, waistT)) || 0, spread(Sd, d => val(d, waistT)) || 0);
     const okRange = (x, a, b) => x != null && x >= a && x <= b;
+    // the neck is only shown, not used: a missing neck no longer stops the scan; without a hip the model works without it
     if (!okRange(out.neckW, 7, 22) || !okRange(out.neckD, 7, 22)) out.issues.push('neck');
     if (!okRange(out.waistW, 18, 70) || !okRange(out.waistD, 12, 60)) out.issues.push('waist');
-    if (fem && (!okRange(out.hipW, 22, 75) || !okRange(out.hipD, 14, 60))) out.issues.push('hip');
+    if (!okRange(out.hipW, 22, 75) || !okRange(out.hipD, 14, 60)) out.issues.push('hip');
     out.dims = dims;
     return out;
   }
@@ -181,43 +191,42 @@ const BS = (() => {
   const K = { neck: 1.0, waist: 1.065, hip: 1.065 };
   const gauss = (() => { let spare = null; return () => { if (spare != null) { const s = spare; spare = null; return s; } let u, v, r; do { u = Math.random() * 2 - 1; v = Math.random() * 2 - 1; r = u * u + v * v; } while (!r || r >= 1); const m = Math.sqrt(-2 * Math.log(r) / r); spare = v * m; return u * m; }; })();
 
-  // Calibration v2 (validation of 3 December 2026, see docs/koerperfett-validierung.pdf): DXA as the target.
-  // bias: what each formula reads above DXA (NHANES 2011–2016 DXA; Navy: bridged via 433 underwater weighings,
-  // averaged with Potter et al. 2022). w: non-negative weights that minimise the error when the circumferences carry
-  // real camera errors (BodyM). sd: measured spread of the whole chain (formula + typical camera error), 'full'
-  // with the Navy formula (neck seen), 'nonavy' without it.
+  // Calibration v3 (validation of 3 December 2026, see docs/koerperfett-validierung.pdf): one linear model per sex,
+  // fitted directly to DXA (NHANES 2011–2016, 9,281 adults aged 18–59) from what the camera sees plus the profile:
+  // x = [1, age, ln height, ln weight, ln waist, height / waist, BMI]. It was fitted on waists that carry half the camera
+  // error measured on BodyM, so it does not over-trust a noisy waist but still follows a real change of the waist.
+  // sd: spread of the error on unseen people (NHANES 2017–18) with the FULL camera error (half good, half everyday
+  // photos). rep: spread of one scan against the next for the same person (BodyM photo pairs, robust).
+  // Neck and hip no longer enter: the Navy formula could only be tied to DXA indirectly, and with camera errors the hip
+  // made the estimate worse, not better.
   const CAL = {
-    m: { bias: { navy: -3.2, rfm: 0.53, bmi: -0.57 }, w: { full: { navy: 0.36, rfm: 0, bmi: 0.64 }, nonavy: { rfm: 0.84, bmi: 0.16 } }, sd: { full: 5.27, nonavy: 4.03 } },
-    f: { bias: { navy: 0.56, rfm: 1.5, bmi: -0.64 }, w: { full: { navy: 0.15, rfm: 0, bmi: 0.85 }, nonavy: { rfm: 0.75, bmi: 0.25 } }, sd: { full: 3.79, nonavy: 4.53 } } };
-  // Raw dimensions → circumferences and body-fat estimate with a 95 % range.
+    m: { b: [-138.578251, -0.044194, 68.917082, -21.15486, -14.640185, -26.465089, 0.720688], sd: 3.97, rep: 0.98 },
+    f: { b: [190.351493, 0.02805, -14.396075, 17.992803, -26.066661, -19.923012, -0.122284], sd: 3.74, rep: 0.5 } };
+  const model = (c, p, weight, waist) => {
+    const h = p.height, x = [1, p.age, Math.log(h), Math.log(weight), Math.log(waist), h / waist, weight / (h / 100) ** 2];
+    return x.reduce((s, v, i) => s + v * c.b[i], 0);
+  };
+  // Raw dimensions → circumferences and body-fat estimate with a 95 % range (null without weight, age or waist).
   function estimate(m, p, weight) {
     const c = CAL[p.sex === 'f' ? 'f' : 'm'];
-    const circ = { neck: ellipse(m.neckW, m.neckD) * K.neck, waist: ellipse(m.waistW, m.waistD) * K.waist, hip: m.hipW && m.hipD ? ellipse(m.hipW, m.hipD) * K.hip : null };
-    const formulas = (cc, all) => ({ navy: all ? bfNavy(p, cc) : null, rfm: bfRFM(p, cc.waist), bmi: bfBMI(p, weight) });
-    const raw = formulas(circ, true);
-    let w = raw.navy != null ? c.w.full : c.w.nonavy;
-    if (raw.bmi == null) w = raw.navy != null ? { navy: 0.5, rfm: 0.5 } : { rfm: 1 };
-    // heavy for the height but a slim waist (muscle): the BMI formula overrates fat there, so its share goes to the waist
-    const bmiV = bmiOf(weight, p.height);
-    if (w.bmi && bmiV >= 27 && circ.waist / p.height < 0.5) w = { ...w, rfm: (w.rfm || 0) + w.bmi, bmi: 0 };
-    const combine = f => { let s = 0, t = 0; for (const k in w) if (w[k] && f[k] != null) { s += w[k] * (f[k] - c.bias[k]); t += w[k]; } return t ? s / t : null; };
-    const bf = combine(raw);
-    if (bf == null) return null;
+    const circ = { neck: m.neckW && m.neckD ? ellipse(m.neckW, m.neckD) * K.neck : null, waist: ellipse(m.waistW, m.waistD) * K.waist, hip: m.hipW && m.hipD ? ellipse(m.hipW, m.hipD) * K.hip : null };
+    if (!(weight > 0) || !p.age || !p.height || !(circ.waist > 0)) return null;
+    const bf = model(c, p, weight, circ.waist);
+    if (!Number.isFinite(bf)) return null;
     // The validated spread already contains a typical camera error. Monte Carlo adds only what this scan has beyond
     // that: photos that disagree with each other, and in upper-body mode the head-to-hip scale (±3 %).
     const extra = Math.min(0.05, (m.consistency || 0) * 0.5), sc0 = m.upper ? HIP_SD : 0, N = 400, sim = [];
     if (extra || sc0) for (let i = 0; i < N; i++) {
       const sc = 1 + sc0 * gauss(), e = () => 1 + extra * gauss();
-      const x = combine(formulas({ neck: ellipse(m.neckW * e(), m.neckD * e()) * K.neck * sc, waist: ellipse(m.waistW * e(), m.waistD * e()) * K.waist * sc,
-        hip: circ.hip ? ellipse(m.hipW * e(), m.hipD * e()) * K.hip * sc : null }, raw.navy != null));
-      if (x != null) sim.push(x);
+      sim.push(model(c, p, weight, ellipse(m.waistW * e(), m.waistD * e()) * K.waist * sc));
     }
-    const mu = avg(sim), sdSim = sim.length > N / 2 ? Math.sqrt(avg(sim.map(x => (x - mu) ** 2))) : 0;
-    const se = Math.hypot(raw.navy != null ? c.sd.full : c.sd.nonavy, sdSim);
-    const parts = ['navy', 'rfm', 'bmi'].filter(k => raw[k] != null).map(k => ({ k, v: clampBf(raw[k] - c.bias[k]), w: w[k] || 0 }));
-    return { bf: clampBf(bf), lo: clampBf(bf - 1.96 * se), hi: clampBf(bf + 1.96 * se), se, circ, parts };
+    const mu = avg(sim), sdSim = sim.length ? Math.sqrt(avg(sim.map(x => (x - mu) ** 2))) : 0;
+    const se = Math.hypot(c.sd, sdSim);
+    return { bf: clampBf(bf), lo: clampBf(bf - 1.96 * se), hi: clampBf(bf + 1.96 * se), se, circ, weight, v: 3, outsideAge: p.age < 18 || p.age > 59 };
   }
-  return { load, detect, check, motion, measure, estimate, ellipse, geometry, get ready() { return !!lmk; } };
+  // Spread of one scan against the next for the same person (body-fat points), before the person's own scans are known.
+  const scanSd = sex => CAL[sex === 'f' ? 'f' : 'm'].rep;
+  return { load, detect, check, motion, measure, estimate, scanSd, ellipse, geometry, get ready() { return !!lmk; } };
 })();
 
 // ---------- Guided capture ----------
@@ -250,6 +259,7 @@ let bsSession = null;
 function bfCamera() {
   const p = S.profile;
   if (!p?.height || !p?.age) { toast(t('Bitte zuerst dein Profil mit Größe und Geburtsdatum einrichten')); return S.profile ? profileSheet() : onboarding(1); }
+  if (!currentWeight()) { toast(t('Bitte zuerst dein Gewicht eintragen')); return weightSheet(); }
   const fig = (k, n, cls = '') => `<div class="bs-fig ${cls}"><svg viewBox="0 0 40 80" aria-hidden="true">${BS_FIG[k]}</svg><span>${n}</span></div>`;
   let cam = ['user', 'mirror', 'environment'].includes(S.settings.bsCam) ? S.settings.bsCam : 'user', frame = S.settings.bsFrame === 'upper' ? 'upper' : 'full';
   const figs = () => cam === 'mirror' ? fig('front', t('Vorne')) + fig('side', t('Seite')) + fig('side', t('Seite'), 'flip')
@@ -374,7 +384,7 @@ function bsGrab(s, v) {
 // About four times a second: check the pose → wait until still → countdown → capture.
 function bsTick(s) {
   const v = $('#bsVideo'), now = performance.now();
-  if (!v || v.readyState < 2 || !v.videoWidth || s.captured || now - s.lastRun < 220) return;
+  if (!v || v.readyState < 2 || !v.videoWidth || s.captured || s.busy || now - s.lastRun < 220) return;
   s.lastRun = now;
   try {
     const st = s.steps[s.step], f = BS.detect(bsGrab(s, v), false), chk = BS.check(f, st.view, v.videoWidth / v.videoHeight, s);
@@ -402,11 +412,21 @@ function bsCountdown(s) {
     bsAbort(s); bsCapture(s);
   }, 800);
 }
-function bsCapture(s) {
+// After the countdown: a short burst of frames of the same pose (about a second). Each frame is measured on its own and
+// the median taken, which evens out breathing and a ragged outline. Frames where the pose slipped are dropped.
+const BS_BURST = 4;
+async function bsCapture(s) {
   const v = $('#bsVideo'), st = s.steps[s.step]; if (!v || s.closed) return;
-  const f = BS.detect(bsGrab(s, v), true), chk = BS.check(f, st.view, v.videoWidth / v.videoHeight, s), g = f?.mask ? BS.geometry(f, s.upper) : null;
-  if (!chk.ok || !g || g.cut || g.top < 0) { s.still = 0; return; }
-  s.views[st.k] = f;
+  s.busy = true; const frames = [];
+  for (let i = 0; i < BS_BURST && !s.closed; i++) {
+    if (i) await new Promise(r => setTimeout(r, 150));
+    const f = BS.detect(bsGrab(s, v), true), chk = BS.check(f, st.view, v.videoWidth / v.videoHeight, s), g = f?.mask ? BS.geometry(f, s.upper) : null;
+    if (chk.ok && g && !g.cut && g.top >= 0) frames.push(f);
+  }
+  s.busy = false;
+  if (s.closed) return;
+  if (!frames.length) { s.still = 0; return; }
+  s.views[st.k] = frames;
   bsBeep(s, 1320, 0.18); const el = $('#bscan'); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 300);
   if (s.step < s.steps.length - 1) return bsNextStep(s, s.step + 1);
   s.captured = true; $('#bsTitle').textContent = t('Wird ausgewertet …'); $('#bsMsg').textContent = ''; $('#bsStep').textContent = '';
@@ -430,8 +450,8 @@ function bsDraw(f, ok, upper = false) {
 
 function bsFinish(s) {
   const p = S.profile, m = BS.measure(s.views, p, s.upper);
-  const e = m.error || m.issues.some(x => x === 'neck' || x === 'waist' || x === 'hip') ? null : BS.estimate(m, p, currentWeight());
-  const front = m.dims?.front?.[0], sil = e && front ? bsSilhouette(s.views[front.view], front, m) : null;
+  const e = m.error || m.issues.includes('waist') ? null : BS.estimate(m, p, currentWeight());
+  const front = m.dims?.front?.[0], sil = e && front ? bsSilhouette(front.frames[0].f, front, m) : null;
   bsSay(s, e ? t('Fertig! Hier ist dein Ergebnis.') : t('Das hat leider nicht geklappt.'), true);
   bsStop();
   if (!e) return bsFailed(s.upper);
@@ -450,13 +470,14 @@ function bsFailed(upper = false) {
 function bsSilhouette(f, d, m) {
   const g = d.g, top = Math.max(0, g.top - 8), bottom = Math.min(f.h - 1, g.bottom + 8);
   let x0 = f.w, x1 = 0;
-  for (let y = top; y <= bottom; y += 2) for (let x = 0; x < f.w; x += 2) if (f.mask[y * f.w + x] > 0.5) { if (x < x0) x0 = x; if (x > x1) x1 = x; }
+  const mk = f.mx || 1;
+  for (let y = top; y <= bottom; y += 2) for (let x = 0; x < f.w; x += 2) if (f.mask[y * f.w + x] / mk > 0.5) { if (x < x0) x0 = x; if (x > x1) x1 = x; }
   if (x1 <= x0) return null;
   x0 = Math.max(0, x0 - 12); x1 = Math.min(f.w - 1, x1 + 12);
   const W = x1 - x0 + 1, H = bottom - top + 1, c = document.createElement('canvas'); c.width = W; c.height = H;
   const cx = c.getContext('2d'), id = cx.createImageData(W, H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const a = f.mask[(y + top) * f.w + x + x0]; if (a <= 0.3) continue;
+    const a = f.mask[(y + top) * f.w + x + x0] / mk; if (a <= 0.3) continue;
     const i = (y * W + x) * 4, k = y / H; id.data[i] = 59 + 40 * k; id.data[i + 1] = 110 + 70 * k; id.data[i + 2] = 246; id.data[i + 3] = Math.min(255, (a - 0.3) / 0.4 * 255);
   }
   cx.putImageData(id, 0, 0);
@@ -464,9 +485,10 @@ function bsSilhouette(f, d, m) {
   return { url: c.toDataURL('image/png'), ratio: W / H, rows: { neck: d.neckY ? row(d.neckY) : null, waist: row(g.sh.y + m.waistT * g.torso), hip: row(g.sh.y + m.hipT * g.torso) } };
 }
 function bsResult(e, sil, n = 4, upper = false) {
-  const p = S.profile, prev = bfHistory().filter(x => x.d < today()).at(-1), circ = e.circ;
+  const p = S.profile, before = bfHistory().filter(x => x.d < today()), prev = before.at(-1), circ = e.circ;
+  // the change since the first camera scans, as if this result were saved
+  const ch = bfCamChange([...before, { d: today(), v: r1(e.bf), m: 'cam', ver: e.v }]);
   const pos = x => Math.max(0, Math.min(100, (x - 3) / (45 - 3) * 100));
-  const nm = { navy: 'U.S.-Navy-Formel', rfm: 'Relative Fat Mass', bmi: 'BMI-Formel' };
   const tags = sil ? [['neck', 'Hals'], ['waist', 'Taille'], ['hip', 'Hüfte']].filter(([k]) => circ[k] && sil.rows[k] > 0 && sil.rows[k] < 1)
     .map(([k, l]) => `<span class="bs-tag" style="top:${(sil.rows[k] * 100).toFixed(1)}%"><b>${t(l)} ${de(circ[k])} cm</b></span>`).join('') : '';
   openSheet(`${sheetHead(t('Dein Ergebnis'), t('Geschätzt aus {n} Fotos · {d}', { n, d: fmtDate(today()) }))}
@@ -476,21 +498,25 @@ function bsResult(e, sil, n = 4, upper = false) {
         <div class="metric-v"><span data-count="${r1(e.bf)}" data-dec="1">${de(e.bf, 1)}</span><small>%</small></div>
         <span class="pill acc">${bfClass(e.bf, p.sex)}</span>
         <p class="hint flush">${t('Mit 95 % Sicherheit zwischen')}<br><b>${de(e.lo, 1)} ${t('und')} ${de(e.hi, 1)} %</b></p>
-        ${prev ? `<p class="hint flush">${t('Zuletzt {v} % ({d})', { v: de(prev.v, 1), d: fmtShort(prev.d) })}</p>` : ''}</div>
+        ${ch ? `<p class="hint flush">${bfChangeText(ch)}</p>` : prev ? `<p class="hint flush">${t('Zuletzt {v} % ({d})', { v: de(prev.v, 1), d: fmtShort(prev.d) })}</p>` : ''}</div>
     </div>
     <div class="ci big"><div class="ci-track"></div><div class="ci-band" style="left:${pos(e.lo).toFixed(1)}%;width:${(pos(e.hi) - pos(e.lo)).toFixed(1)}%"></div><div class="ci-dot" style="left:${pos(e.bf).toFixed(1)}%"></div></div>
     <div class="ci-l"><span>3 %</span><span>${t('Spanne der Schätzung')}</span><span>45 %</span></div>
     <details class="explain"><summary>${t('Wie genau ist das?')}</summary>
-      <p>${t('Aus deinem Umriss misst FitScan Breite und Tiefe von Hals, Taille und Hüfte und rechnet sie mit deiner Körpergröße ({h} cm) in Zentimeter um. Daraus entstehen Umfänge und drei anerkannte Formeln:', { h: p.height })}</p>
+      <p>${t('Aus deinem Umriss misst FitScan Breite und Tiefe deiner Taille an der schmalsten Stelle, aus mehreren Bildern pro Ansicht, und rechnet sie mit deiner Körpergröße ({h} cm) in Zentimeter um.', { h: de(p.height, p.height % 1 ? 1 : 0) })}</p>
       ${upper ? `<p>${t('Ohne Füße im Bild leitet FitScan den Maßstab aus dem Abstand vom Scheitel bis zur Hüfte ab. Das ist etwas ungenauer, deshalb ist die Spanne breiter.')}</p>` : ''}
-      <p>${e.parts.map(x => `${t(nm[x.k])}: <b>${de(x.v, 1)} %</b> · ${t('Anteil {w} %', { w: Math.round(x.w * 100) })}`).join('<br>')}</p>
-      <p>${t('Die Formeln sind auf DEXA-Messungen geeicht und so gewichtet, wie sie im Test mit echten Kamerafehlern am besten zusammen abschnitten. Die Spanne ist die im Test gemessene Streuung; sie enthält in rund 95 von 100 Fällen den DEXA-Wert.')}</p>
+      <p>${t('Daraus schätzt ein Modell deinen Körperfettanteil, zusammen mit Gewicht, Größe und Alter: Taille {w} cm · Gewicht {kg} kg · Alter {a}.', { w: de(circ.waist), kg: de(e.weight, 1), a: p.age })}</p>
+      <p>${t('Das Modell ist direkt an DEXA-Messungen von rund 9.300 Erwachsenen geeicht (US-Gesundheitsstudie NHANES) und wurde an 2.426 weiteren Personen mit echten Kamerafehlern geprüft. Die Spanne enthält in rund 95 von 100 Fällen den DEXA-Wert.')}</p>
+      ${e.outsideAge ? `<p>${t('Geeicht ist das Modell an Erwachsenen von 18 bis 59 Jahren. Für dein Alter ist es weniger geprüft.')}</p>` : ''}
+      <p>${t('Liegt die Schätzung bei dir daneben, dann meist jedes Mal in dieselbe Richtung. Deshalb ist die Veränderung zwischen deinen Scans viel genauer als der einzelne Wert.')}</p>
       <p>${t('Kleidung, Haltung, Licht und Haare verändern das Ergebnis. Am aussagekräftigsten ist der Verlauf: gleiche Tageszeit, gleiche Kleidung, gleicher Ort. Eine DEXA-Messung ist genauer.')}</p></details>
     <div class="stack"><button class="btn block" id="bsSave">${t('Ergebnis speichern')}</button><button class="btn block secondary" id="bsAgain">${t('Nochmal aufnehmen')}</button></div>`, sh => {
     countUp(sh);
     $('#bsAgain', sh).onclick = () => { closeSheet(); setTimeout(bfCamera, 250); };
     $('#bsSave', sh).onclick = () => {
-      const d = today(), o = { ...(S.measures[d] || {}), bf: r1(e.bf), bfm: 'cam', bfci: [r1(e.lo), r1(e.hi)] };
+      // bfv: model version (only scans of the same version are compared); bfcam: what went in, for a later recalibration
+      const d = today(), o = { ...(S.measures[d] || {}), bf: r1(e.bf), bfm: 'cam', bfci: [r1(e.lo), r1(e.hi)], bfv: e.v,
+        bfcam: { waist: r1(circ.waist), ...(circ.hip ? { hip: r1(circ.hip) } : {}), wt: r1(e.weight) } };
       S.measures[d] = o; save(); closeSheet();
       if (ui.tab === 'progress') rerender(); else go('progress');
       toast(t('Körperfett {v} % gespeichert', { v: de(o.bf, 1) }));

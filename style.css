@@ -290,6 +290,34 @@ input[type=range] { width: 100%; accent-color: var(--acc); margin: 0; }
 .meal-copy { display: flex; gap: 8px; padding: 0 16px 14px 68px; margin-top: -6px; }
 .meal-copy .chip { height: 30px; font-size: 13px; }
 .entry .sub { font-variant-numeric: tabular-nums; }
+/* Meal header opens the meal view */
+.meal-h { cursor: pointer; transition: background .15s; }
+.meal-h:active { background: var(--fill); }
+.meal-h h3 .h-chev { width: 16px; height: 16px; stroke-width: 2.4; color: var(--mut2); vertical-align: -2px; margin-left: 2px; }
+.meal-open:focus-visible { outline: 2px solid var(--acc); outline-offset: 4px; border-radius: 6px; }
+/* Meal view: a full-height sheet */
+.sheet:has(> #mealView) { min-height: 92vh; }
+.sh-head .back { order: -1; }
+.meal-head { align-items: center; }
+.meal-ic.big { width: 52px; height: 52px; border-radius: 16px; }
+.meal-ic.big .ic { width: 27px; height: 27px; }
+.meal-sum .ms-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.meal-sum .ms-top .sub { font-size: 14px; }
+.ms-macros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.ms-macros > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ms-l { font-size: 13px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms-macros b { font-size: 19px; font-weight: 750; letter-spacing: -.02em; }
+.ms-macros .sub { font-size: 12.5px; }
+.m-entry { position: relative; }
+.m-entry + .m-entry::before { content: ''; position: absolute; z-index: 1; top: 0; right: 0; left: 70px; height: .5px; background: var(--sep); }
+.parts { padding: 0 16px 12px 70px; margin-top: -4px; display: flex; flex-direction: column; gap: 5px; }
+.part { display: flex; align-items: baseline; gap: 8px; font-size: 13.5px; color: var(--mut); }
+.part .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.part::before { content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--mut2); transform: translateY(-2px); }
+.part-k { width: 44px; text-align: right; font-variant-numeric: tabular-nums; color: var(--txt); }
+.meal-acts { margin-top: 4px; }
+.meal-acts .btn { height: 48px; padding: 0 12px; }
+.sheet .meal-list .empty, .sheet .card > .empty { padding: 28px 20px; }
 .water-row { display: flex; align-items: center; gap: 12px; }
 .segs { flex: 1; display: flex; gap: 4px; min-width: 0; }
 .segs button { flex: 1; height: 30px; min-width: 0; border: 0; border-radius: 8px; background: var(--fill); padding: 0; transition: background .25s, transform .2s var(--ease); }

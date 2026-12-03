@@ -1,0 +1,16 @@
+
+=== m
+noise×   0 exac sd 3.17 mae 2.50 | cont sd 3.70 mae 2.88 | ever sd 5.33 mae 4.25 | +5% waist → +2.44 pts | slim bias +0.08
+noise×0.35 exac sd 3.23 mae 2.55 | cont sd 3.56 mae 2.80 | ever sd 4.70 mae 3.73 | +5% waist → +1.92 pts | slim bias +0.42
+noise× 0.5 exac sd 3.30 mae 2.61 | cont sd 3.53 mae 2.80 | ever sd 4.36 mae 3.46 | +5% waist → +1.58 pts | slim bias +0.66
+noise× 0.7 exac sd 3.42 mae 2.72 | cont sd 3.56 mae 2.83 | ever sd 4.06 mae 3.24 | +5% waist → +1.19 pts | slim bias +0.95
+noise× 1.0 exac sd 3.59 mae 2.86 | cont sd 3.66 mae 2.92 | ever sd 3.88 mae 3.10 | +5% waist → +0.79 pts | slim bias +1.32
+RFM +5% waist → 1.723077359840872
+
+=== f
+noise×   0 exac sd 3.63 mae 2.83 | cont sd 3.68 mae 2.89 | ever sd 3.90 mae 3.07 | +5% waist → +0.57 pts | slim bias +0.94
+noise×0.35 exac sd 3.65 mae 2.84 | cont sd 3.68 mae 2.88 | ever sd 3.84 mae 3.00 | +5% waist → +0.47 pts | slim bias +1.29
+noise× 0.5 exac sd 3.67 mae 2.85 | cont sd 3.68 mae 2.87 | ever sd 3.80 mae 2.97 | +5% waist → +0.39 pts | slim bias +1.47
+noise× 0.7 exac sd 3.70 mae 2.87 | cont sd 3.70 mae 2.88 | ever sd 3.77 mae 2.94 | +5% waist → +0.29 pts | slim bias +1.67
+noise× 1.0 exac sd 3.74 mae 2.90 | cont sd 3.73 mae 2.90 | ever sd 3.76 mae 2.92 | +5% waist → +0.19 pts | slim bias +1.87
+RFM +5% waist → 1.670513102030195

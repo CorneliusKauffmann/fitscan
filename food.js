@@ -113,7 +113,7 @@ function multiBar() {
 }
 
 // ---------- Food sheet ----------
-function foodSheet(food, { entry = null, date = ui.date } = {}) {
+function foodSheet(food, { entry = null, date = ui.date, back = null } = {}) {
   const orig = S.fixes[food.id] && food.fixed ? null : food; food = withFix(food);
   const units = [['g', t('Gramm'), 1]];
   if (food.serving?.g) units.push(['serv', tFood(food.serving.label || 'Portion'), food.serving.g]);
@@ -135,7 +135,7 @@ function foodSheet(food, { entry = null, date = ui.date } = {}) {
   // packaged products and built-in foods can be corrected; own foods and dishes are edited directly
   const fixable = ['off', 'base'].includes(food.src), doubts = dataDoubts(food);
   const DOUBT = { kcal: 'Die Kalorien passen nicht zu Eiweiß, Kohlenhydraten und Fett.', impossible: 'Einige Werte sind unmöglich, z. B. mehr Zucker als Kohlenhydrate.', sloppy: 'Der Eintrag wurde offenbar nicht von der Packung abgeschrieben.' };
-  openSheet(`<header class="sh-head food-head">${foodIcon(food, true)}<div class="grow"><h2>${esc(food.name)}</h2><p class="sub">${esc(food.brand || tFood(food.cat) || '')}${food.code ? ' · ' + esc(food.code) : ''}</p>${badges}</div>
+  openSheet(`<header class="sh-head food-head">${backBtn(back)}${foodIcon(food, true)}<div class="grow"><h2>${esc(food.name)}</h2><p class="sub">${esc(food.brand || tFood(food.cat) || '')}${food.code ? ' · ' + esc(food.code) : ''}</p>${badges}</div>
       <button class="close" id="fsFav" aria-label="${t('Favorit')}">${I('star', S.favorites[food.id] ? 'fill' : '')}</button><button class="close" data-close aria-label="${t('Schließen')}">${I('x')}</button></header>
     ${doubts.length ? `<div class="doubt"><span class="bs-emo">⚠️</span><div class="grow"><b>${t('Werte bitte mit der Packung vergleichen')}</b><span>${doubts.map(d => t(DOUBT[d])).join(' ')}</span></div><button class="btn sm" id="fsFix2">${t('Korrigieren')}</button></div>` : ''}
     <div class="live" id="fsLive"></div>
@@ -168,13 +168,14 @@ function foodSheet(food, { entry = null, date = ui.date } = {}) {
       const g = grams(); if (!(g > 0)) return toast(t('Bitte Menge eingeben')); if (g > 2e4) return toast(t('Menge zu groß'));
       const u = units.find(x => x[0] === ui2.value), q = num(qi.value, 0, 1e4);
       const label = u[0] === 'g' ? `${de(q)} g` : u[0] === 'ml' ? `${de(q)} ml` : `${de(q, q % 1 ? 1 : 0)} × ${u[0] === 'serv' ? food.serving.label || 'Portion' : 'Stück'}`;
-      if (entry) { Object.assign(entry, { g, label, meal, unit: u[0], qty: q }); save(); closeSheet(); rerender(); return toast(t('Gespeichert')); }
+      if (entry) { Object.assign(entry, { g, label, meal, unit: u[0], qty: q }); save(); rerender(); back ? back() : closeSheet(); return toast(t('Gespeichert')); }
       const e = addEntry(food, g, label, meal, date, { unit: u[0], qty: q });
       closeSheet(); ui.targetMeal = null; go('diary', { date });
       undoable(t('{name} hinzugefügt', { name: food.name }), () => deleteSilently(date, e));
     };
-    if (entry) $('#fsDel').onclick = () => deleteEntry(date, entry);
-    for (const id of ['#fsFix', '#fsFix2']) { const b = $(id, sh); if (b) b.onclick = () => fixSheet(food, f => foodSheet(f || orig || food, { entry, date })); }
+    if (entry) $('#fsDel').onclick = () => deleteEntry(date, entry, back);
+    bindBack(sh, back);
+    for (const id of ['#fsFix', '#fsFix2']) { const b = $(id, sh); if (b) b.onclick = () => fixSheet(food, f => foodSheet(f || orig || food, { entry, date, back })); }
     if (editable === 'recipe') $('#fsShare').onclick = () => shareRecipe(S.recipes[food.id]);
     if (editable) $('#fsEdit').onclick = () => editable === 'recipe' ? recipeSheet(S.recipes[food.id]) : customFoodSheet(S.foods[food.id]);
   });
@@ -255,18 +256,20 @@ function fixSheet(food, back) {
 }
 
 // ---------- Recipes ----------
-function recipeSheet(r = null) {
-  const rec = r ? JSON.parse(JSON.stringify(r)) : { id: 'rec:' + uid(), name: '', portions: 2, items: [] };
+// fresh: r is only a starting point (a meal saved as a dish), not a dish being edited. back: return to the meal view.
+function recipeSheet(r = null, { fresh = false, back = null } = {}) {
+  const rec = r ? JSON.parse(JSON.stringify(r)) : { id: 'rec:' + uid(), name: '', portions: 2, items: [] }, editing = r && !fresh;
   const draw = (keepScroll = false) => {
     const f = recipeFood(rec), per = rec.items.length ? nutr(f, f.serving.g) : null;
-    openSheet(`${sheetHead(t(r ? 'Gericht bearbeiten' : 'Neues Gericht'))}
+    openSheet(`${sheetHead(t(editing ? 'Gericht bearbeiten' : 'Neues Gericht'), '', backBtn(back))}
       <div class="form">${field('rName', t('Name'), rec.name, { ph: t('z. B. Protein-Porridge'), mode: 'text' })}${field('rPort', t('Portionen'), rec.portions)}
       <div class="sec"><h4>${t('Zutaten')}</h4></div>
       <div class="card list">${rec.items.map((it, i) => `<div class="row-item"><div class="grow"><div class="nm">${esc(it.food.name)}</div><div class="sub">${de(nutr(it.food, it.g).kcal)} kcal</div></div>
         <span class="inline-in"><input data-ig="${i}" type="text" inputmode="decimal" autocomplete="off" value="${inputNum(it.g)}" aria-label="${t('Menge')}"><em>g</em></span><button class="icon-plain" data-ir="${i}" aria-label="${t('Entfernen')}">${I('x')}</button></div>`).join('') || `<p class="hint pad">${t('Noch keine Zutaten')}</p>`}</div>
       <label class="search-field">${I('search')}<input id="rq" type="search" placeholder="${t('Zutat suchen')}" autocomplete="off"></label><div id="rRes"></div>
       ${per ? `<div class="card"><div class="grid4">${stat(t('kcal/Portion'), de(per.kcal))}${MACROS.map(([k, l]) => stat(t(l), de(per[k]), 'g')).join('')}</div></div>` : ''}
-      <button class="btn block" id="rSave">${t('Gericht speichern')}</button>${r ? `<button class="btn plain danger-text block" id="rDel">${t('Löschen')}</button>` : ''}</div>`, sh => {
+      <button class="btn block" id="rSave">${t('Gericht speichern')}</button>${editing ? `<button class="btn plain danger-text block" id="rDel">${t('Löschen')}</button>` : ''}</div>`, sh => {
+      bindBack(sh, back);
       $('#rName').oninput = e => rec.name = e.target.value;
       $('#rPort').oninput = e => rec.portions = Math.max(1, num(e.target.value, 0, 100) || 1);
       $('#rPort').onchange = () => draw(true);
@@ -279,9 +282,9 @@ function recipeSheet(r = null) {
       };
       $('#rSave').onclick = () => {
         if (!rec.name.trim()) return toast(t('Bitte Namen eingeben')); if (!rec.items.length) return toast(t('Mindestens eine Zutat'));
-        S.recipes[rec.id] = rec; save(); closeSheet(); ui.libTab = 'recipes'; if (ui.tab === 'library') rerender(); toast(t('Gericht gespeichert'));
+        S.recipes[rec.id] = rec; save(); back ? back() : closeSheet(); ui.libTab = 'recipes'; if (ui.tab === 'library') rerender(); toast(t('Gericht gespeichert'));
       };
-      if (r) $('#rDel').onclick = async () => {
+      if (editing) $('#rDel').onclick = async () => {
         if (!await confirmSheet({ title: t('„{n}“ löschen?', { n: esc(rec.name) }), text: t('Bereits eingetragene Mahlzeiten bleiben erhalten.'), ok: t('Löschen'), danger: true })) return;
         delete S.recipes[rec.id]; delete S.favorites[rec.id]; save(); rerender(); toast(t('Gelöscht'));
       };

@@ -8,7 +8,25 @@ let chartObj = null;
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 // Body-fat history: every day with a value, oldest first.
-const bfHistory = () => Object.keys(S.measures).filter(d => S.measures[d].bf != null).sort().map(d => ({ d, v: S.measures[d].bf, m: S.measures[d].bfm || '', ci: S.measures[d].bfci || null }));
+const bfHistory = () => Object.keys(S.measures).filter(d => S.measures[d].bf != null).sort().map(d => ({ d, v: S.measures[d].bf, m: S.measures[d].bfm || '', ci: S.measures[d].bfci || null, ver: S.measures[d].bfv || 0 }));
+// Camera scans of the current model only (older scans used other formulas and, for men, a different waist height).
+const bfCamScans = (hist = bfHistory()) => hist.filter(x => x.m === 'cam' && x.ver >= 3);
+// How much the camera estimate changed, with a 95 % range for that change. A single scan can be several points off,
+// but for the same person it is off in about the same way every time; what varies from scan to scan is much smaller
+// (BodyM photo pairs: about 1 point for men, 0.5 for women). If the person's own scans scatter more, that is used.
+// Compares the first scans (up to 3 within 14 days) with the latest ones (up to 3 within 14 days).
+function bfCamChange(hist = bfHistory()) {
+  const cam = bfCamScans(hist); if (cam.length < 2) return null;
+  let g1 = cam.filter(x => daysBetween(cam[0].d, x.d) < 14).slice(0, 3), g2 = cam.filter(x => daysBetween(x.d, cam.at(-1).d) < 14).slice(-3);
+  if (g1.some(x => g2.includes(x))) { g1 = [cam[0]]; g2 = [cam.at(-1)]; }
+  // own scatter from successive scans (a real change in between only makes this larger, never smaller)
+  const diffs = cam.slice(1).map((x, i) => x.v - cam[i].v), own = cam.length >= 4 ? Math.sqrt(avg(diffs.map(x => x * x)) / 2) : 0;
+  const sd = Math.max(BS.scanSd(S.profile?.sex), own), mean = g => avg(g.map(x => x.v));
+  const delta = mean(g2) - mean(g1), ci = 1.96 * sd * Math.sqrt(1 / g1.length + 1 / g2.length);
+  return { delta, ci, from: g1[0].d, to: g2.at(-1).d, n: cam.length, sure: Math.abs(delta) > ci };
+}
+const bfChangeText = ch => t('Kamera-Verlauf seit {d}: {x} % (± {ci})', { d: fmtShort(ch.from), x: signed(ch.delta, 1), ci: de(ch.ci, 1) }) + ' · '
+  + t(ch.sure ? (ch.delta < 0 ? 'sicher gesunken' : 'sicher gestiegen') : 'noch innerhalb der Messschwankung');
 
 function renderProgress(v) {
   const ws = weightSeries(), last = ws.at(-1), rate = weeklyRate(ws), p = S.profile, wd = Object.keys(S.weights).sort();
@@ -39,6 +57,7 @@ function renderProgress(v) {
       <div class="metric-v"><span data-count="${lb.v}" data-dec="1">${de(lb.v, 1)}</span><small>%</small>${ci ? `<span class="pm">± ${de((ci[1] - ci[0]) / 2, 1)}</span>` : ''}</div>
       <div class="metric-d">${bh.length > 1 && Math.abs(dBf) >= 0.1 ? `<span class="pill${dBf < 0 ? ' good' : ' warn'}">${I(dBf < 0 ? 'trendDown' : 'trendUp')}${signed(dBf, 1)} % ${t('seit {d}', { d: fmtShort(fb.d) })}</span>` : ''}
         ${p ? `<span class="pill acc">${bfClass(lb.v, p.sex)}</span>` : ''}<span class="pill">${t(BF_METHOD_NAME[lb.m] || 'Messung')} · ${fmtShort(lb.d)}</span></div>
+      ${(ch => ch ? `<p class="hint flush" style="margin-top:8px">${bfChangeText(ch)}</p>` : '')(bfCamChange(bh))}
       ${comp ? `<div class="grid2" style="margin-top:16px">${stat(t('Fettmasse'), de(comp.fat, 1), 'kg', bh.length > 1 && fb.d !== lb.d ? signed(comp.fat - fb.v / 100 * (trendAt(ws, fb.d) || w), 1) + ' kg' : '')}${stat(t('Magermasse'), de(comp.lean, 1), 'kg', bh.length > 1 && fb.d !== lb.d ? signed(comp.lean - (1 - fb.v / 100) * (trendAt(ws, fb.d) || w), 1) + ' kg' : '')}</div>` : ''}
       <div class="btn-row"><button class="btn" id="bfCam">${I('camera')}${t('Kamera')}</button><button class="btn secondary" id="bfTape">${I('ruler')}${t('Messen')}</button></div>
       ${bh.length > 1 ? sparkline(bh.map(x => x.v), { w: 360, h: 64, color: 'var(--p)', dots: true }) : ''}</section>`;
@@ -166,10 +185,14 @@ function drawChart() {
       unit = '%';
       const lo = days.map(d => S.measures[d]?.bfci?.[0] ?? (S.measures[d]?.bf != null ? S.measures[d].bf : null)), hi = days.map(d => S.measures[d]?.bfci?.[1] ?? (S.measures[d]?.bf != null ? S.measures[d].bf : null));
       datasets = [{ type: 'line', label: t('Körperfett'), data: bf, borderColor: col.p, backgroundColor: col.p, borderWidth: 2.5, tension: .3, pointRadius: 4, pointHoverRadius: 6, spanGaps: true }];
+      // trend of the camera scans: mean of the last (up to) 3 scans of the current model within 3 weeks
+      const cam = bfCamScans();
+      if (cam.filter(x => x.d >= days[0]).length >= 3) datasets.push({ type: 'line', label: t('Kamera-Trend'), borderColor: col.ink, backgroundColor: col.ink, borderWidth: 1.5, borderDash: [5, 4], pointRadius: 0, pointHoverRadius: 4, tension: .3, spanGaps: true,
+        data: days.map(d => { if (!cam.some(x => x.d === d)) return null; const w = cam.filter(x => x.d <= d && daysBetween(x.d, d) < 21).slice(-3); return r1(avg(w.map(x => x.v))); }) });
       if (days.some(d => S.measures[d]?.bfci)) datasets.push({ type: 'line', label: '_hi', data: hi, borderWidth: 0, pointRadius: 0, pointHoverRadius: 0, fill: '+1', backgroundColor: col.p + '22', spanGaps: true, tension: .3 },
         { type: 'line', label: '_lo', data: lo, borderWidth: 0, pointRadius: 0, pointHoverRadius: 0, fill: false, spanGaps: true, tension: .3 });
       const vals = bf.filter(x => x != null);
-      info = vals.length > 1 ? t('{n} Messungen · {d} % im Zeitraum', { n: vals.length, d: signed(vals.at(-1) - vals[0], 1) }) + (datasets.length > 1 ? ' · ' + t('Fläche = Unsicherheit der Kamera-Schätzung') : '') : vals.length ? t('Eine Messung im Zeitraum – miss regelmäßig, z. B. jede Woche.') : t('Noch keine Körperfettwerte in diesem Zeitraum.');
+      info = vals.length > 1 ? t('{n} Messungen · {d} % im Zeitraum', { n: vals.length, d: signed(vals.at(-1) - vals[0], 1) }) + (days.some(d => S.measures[d]?.bfci) ? ' · ' + t('Fläche = Unsicherheit der Kamera-Schätzung') : '') : vals.length ? t('Eine Messung im Zeitraum – miss regelmäßig, z. B. jede Woche.') : t('Noch keine Körperfettwerte in diesem Zeitraum.');
     }
   } else if (C.metric === 'kcal' || C.metric === 'protein') {
     const k = C.metric === 'kcal' ? 'kcal' : 'p', c = k === 'kcal' ? col.acc : col.p, raw = days.map(d => isLogged(d) ? r0(totals(d)[k]) : null);
@@ -225,7 +248,7 @@ function measureSheet(d = today()) {
       const o = {}; MEAS.forEach(([k]) => { const x = num($('#ms_' + k).value, 0, 500); if (x > 0) o[k] = x; });
       if (!Object.keys(o).length) return toast(t('Bitte mindestens einen Wert eingeben'));
       const day = $('#msD').value || d, prev = S.measures[day] || {};
-      if (prev.bfm && o.bf === prev.bf) { o.bfm = prev.bfm; if (prev.bfci) o.bfci = prev.bfci; }
+      if (prev.bfm && o.bf === prev.bf) { o.bfm = prev.bfm; for (const k of ['bfci', 'bfv', 'bfcam']) if (prev[k]) o[k] = prev[k]; }
       S.measures[day] = o; save(); closeSheet(); rerender(); toast(t('Gespeichert'));
     };
   });

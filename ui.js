@@ -15,6 +15,9 @@ const undoable = (msg, fn) => toast(msg, { label: t('Rückgängig'), fn });
 // ---------- Sheets ----------
 let sheetTimer = null;
 const sheetHead = (title, sub = '', extra = '') => `<header class="sh-head"><div class="grow"><h2>${title}</h2>${sub ? `<p class="sub">${sub}</p>` : ''}</div>${extra}<button class="close" data-close aria-label="${t('Schließen')}">${I('x')}</button></header>`;
+// A sheet opened from another one (an entry from the meal view) gets a back arrow on the left of its header.
+const backBtn = back => back ? `<button class="close back" data-back aria-label="${t('Zurück')}">${I('chevL')}</button>` : '';
+const bindBack = (sh, back) => { const b = back && $('[data-back]', sh); if (b) b.onclick = back; };
 function openSheet(html, onMount, { keepScroll = false } = {}) {
   clearTimeout(sheetTimer);
   const sh = $('#sheet'), bd = $('#sheetBackdrop'), top = sh.scrollTop, wasOpen = !sh.classList.contains('hidden');

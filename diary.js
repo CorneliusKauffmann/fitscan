@@ -43,7 +43,7 @@ function renderDiary(v) {
   for (const [id, name] of MEALS) {
     const me = es.filter(e => e.meal === id), kc = me.reduce((a, e) => a + nutr(e.food, e.g).kcal, 0);
     const y = (S.entries[addDays(d, -1)] || []).filter(e => e.meal === id), canCopy = !me.length && y.length;
-    html += `<section class="card meal"><header class="meal-h"><span class="meal-ic ${id}">${I(MEAL_IC[id])}</span><div class="grow"><h3>${t(name)}</h3><span class="sub">${me.length ? `<b class="kc">${de(kc)} kcal</b> · ${t(me.length === 1 ? '1 Eintrag' : '{n} Einträge', { n: me.length })}` : t('Noch leer')}</span></div>
+    html += `<section class="card meal"><header class="meal-h" data-meal="${id}"><span class="meal-ic ${id}">${I(MEAL_IC[id])}</span><div class="grow meal-open" role="button" tabindex="0" aria-label="${t('{m} – Details', { m: t(name) })}"><h3>${t(name)}${I('chevR', 'h-chev')}</h3><span class="sub">${me.length ? `<b class="kc">${de(kc)} kcal</b> · ${t(me.length === 1 ? '1 Eintrag' : '{n} Einträge', { n: me.length })}` : t('Noch leer')}</span></div>
       ${me.length ? `<button class="icon-plain" data-share="${id}" aria-label="${t('Teilen')}" title="${t('Teilen')}">${I('share')}</button>` : ''}<button class="add-fab" data-add="${id}" aria-label="${t('{m} hinzufügen', { m: t(name) })}">${I('plus')}</button></header>
       ${me.length ? `<div class="list">${me.map(entryRow).join('')}</div>` : ''}
       ${canCopy ? `<div class="meal-copy"><button class="chip" data-copy="${id}">${I('undo')} ${t('Wie gestern')} · ${de(y.reduce((a, e) => a + nutr(e.food, e.g).kcal, 0))} kcal</button></div>` : ''}</section>`;
@@ -69,6 +69,11 @@ function renderDiary(v) {
   $$('[data-add]', v).forEach(b => b.onclick = () => go('library', { targetMeal: b.dataset.add, query: '' }));
   $$('[data-copy]', v).forEach(b => b.onclick = () => copyEntries((S.entries[addDays(d, -1)] || []).filter(e => e.meal === b.dataset.copy), d));
   $$('[data-share]', v).forEach(b => b.onclick = () => shareMeal(d, b.dataset.share));
+  // Tapping a meal's header (not its buttons) opens the meal on its own: every food, dish ingredients and all nutrients.
+  $$('[data-meal]', v).forEach(h => {
+    h.onclick = e => { if (!e.target.closest('button')) mealSheet(d, h.dataset.meal); };
+    $('.meal-open', h).onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); mealSheet(d, h.dataset.meal); } };
+  });
   $$('[data-eid]', v).forEach(el => el.onclick = () => { const e = es.find(x => x.id === el.dataset.eid); if (!e) return; e.quick ? quickAddSheet(e.meal, e) : foodSheet(e.food, { entry: e, date: d }); });
   $('#dWeight').onclick = () => weightSheet(d);
   if (S.settings.showWater) bindWater(d);
@@ -83,10 +88,11 @@ function copyEntries(src, to) {
   const copies = src.map(e => ({ ...e, id: uid() })); (S.entries[to] ||= []).push(...copies); save(); rerender();
   undoable(t('{n} Einträge kopiert', { n: copies.length }), () => { const ids = new Set(copies.map(c => c.id)); S.entries[to] = S.entries[to].filter(x => !ids.has(x.id)); save(); rerender(); });
 }
-function deleteEntry(date, e) {
+// back: reopen the view the entry was opened from (the meal view) instead of closing the sheet.
+function deleteEntry(date, e, back = null) {
   const arr = S.entries[date] || [], i = arr.indexOf(e); if (i < 0) return;
-  arr.splice(i, 1); save(); closeSheet(); rerender();
-  undoable(t('Eintrag gelöscht'), () => { (S.entries[date] ||= []).splice(i, 0, e); save(); rerender(); });
+  arr.splice(i, 1); save(); rerender(); back ? back() : closeSheet();
+  undoable(t('Eintrag gelöscht'), () => { (S.entries[date] ||= []).splice(i, 0, e); save(); rerender(); if (back && $('#mealView')) back(); });
 }
 
 // ---------- Water ----------
@@ -122,10 +128,10 @@ function refreshFast() { const c = $('#fastCard'); if (!c) return; c.innerHTML =
 setInterval(() => { if (ui.tab === 'diary' && S.fast) refreshFast(); }, 30000);
 
 // ---------- Quick add ----------
-function quickAddSheet(meal, entry = null) {
+function quickAddSheet(meal, entry = null, back = null) {
   meal = entry?.meal || meal || ui.targetMeal || mealDefault();
   const n = entry?.food.n || {}, date = ui.date;
-  openSheet(`${sheetHead(t(entry ? 'Schnelleintrag bearbeiten' : 'Schnelleintrag'), t('Nur Kalorien oder Makros – z. B. im Restaurant.'))}
+  openSheet(`${sheetHead(t(entry ? 'Schnelleintrag bearbeiten' : 'Schnelleintrag'), t('Nur Kalorien oder Makros – z. B. im Restaurant.'), backBtn(back))}
     <div class="form">${field('qaN', t('Bezeichnung'), entry?.food.name || '', { ph: t('Schnelleintrag'), mode: 'text' })}
     <div class="grid2">${field('qaK', t('Kalorien'), inputNum(n.kcal), { unit: 'kcal' })}${field('qaP', t('Protein'), inputNum(n.p), { unit: 'g' })}${field('qaC', t('Kohlenhydrate'), inputNum(n.c), { unit: 'g' })}${field('qaF', t('Fett'), inputNum(n.f), { unit: 'g' })}</div>
     <p class="hint" id="qaHint"></p>${mealSeg(meal, 'qaM')}
@@ -134,17 +140,19 @@ function quickAddSheet(meal, entry = null) {
     const hint = () => { const k = v('qaP') * 4 + v('qaC') * 4 + v('qaF') * 9; $('#qaHint').textContent = k && !v('qaK') ? t('≈ {k} kcal aus Makros', { k: de(k) }) : ''; };
     $$('#qaK,#qaP,#qaC,#qaF', sh).forEach(i => i.oninput = hint);
     bindSeg(sh, 'qaM', m => meal = m);
+    bindBack(sh, back);
     if (!entry) setTimeout(() => $('#qaK')?.focus(), 250);
     $('#qaSave').onclick = () => {
       const p = v('qaP'), c = v('qaC'), f = v('qaF'), kcal = v('qaK') || Math.round(p * 4 + c * 4 + f * 9);
       if (!kcal) return toast(t('Bitte Kalorien oder Makros eingeben'));
       const food = { id: entry?.food.id || 'quick:' + uid(), name: $('#qaN').value.trim() || t('Schnelleintrag'), cat: '', src: 'quick', n: { kcal, p, c, f, fib: 0, sug: 0, salt: 0 } };
-      if (entry) { Object.assign(entry, { food, meal }); save(); closeSheet(); rerender(); return toast(t('Gespeichert')); }
+      if (entry) { Object.assign(entry, { food, meal }); save(); rerender(); back ? back() : closeSheet(); return toast(t('Gespeichert')); }
       const e = addEntry(food, 100, 'Schnelleintrag', meal, date, { quick: true });
-      closeSheet(); ui.targetMeal = null; go('diary');
-      undoable(t('{k} kcal hinzugefügt', { k: de(kcal) }), () => deleteSilently(date, e));
+      ui.targetMeal = null;
+      if (back) { save(); rerender(); back(); } else { closeSheet(); go('diary'); }
+      undoable(t('{k} kcal hinzugefügt', { k: de(kcal) }), () => { deleteSilently(date, e); if (back && $('#mealView')) back(); });
     };
-    if (entry) $('#qaDel').onclick = () => deleteEntry(date, entry);
+    if (entry) $('#qaDel').onclick = () => deleteEntry(date, entry, back);
   });
 }
 function deleteSilently(date, e) { S.entries[date] = (S.entries[date] || []).filter(x => x !== e); save(); rerender(); }
@@ -186,10 +194,55 @@ function checkinSheet() {
   });
 }
 
+// ---------- Meal view ----------
+// One meal on its own, like a page: what it adds up to, every food in it (dishes with their ingredients) and all nutrients.
+function mealSheet(d, id) {
+  const es = (S.entries[d] || []).filter(e => e.meal === id), g = S.goals, back = () => mealSheet(d, id);
+  const tt = Object.fromEntries(NKEYS.map(k => [k, 0]));
+  for (const e of es) { const n = nutr(e.food, e.g); for (const k in tt) tt[k] += n[k]; }
+  const kc = { p: tt.p * 4, c: tt.c * 4, f: tt.f * 9 }, tot = kc.p + kc.c + kc.f || 1, { mic, cover } = microTotals(es);
+  const pct = (v, goal) => goal ? `${r0(v / goal * 100)} %` : '–';
+  const row = (l, v, ref, cls = '') => `<div class="row-item${cls}"><span class="grow">${l}</span><span class="row-val">${v}</span><span class="row-val">${ref}</span></div>`;
+  const parts = e => { const ps = dishParts(e); return ps ? `<div class="parts">${ps.map(p => `<div class="part"><span class="grow">${esc(p.food.name)}</span><span class="sub">${de(p.g)} g</span><span class="part-k">${de(nutr(p.food, p.g).kcal)}</span></div>`).join('')}</div>` : ''; };
+  openSheet(`<div id="mealView"><header class="sh-head meal-head"><span class="meal-ic big ${id}">${I(MEAL_IC[id])}</span><div class="grow"><h2>${mealName(id)}</h2><p class="sub">${fmtLong(d)}</p></div>
+      <button class="close" data-close aria-label="${t('Schließen')}">${I('x')}</button></header>
+    <div class="card meal-sum"><div class="ms-top"><div class="live-k"><b>${de(tt.kcal)}</b><span>kcal</span></div>
+      <span class="sub">${t('{p} % deines Tagesziels', { p: g.kcal ? r0(tt.kcal / g.kcal * 100) : 0 })}</span></div>
+      ${es.length ? `<div class="macrobar">${MACROS.map(([k]) => `<i style="width:${kc[k] / tot * 100}%;background:var(--${k})"></i>`).join('')}</div>` : ''}
+      <div class="ms-macros">${MACROS.map(([k, l]) => `<div><span class="ms-l"><i class="dot" style="background:var(--${k})"></i>${t(l)}</span><b>${de(tt[k], 1)} g</b><span class="sub">${es.length ? t('{p} % der kcal', { p: r0(kc[k] / tot * 100) }) : '–'}</span></div>`).join('')}</div></div>
+    <div class="sec"><h4>${t('Lebensmittel')}</h4>${es.length ? `<span>${t(es.length === 1 ? '1 Eintrag' : '{n} Einträge', { n: es.length })}</span>` : ''}</div>
+    ${es.length ? `<div class="card list meal-list">${es.map(e => `<div class="m-entry">${entryRow(e)}${parts(e)}</div>`).join('')}</div>` : `<div class="card">${emptyState('utensils', t('Noch nichts eingetragen'))}</div>`}
+    <div class="grid2 meal-acts"><button class="btn" id="mvAdd">${I('plus')}${t('Hinzufügen')}</button><button class="btn secondary" id="mvQuick">${I('zap')}${t('Schnelleintrag')}</button></div>
+    ${es.length ? `<div class="sec"><h4>${t('Nährwerte')}</h4><span class="cols"><span>${t('Menge')}</span><span>${t('Tagesziel')}</span></span></div>
+    <div class="card list ntable">${row(t('Energie'), de(tt.kcal) + ' kcal', pct(tt.kcal, g.kcal))}${row(t('Protein'), de(tt.p, 1) + ' g', pct(tt.p, g.p))}${row(t('Kohlenhydrate'), de(tt.c, 1) + ' g', pct(tt.c, g.c))}${row(t('davon Zucker'), de(tt.sug, 1) + ' g', pct(tt.sug, 50), ' micro')}${row(t('Fett'), de(tt.f, 1) + ' g', pct(tt.f, g.f))}${row(t('Ballaststoffe'), de(tt.fib, 1) + ' g', pct(tt.fib, 30))}${row(t('Salz'), de(tt.salt, 2) + ' g', pct(tt.salt, 6))}</div>
+    ${Object.keys(mic).length ? `<div class="sec"><h4>${t('Mikronährstoffe')}</h4></div><div class="card list">${MICROS.filter(m => mic[m[0]]).map(([k, l, u, f]) => `<div class="row-item"><span class="grow">${t(l)}</span><span class="sub">${t('{a} von {b} Einträgen', { a: cover[k], b: es.length })}</span><b class="row-val">${de(mic[k] * f, u === 'g' ? 1 : 0)} ${u}</b></div>`).join('')}</div>` : ''}
+    <div class="stack"><button class="btn plain block" id="mvDish">${I('utensils')}${t('Als Gericht speichern')}</button><button class="btn plain block" id="mvShare">${I('share')}${t('Mahlzeit teilen')}</button></div>` : ''}</div>`, sh => {
+    $$('[data-eid]', sh).forEach(el => el.onclick = () => { const e = es.find(x => x.id === el.dataset.eid); if (!e) return; e.quick ? quickAddSheet(e.meal, e, back) : foodSheet(e.food, { entry: e, date: d, back }); });
+    $('#mvAdd').onclick = () => { closeSheet(); go('library', { targetMeal: id, query: '' }); };
+    $('#mvQuick').onclick = () => quickAddSheet(id, null, back);
+    if (!es.length) return;
+    $('#mvShare').onclick = () => shareMeal(d, id);
+    $('#mvDish').onclick = () => recipeSheet({ id: 'rec:' + uid(), name: mealName(id), portions: 1, items: es.map(e => ({ g: r1(e.g), food: { id: e.food.id, name: e.food.name, n: e.food.n } })) }, { fresh: true, back });
+  });
+}
+// Micronutrients of some entries, summed – only products that carry them count.
+function microTotals(es) {
+  const mic = {}, cover = {};
+  for (const e of es) { const m = e.food.micro; if (!m) continue; for (const k in m) { mic[k] = (mic[k] || 0) + m[k] * e.g / 100; cover[k] = (cover[k] || 0) + 1; } }
+  return { mic, cover };
+}
+// A logged dish still points to its recipe: what went into this entry, scaled to the amount eaten.
+// Only while the recipe is unchanged since logging – otherwise the ingredients would not add up to the entry.
+function dishParts(e) {
+  const r = e.food.src === 'recipe' && S.recipes[e.food.id]; if (!r?.items?.length) return null;
+  const sum = r.items.reduce((a, it) => a + (+it.g || 0), 0);
+  if (!sum || Math.abs((recipeFood(r).n.kcal || 0) - (e.food.n?.kcal || 0)) > 1) return null;
+  return r.items.map(it => ({ food: it.food, g: it.g * e.g / sum }));
+}
+
 // ---------- Day details ----------
 function dayDetailSheet(d) {
-  const tt = dayTotals(d), mic = {}, cover = {}, es = S.entries[d] || [], g = S.goals;
-  for (const e of es) { const m = e.food.micro; if (!m) continue; for (const k in m) { mic[k] = (mic[k] || 0) + m[k] * e.g / 100; cover[k] = (cover[k] || 0) + 1; } }
+  const tt = dayTotals(d), es = S.entries[d] || [], g = S.goals, { mic, cover } = microTotals(es);
   const kc = { p: tt.p * 4, c: tt.c * 4, f: tt.f * 9 }, tot = kc.p + kc.c + kc.f || 1;
   const row = (l, v, goal) => `<div class="row-item"><span class="grow">${l}</span><span class="row-val"><b>${v}</b>${goal ? `<span class="sub"> / ${goal}</span>` : ''}</span></div>`;
   openSheet(`${sheetHead(t('Tagesdetails'), fmtLong(d))}
