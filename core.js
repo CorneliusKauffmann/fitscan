@@ -24,14 +24,20 @@ const num = (v, min = 0, max = 1e5) => { const x = parseFloat(String(v ?? '').re
 const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
 const mealName = id => t(MEALS.find(m => m[0] === id)?.[1] || 'Snacks');
 
+// Shop prices typed into product names ("… 500g 2.49€ 1kg 4.98€") are removed. (Defined before the state: load() uses it.)
+const cleanName = s => String(s).replace(/\s*\d+[.,]\d\d\s?€/g, '').replace(/\s*€\s?\d+[.,]\d\d/g, '').replace(/\s+1\s?(kg|l)\s*$/i, '').replace(/\s{2,}/g, ' ').trim();
+
 // ---------- State ----------
 const DEFAULT = () => ({ profile: null, goals: { kcal: 2200, p: 140, c: 240, f: 75, manual: false }, entries: {}, weights: {},
-  foods: {}, products: {}, recipes: {}, recents: [], favorites: {}, water: {}, measures: {}, checkins: [], scanHistory: [], fast: null, fastLog: [],
+  foods: {}, products: {}, fixes: {}, recipes: {}, recents: [], favorites: {}, water: {}, measures: {}, checkins: [], scanHistory: [], fast: null, fastLog: [],
   settings: { theme: 'light', lang: null } });
 function sanitize(o) {
   const d = DEFAULT(); if (!isObj(o)) o = {};
   const s = Object.assign(d, o);
-  for (const k of ['goals', 'entries', 'weights', 'foods', 'products', 'recipes', 'favorites', 'settings', 'water', 'measures']) if (!isObj(s[k])) s[k] = DEFAULT()[k];
+  for (const k of ['goals', 'entries', 'weights', 'foods', 'products', 'fixes', 'recipes', 'favorites', 'settings', 'water', 'measures']) if (!isObj(s[k])) s[k] = DEFAULT()[k];
+  for (const [id, x] of Object.entries(s.fixes)) if (!isObj(x) || !isObj(x.n)) delete s.fixes[id];
+  // products saved before names were cleaned: shop prices out of the name (the original stays for the data check)
+  for (const p of Object.values(s.products)) if (isObj(p) && /€/.test(p.name || '') && !p.rawName) { p.rawName = p.name; p.name = cleanName(p.name) || p.name; }
   for (const k of ['recents', 'checkins', 'scanHistory', 'fastLog']) if (!Array.isArray(s[k])) s[k] = [];
   for (const k of ['kcal', 'p', 'c', 'f']) s.goals[k] = Number.isFinite(+s.goals[k]) ? +s.goals[k] : DEFAULT().goals[k];
   if (!isObj(s.profile)) s.profile = null;
@@ -66,7 +72,27 @@ const isLogged = d => (S.entries[d] || []).length > 0;
 function streak() { let n = 0, d = today(); if (!isLogged(d)) d = addDays(d, -1); while (isLogged(d)) { n++; d = addDays(d, -1); } return n; }
 function mealDefault() { const h = new Date().getHours(); return h < 10 ? 'breakfast' : h < 15 ? 'lunch' : h < 21 ? 'dinner' : 'snacks'; }
 
+// ---------- Corrections ----------
+// Product data can be wrong: Open Food Facts is filled in by volunteers, and a recipe can change while the barcode
+// stays the same. The user's corrections (from the package) are kept per food id and win wherever a food is shown or logged.
+const withFix = f => { const x = f && S.fixes[f.id]; return x ? { ...f, ...x, n: { ...x.n }, fixed: true } : f; };
+// Energy from the macros (EU label factors: protein/carbs 4, fat 9, fibre 2, alcohol 7 kcal per g).
+const kcalFromMacros = n => 4 * (+n.p || 0) + 4 * (+n.c || 0) + 9 * (+n.f || 0) + 2 * (+n.fib || 0) + 7 * (+n.alc || 0);
+// Signs that the data may not match the package – a list of reasons, empty when nothing stands out.
+function dataDoubts(f) {
+  if (!f || f.fixed || !['off', 'base'].includes(f.src)) return [];
+  const n = f.n || {}, out = [], kc = +n.kcal || 0, m = kcalFromMacros(n);
+  // energy that doesn't fit the macros (generous: polyols, rounding and alcohol-free labels differ a little)
+  if (kc > 40 && Math.abs(m - kc) > Math.max(40, kc * 0.25)) out.push('kcal');
+  if (kc > 900 || (+n.p || 0) + (+n.c || 0) + (+n.f || 0) + (+n.fib || 0) + (+n.salt || 0) > 102 || (+n.sug || 0) > (+n.c || 0) + 0.5
+    || (+f.micro?.['saturated-fat'] || 0) > (+n.f || 0) + 0.5) out.push('impossible');
+  // prices in the name: the entry was typed from a shelf label or receipt, not from the package
+  if (/\d[.,]\d\d\s?€|€\s?\d/.test(f.rawName || f.name || '')) out.push('sloppy');
+  return out;
+}
+
 function addEntry(food, g, label, meal, date = ui.date, extra = {}) {
+  food = withFix(food);
   const snap = { id: food.id, name: food.name, brand: food.brand || '', img: food.img || '', cat: food.cat || '', n: food.n, serving: food.serving || null, src: food.src, code: food.code || '' };
   if (food.micro) snap.micro = food.micro; if (food.ns) snap.ns = food.ns; if (food.nova) snap.nova = food.nova;
   const e = { id: uid(), meal, g, label, food: snap, ...extra };
@@ -166,10 +192,11 @@ function parseOFF(p, code) {
   let kcal = n('energy-kcal_100g'); if (!kcal && n('energy_100g')) kcal = n('energy_100g') / 4.184;
   const name = p.product_name_de || p.product_name || p.generic_name_de || 'Unbenanntes Produkt', sq = parseFloat(p.serving_quantity);
   const brand = Array.isArray(p.brands) ? p.brands.join(', ') : (p.brands || '');
-  const f = { id: 'off:' + (p.code || code), src: 'off', code: p.code || code, name: name.trim(), brand: brand.split(',').slice(0, 2).join(', ').trim(), img: p.image_front_small_url || p.image_front_url || '',
+  const f = { id: 'off:' + (p.code || code), src: 'off', code: p.code || code, name: cleanName(name) || name.trim(), rawName: name.trim(), brand: brand.split(',').slice(0, 2).join(', ').trim(), img: p.image_front_small_url || p.image_front_url || '',
     cat: '', quantity: p.quantity || '', n: { kcal: r1(kcal), p: n('proteins_100g'), c: n('carbohydrates_100g'), f: n('fat_100g'), sug: n('sugars_100g'), fib: n('fiber_100g'), salt: n('salt_100g') },
     serving: sq > 0 ? { g: sq, label: p.serving_size ? 'Portion: ' + String(p.serving_size).replace(/^1 (portion|serving)\s*/i, '').replace(/^\((.*)\)$/, '$1') : 'Portion' } : null,
     hasNutr: !!(kcal || nm.proteins_100g != null) };
+  const alc = n('alcohol_100g'); if (alc > 0) f.n.alc = r1(alc * 0.789); // % vol → g per 100 g (only for the energy check)
   const mic = {}; for (const [k] of MICROS) { const v = parseFloat(nm[k + '_100g']); if (isFinite(v) && v > 0) mic[k] = v; }
   if (Object.keys(mic).length) f.micro = mic;
   if (/^[a-e]$/.test(p.nutriscore_grade || '')) f.ns = p.nutriscore_grade;

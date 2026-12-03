@@ -1,0 +1,52 @@
+{
+ "m": {
+  "bias": {
+   "navy": -3.2,
+   "rfm": 0.53,
+   "bmi": -0.57
+  },
+  "navyUnc": 1.15,
+  "bridge": -3.85,
+  "w": {
+   "full": {
+    "navy": 0.36,
+    "rfm": 0.0,
+    "bmi": 0.64
+   },
+   "nonavy": {
+    "rfm": 0.84,
+    "bmi": 0.16
+   }
+  },
+  "sd": {
+   "full": 5.27,
+   "nonavy": 4.03,
+   "upper": 0.4
+  }
+ },
+ "f": {
+  "bias": {
+   "navy": 0.56,
+   "rfm": 1.5,
+   "bmi": -0.64
+  },
+  "navyUnc": 1.74,
+  "bridge": -0.67,
+  "w": {
+   "full": {
+    "navy": 0.15,
+    "rfm": 0.0,
+    "bmi": 0.85
+   },
+   "nonavy": {
+    "rfm": 0.75,
+    "bmi": 0.25
+   }
+  },
+  "sd": {
+   "full": 3.79,
+   "nonavy": 4.53,
+   "upper": 0.3
+  }
+ }
+}

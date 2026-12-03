@@ -621,3 +621,9 @@ a.btn { text-decoration: none; }
 .pc-url { display: inline-block; margin-top: 6px; padding: 8px 12px; border-radius: 12px; background: var(--acc-soft); color: var(--acc); font-weight: 700; font-size: 15px; word-break: break-all; user-select: all; -webkit-user-select: all; }
 .qr-frame { position: absolute; z-index: 1; left: 50%; top: 42%; width: min(72vw, 340px); aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 28px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .4); border: 3px solid rgba(255, 255, 255, .85); transition: border-color .2s; }
 .bscan.hit .qr-frame { border-color: #34d399; }
+
+/* Product data that may not match the package */
+.doubt { display: flex; gap: 12px; align-items: center; padding: 12px 14px; margin: 0 0 14px; border-radius: 16px; background: rgba(240, 115, 50, .1); }
+.doubt b { display: block; font-size: 15px; font-weight: 650; }
+.doubt span:not(.bs-emo) { display: block; margin-top: 2px; font-size: 13.5px; line-height: 1.35; color: var(--mut); }
+.doubt .btn { flex: none; }

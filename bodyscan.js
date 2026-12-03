@@ -181,32 +181,41 @@ const BS = (() => {
   const K = { neck: 1.0, waist: 1.065, hip: 1.065 };
   const gauss = (() => { let spare = null; return () => { if (spare != null) { const s = spare; spare = null; return s; } let u, v, r; do { u = Math.random() * 2 - 1; v = Math.random() * 2 - 1; r = u * u + v * v; } while (!r || r >= 1); const m = Math.sqrt(-2 * Math.log(r) / r); spare = v * m; return u * m; }; })();
 
+  // Calibration v2 (validation of 3 December 2026, see docs/koerperfett-validierung.pdf): DXA as the target.
+  // bias: what each formula reads above DXA (NHANES 2011–2016 DXA; Navy: bridged via 433 underwater weighings,
+  // averaged with Potter et al. 2022). w: non-negative weights that minimise the error when the circumferences carry
+  // real camera errors (BodyM). sd: measured spread of the whole chain (formula + typical camera error), 'full'
+  // with the Navy formula (neck seen), 'nonavy' without it.
+  const CAL = {
+    m: { bias: { navy: -3.2, rfm: 0.53, bmi: -0.57 }, w: { full: { navy: 0.36, rfm: 0, bmi: 0.64 }, nonavy: { rfm: 0.84, bmi: 0.16 } }, sd: { full: 5.27, nonavy: 4.03 } },
+    f: { bias: { navy: 0.56, rfm: 1.5, bmi: -0.64 }, w: { full: { navy: 0.15, rfm: 0, bmi: 0.85 }, nonavy: { rfm: 0.75, bmi: 0.25 } }, sd: { full: 3.79, nonavy: 4.53 } } };
   // Raw dimensions → circumferences and body-fat estimate with a 95 % range.
   function estimate(m, p, weight) {
-    const fem = p.sex === 'f';
+    const c = CAL[p.sex === 'f' ? 'f' : 'm'];
     const circ = { neck: ellipse(m.neckW, m.neckD) * K.neck, waist: ellipse(m.waistW, m.waistD) * K.waist, hip: m.hipW && m.hipD ? ellipse(m.hipW, m.hipD) * K.hip : null };
-    // Monte Carlo: photo measurement noise (per dimension), shape factor and scale (hair, posture) uncertainty
-    const sdDim = 0.035 + Math.min(0.05, (m.consistency || 0) * 0.5), N = 600, navy = [], rfm = [];
-    for (let i = 0; i < N; i++) {
-      const sc = 1 + (m.upper ? HIP_SD : 0.015) * gauss(), kw = 1 + 0.025 * gauss(), e = () => 1 + sdDim * gauss();
-      const nk = ellipse(m.neckW * e(), m.neckD * e()) * K.neck * sc * (1 + 0.02 * gauss());
-      const wa = ellipse(m.waistW * e(), m.waistD * e()) * K.waist * sc * kw;
-      const hi = circ.hip ? ellipse(m.hipW * e(), m.hipD * e()) * K.hip * sc * kw : null;
-      const a = bfNavy(p, { neck: nk, waist: wa, hip: hi }), b = bfRFM(p, wa);
-      if (a != null) navy.push(a); if (b != null) rfm.push(b);
+    const formulas = (cc, all) => ({ navy: all ? bfNavy(p, cc) : null, rfm: bfRFM(p, cc.waist), bmi: bfBMI(p, weight) });
+    const raw = formulas(circ, true);
+    let w = raw.navy != null ? c.w.full : c.w.nonavy;
+    if (raw.bmi == null) w = raw.navy != null ? { navy: 0.5, rfm: 0.5 } : { rfm: 1 };
+    // heavy for the height but a slim waist (muscle): the BMI formula overrates fat there, so its share goes to the waist
+    const bmiV = bmiOf(weight, p.height);
+    if (w.bmi && bmiV >= 27 && circ.waist / p.height < 0.5) w = { ...w, rfm: (w.rfm || 0) + w.bmi, bmi: 0 };
+    const combine = f => { let s = 0, t = 0; for (const k in w) if (w[k] && f[k] != null) { s += w[k] * (f[k] - c.bias[k]); t += w[k]; } return t ? s / t : null; };
+    const bf = combine(raw);
+    if (bf == null) return null;
+    // The validated spread already contains a typical camera error. Monte Carlo adds only what this scan has beyond
+    // that: photos that disagree with each other, and in upper-body mode the head-to-hip scale (±3 %).
+    const extra = Math.min(0.05, (m.consistency || 0) * 0.5), sc0 = m.upper ? HIP_SD : 0, N = 400, sim = [];
+    if (extra || sc0) for (let i = 0; i < N; i++) {
+      const sc = 1 + sc0 * gauss(), e = () => 1 + extra * gauss();
+      const x = combine(formulas({ neck: ellipse(m.neckW * e(), m.neckD * e()) * K.neck * sc, waist: ellipse(m.waistW * e(), m.waistD * e()) * K.waist * sc,
+        hip: circ.hip ? ellipse(m.hipW * e(), m.hipD * e()) * K.hip * sc : null }, raw.navy != null));
+      if (x != null) sim.push(x);
     }
-    const sd = a => { const mu = avg(a); return Math.sqrt(avg(a.map(x => (x - mu) ** 2))); };
-    // each method: centre and total error = photo noise ⊕ the formula's own error against DXA
-    const parts = [];
-    if (navy.length > N / 2) parts.push({ k: 'navy', v: bfNavy(p, circ), se: Math.hypot(sd(navy), fem ? 3.7 : 3.5) });
-    if (rfm.length > N / 2) parts.push({ k: 'rfm', v: bfRFM(p, circ.waist), se: Math.hypot(sd(rfm), 4.0) });
-    const bmi = bfBMI(p, weight); if (bmi != null) parts.push({ k: 'bmi', v: bmi, se: 5.0 });
-    const use = parts.filter(x => x.v != null);
-    if (!use.length) return null;
-    const wsum = use.reduce((s, x) => s + 1 / x.se ** 2, 0), bf = use.reduce((s, x) => s + x.v / x.se ** 2, 0) / wsum;
-    // the methods share the waist, so their errors are correlated: don't let combining them look better than it is
-    const se = Math.max(2.2, Math.sqrt(1 / wsum) * 1.3);
-    return { bf: clampBf(bf), lo: clampBf(bf - 1.96 * se), hi: clampBf(bf + 1.96 * se), se, circ, parts: use };
+    const mu = avg(sim), sdSim = sim.length > N / 2 ? Math.sqrt(avg(sim.map(x => (x - mu) ** 2))) : 0;
+    const se = Math.hypot(raw.navy != null ? c.sd.full : c.sd.nonavy, sdSim);
+    const parts = ['navy', 'rfm', 'bmi'].filter(k => raw[k] != null).map(k => ({ k, v: clampBf(raw[k] - c.bias[k]), w: w[k] || 0 }));
+    return { bf: clampBf(bf), lo: clampBf(bf - 1.96 * se), hi: clampBf(bf + 1.96 * se), se, circ, parts };
   }
   return { load, detect, check, motion, measure, estimate, ellipse, geometry, get ready() { return !!lmk; } };
 })();
@@ -474,7 +483,8 @@ function bsResult(e, sil, n = 4, upper = false) {
     <details class="explain"><summary>${t('Wie genau ist das?')}</summary>
       <p>${t('Aus deinem Umriss misst FitScan Breite und Tiefe von Hals, Taille und Hüfte und rechnet sie mit deiner Körpergröße ({h} cm) in Zentimeter um. Daraus entstehen Umfänge und drei anerkannte Formeln:', { h: p.height })}</p>
       ${upper ? `<p>${t('Ohne Füße im Bild leitet FitScan den Maßstab aus dem Abstand vom Scheitel bis zur Hüfte ab. Das ist etwas ungenauer, deshalb ist die Spanne breiter.')}</p>` : ''}
-      <p>${e.parts.map(x => `${t(nm[x.k])}: <b>${de(x.v, 1)} %</b> (± ${de(1.96 * x.se, 1)})`).join('<br>')}</p>
+      <p>${e.parts.map(x => `${t(nm[x.k])}: <b>${de(x.v, 1)} %</b> · ${t('Anteil {w} %', { w: Math.round(x.w * 100) })}`).join('<br>')}</p>
+      <p>${t('Die Formeln sind auf DEXA-Messungen geeicht und so gewichtet, wie sie im Test mit echten Kamerafehlern am besten zusammen abschnitten. Die Spanne ist die im Test gemessene Streuung; sie enthält in rund 95 von 100 Fällen den DEXA-Wert.')}</p>
       <p>${t('Kleidung, Haltung, Licht und Haare verändern das Ergebnis. Am aussagekräftigsten ist der Verlauf: gleiche Tageszeit, gleiche Kleidung, gleicher Ort. Eine DEXA-Messung ist genauer.')}</p></details>
     <div class="stack"><button class="btn block" id="bsSave">${t('Ergebnis speichern')}</button><button class="btn block secondary" id="bsAgain">${t('Nochmal aufnehmen')}</button></div>`, sh => {
     countUp(sh);

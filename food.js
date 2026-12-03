@@ -25,6 +25,7 @@ function renderLibrary(v) {
 const pasteRow = () => actionRow('aPaste', 'share', t('Geteiltes Gericht einfügen'), t('Link aus einer Nachricht übernehmen'));
 const actionRow = (id, icon, title, sub) => `<button class="row-item action" id="${id}"><span class="thumb acc">${I(icon)}</span><span class="grow"><span class="nm">${title}</span><span class="sub">${sub}</span></span>${I('chevR', 'chev')}</button>`;
 function foodRow(f) {
+  f = withFix(f);
   // With a portion (dish, menu item, piece of fruit …) the whole portion counts – kcal first, so it never gets cut off.
   // Packaged products (Open Food Facts) stay per 100 g like on the label.
   const plabel = tFood(f.serving?.label || 'Portion'), grams = /\d\s*(g|ml)\b/i.test(plabel) ? '' : ` (${de(Math.round(f.serving?.g || 0))} g)`;
@@ -46,6 +47,7 @@ function bindList(root, list) {
   });
 }
 function quickLog(f) {
+  f = withFix(f);
   const p = defaultPortion(f), meal = ui.targetMeal || mealDefault(), date = ui.date;
   const e = addEntry(f, p.g, p.label, meal, date, { unit: p.unit, qty: p.qty });
   undoable(t('{name} · {k} kcal zu {m}', { name: f.name, k: de(nutr(f, p.g).kcal), m: mealName(meal) }), () => deleteSilently(date, e));
@@ -112,6 +114,7 @@ function multiBar() {
 
 // ---------- Food sheet ----------
 function foodSheet(food, { entry = null, date = ui.date } = {}) {
+  const orig = S.fixes[food.id] && food.fixed ? null : food; food = withFix(food);
   const units = [['g', t('Gramm'), 1]];
   if (food.serving?.g) units.push(['serv', tFood(food.serving.label || 'Portion'), food.serving.g]);
   if (food.piece?.g) units.push(['pc', t('Stück'), food.piece.g]);
@@ -129,8 +132,12 @@ function foodSheet(food, { entry = null, date = ui.date } = {}) {
   const nrow = (l, k, u, dd, cls = '') => `<div class="row-item${cls}"><span class="grow">${l}</span><span class="row-val">${de(n100[k] || 0, dd)} ${u}</span>${sv ? `<span class="row-val">${de(sv[k], dd)} ${u}</span>` : ''}</div>`;
   const micros = food.micro ? MICROS.filter(m => food.micro[m[0]]).map(([k, l, u, f]) => `<div class="row-item micro"><span class="grow">${t(l)}</span><span class="row-val">${de(food.micro[k] * f, 1)} ${u}</span>${sv ? `<span class="row-val">${de(food.micro[k] * f * food.serving.g / 100, 1)} ${u}</span>` : ''}</div>`).join('') : '';
   const badges = food.ns || food.nova ? `<div class="badges">${nutriBadge(food.ns)}${food.nova ? `<span class="tag">NOVA ${food.nova}</span>` : ''}</div>` : '';
+  // packaged products and built-in foods can be corrected; own foods and dishes are edited directly
+  const fixable = ['off', 'base'].includes(food.src), doubts = dataDoubts(food);
+  const DOUBT = { kcal: 'Die Kalorien passen nicht zu Eiweiß, Kohlenhydraten und Fett.', impossible: 'Einige Werte sind unmöglich, z. B. mehr Zucker als Kohlenhydrate.', sloppy: 'Der Eintrag wurde offenbar nicht von der Packung abgeschrieben.' };
   openSheet(`<header class="sh-head food-head">${foodIcon(food, true)}<div class="grow"><h2>${esc(food.name)}</h2><p class="sub">${esc(food.brand || tFood(food.cat) || '')}${food.code ? ' · ' + esc(food.code) : ''}</p>${badges}</div>
       <button class="close" id="fsFav" aria-label="${t('Favorit')}">${I('star', S.favorites[food.id] ? 'fill' : '')}</button><button class="close" data-close aria-label="${t('Schließen')}">${I('x')}</button></header>
+    ${doubts.length ? `<div class="doubt"><span class="bs-emo">⚠️</span><div class="grow"><b>${t('Werte bitte mit der Packung vergleichen')}</b><span>${doubts.map(d => t(DOUBT[d])).join(' ')}</span></div><button class="btn sm" id="fsFix2">${t('Korrigieren')}</button></div>` : ''}
     <div class="live" id="fsLive"></div>
     <div class="amount"><input class="input qty" id="fsQty" type="text" inputmode="decimal" autocomplete="off" value="${inputNum(qty)}" aria-label="${t('Menge')}">
       <select class="input" id="fsUnit" aria-label="${t('Einheit')}">${units.map(u => `<option value="${u[0]}" ${u[0] === unit ? 'selected' : ''}>${esc(u[1])}${u[0] === 'serv' || u[0] === 'pc' ? ` (${de(u[2])} g)` : ''}</option>`).join('')}</select></div>
@@ -142,8 +149,10 @@ function foodSheet(food, { entry = null, date = ui.date } = {}) {
     ${editable === 'recipe' ? `<button class="btn plain block" id="fsShare">${I('share')}${t('Gericht teilen')}</button>` : ''}
     <div class="sec"><h4>${t('Nährwerte')}</h4><span class="cols"><span>100 g</span>${sv ? `<span>${t('Portion')}</span>` : ''}</span></div>
     <div class="card list ntable">${nrow(t('Energie'), 'kcal', 'kcal', 0)}${nrow(t('Protein'), 'p', 'g', 1)}${nrow(t('Kohlenhydrate'), 'c', 'g', 1)}${nrow(t('davon Zucker'), 'sug', 'g', 1, ' micro')}${nrow(t('Fett'), 'f', 'g', 1)}${nrow(t('Ballaststoffe'), 'fib', 'g', 1)}${nrow(t('Salz'), 'salt', 'g', 2)}${micros}</div>
-    ${food.src === 'off' ? `<p class="hint">${t('Daten: Open Food Facts (ODbL) – Angaben können unvollständig sein.')}</p>` : ''}
-    ${food.src === 'base' && food.brand ? `<p class="hint">${t('Nährwerte nach Angaben von {b} (Stand 12/2026), Portionsgewicht teils geschätzt – Rezepturen können sich ändern.', { b: esc(food.brand) })}</p>` : ''}`, sh => {
+    ${food.fixed ? `<p class="hint">${I('check')} ${t('Von dir korrigiert am {d}', { d: fmtShort(food.t || today()) })}</p>`
+      : food.src === 'off' ? `<p class="hint">${t('Daten: Open Food Facts (ODbL) – Angaben können unvollständig sein.')}</p>` : ''}
+    ${!food.fixed && food.src === 'base' && food.brand ? `<p class="hint">${t('Nährwerte nach Angaben von {b} (Stand 12/2026), Portionsgewicht teils geschätzt – Rezepturen können sich ändern.', { b: esc(food.brand) })}</p>` : ''}
+    ${fixable ? `<button class="btn plain block" id="fsFix">${I('pencil')}${t(food.fixed ? 'Korrektur ändern' : 'Werte stimmen nicht? Korrigieren')}</button>` : ''}`, sh => {
     const qi = $('#fsQty'), ui2 = $('#fsUnit');
     const grams = () => num(qi.value, 0, 1e4) * units.find(x => x[0] === ui2.value)[2];
     const live = () => { const n = nutr(food, grams());
@@ -165,6 +174,7 @@ function foodSheet(food, { entry = null, date = ui.date } = {}) {
       undoable(t('{name} hinzugefügt', { name: food.name }), () => deleteSilently(date, e));
     };
     if (entry) $('#fsDel').onclick = () => deleteEntry(date, entry);
+    for (const id of ['#fsFix', '#fsFix2']) { const b = $(id, sh); if (b) b.onclick = () => fixSheet(food, f => foodSheet(f || orig || food, { entry, date })); }
     if (editable === 'recipe') $('#fsShare').onclick = () => shareRecipe(S.recipes[food.id]);
     if (editable) $('#fsEdit').onclick = () => editable === 'recipe' ? recipeSheet(S.recipes[food.id]) : customFoodSheet(S.foods[food.id]);
   });
@@ -192,6 +202,55 @@ function customFoodSheet(f = null, code = '') {
       if (!await confirmSheet({ title: t('„{n}“ löschen?', { n: esc(f.name) }), text: t('Bereits eingetragene Mahlzeiten bleiben erhalten.'), ok: t('Löschen'), danger: true })) return;
       delete S.foods[f.id]; delete S.favorites[f.id]; save(); rerender(); toast(t('Gelöscht'));
     };
+  });
+}
+
+// ---------- Correcting product data ----------
+// The fields follow the EU nutrition label from top to bottom, so the numbers can be copied in the order they are printed.
+function fixSheet(food, back) {
+  const n = food.n || {}, sat = food.micro?.['saturated-fat'];
+  const past = Object.values(S.entries).flat().filter(e => e.food?.id === food.id);
+  const nums = [['fxK', 'Brennwert', n.kcal, 'kcal'], ['fxF', 'Fett', n.f, 'g'], ['fxSat', 'davon gesättigte', sat, 'g'], ['fxC', 'Kohlenhydrate', n.c, 'g'],
+    ['fxS', 'davon Zucker', n.sug, 'g'], ['fxB', 'Ballaststoffe', n.fib, 'g'], ['fxP', 'Eiweiß', n.p, 'g'], ['fxSa', 'Salz', n.salt, 'g']];
+  openSheet(`${sheetHead(t('Werte korrigieren'), t('Übernimm die Spalte „pro 100 g“ von der Packung – von oben nach unten.'))}
+    <div class="form">${field('fxName', t('Name'), food.name, { mode: 'text' })}
+    <div class="grid2">${nums.map(([id, l, v, u]) => field(id, t(l), inputNum(v), { unit: u })).join('')}${field('fxServ', t('Portion (optional)'), inputNum(food.serving?.g), { unit: 'g' })}</div>
+    <p class="hint" id="fxChk"></p>
+    ${past.length ? `<label class="row-item card"><span class="grow"><span class="nm">${t('Auch frühere Einträge korrigieren')}</span><span class="sub">${pl(past.length, 'Du hast das Produkt {n}-mal eingetragen', 'Du hast das Produkt {n}-mal eingetragen')}</span></span><input type="checkbox" class="switch" id="fxPast" checked></label>` : ''}
+    <button class="btn block" id="fxSave">${t('Korrektur speichern')}</button>
+    ${food.fixed ? `<button class="btn plain danger-text block" id="fxUndo">${t('Korrektur zurücknehmen')}</button>` : ''}
+    ${food.src === 'off' && food.code ? `<p class="hint">${t('Damit die Werte für alle stimmen, kannst du sie auch bei Open Food Facts verbessern (kostenloses Konto).')} <a href="https://world.openfoodfacts.org/cgi/product.pl?type=edit&code=${encodeURIComponent(food.code)}" target="_blank" rel="noopener">${t('Bei Open Food Facts öffnen')}</a></p>` : ''}</div>`, sh => {
+    const val = (id, max = id === 'fxK' ? 900 : id === 'fxServ' ? 5000 : 100) => { const s = $('#' + id, sh).value.trim(); return s === '' ? null : num(s, 0, max); };
+    // live check: the energy must fit the macros – catches kJ typed as kcal and swapped columns
+    const chk = () => {
+      const k = val('fxK', 1e5), m = kcalFromMacros({ p: val('fxP'), c: val('fxC'), f: val('fxF'), fib: val('fxB') }), el = $('#fxChk', sh);
+      let msg = '', bad = false;
+      if (k && m) {
+        if (Math.abs(k / 4.184 - m) < Math.max(20, m * 0.12) && k > m * 2) { msg = t('Das sieht nach kJ aus – trag die kcal-Zahl ein.'); bad = true; }
+        else if (Math.abs(k - m) > Math.max(25, k * 0.15)) { msg = t('Aus Fett, Kohlenhydraten und Eiweiß ergeben sich etwa {m} kcal – bitte nochmal prüfen.', { m: de(m) }); bad = true; }
+        else msg = '✓ ' + t('Kalorien und Nährwerte passen zusammen.');
+      }
+      el.textContent = msg; el.classList.toggle('warn', bad);
+    };
+    $$('input', sh).forEach(i => i.addEventListener('input', chk)); chk();
+    $('#fxSave', sh).onclick = () => {
+      const kcal = val('fxK'); if (!(kcal > 0)) return toast(t('Bitte Kalorien eingeben'));
+      if (val('fxK', 1e5) > 900) return toast(t('Das sieht nach kJ aus – trag die kcal-Zahl ein.'));
+      const nn = { kcal, p: val('fxP') ?? 0, c: val('fxC') ?? 0, f: val('fxF') ?? 0, sug: val('fxS') ?? 0, fib: val('fxB') ?? 0, salt: val('fxSa') ?? 0 };
+      const micro = { ...(food.micro || {}) }, sv = val('fxSat'), sg = val('fxServ'); if (sv != null) micro['saturated-fat'] = sv; else delete micro['saturated-fat'];
+      const fix = { name: $('#fxName', sh).value.trim() || food.name, n: nn, micro, serving: sg ? { g: sg, label: food.serving?.label || 'Portion' } : food.serving || null, t: today() };
+      S.fixes[food.id] = fix;
+      let changed = 0;
+      if ($('#fxPast', sh)?.checked) for (const e of past) {
+        e.food = { ...e.food, name: fix.name, n: { ...nn }, micro, serving: fix.serving };
+        if (e.unit === 'serv' && fix.serving?.g && e.qty) e.g = e.qty * fix.serving.g;
+        changed++;
+      }
+      save(); rerender();
+      toast(changed ? pl(changed, 'Korrigiert · {n} Eintrag angepasst', 'Korrigiert · {n} Einträge angepasst') : t('Korrigiert'));
+      back();
+    };
+    if (food.fixed) $('#fxUndo', sh).onclick = () => { delete S.fixes[food.id]; save(); rerender(); toast(t('Korrektur zurückgenommen')); back(); };
   });
 }
 
