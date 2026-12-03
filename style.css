@@ -74,6 +74,35 @@ main { padding: 4px 16px 24px; }
 .scan-btn { width: 56px; height: 56px; border-radius: 20px; background: var(--grad); color: #fff; align-items: center; justify-content: center; transition: transform .2s var(--ease); box-shadow: var(--shadow-acc); transform: translateY(-14px); }
 .scan-tab:active .scan-btn { transform: translateY(-14px) scale(.92); }
 .tabbar .scan-btn .ic { width: 26px; height: 26px; stroke-width: 2; }
+/* The + turns into × while the add menu is open */
+.scan-btn .ic { transition: transform .3s var(--ease); }
+.scan-tab.open .scan-btn .ic { transform: rotate(135deg); }
+/* Add menu: frosted overlay above the content, below the tab bar (whose + closes it) */
+.add-menu { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 20px calc(max(10px, calc(var(--safeb) - 6px)) + 104px);
+  background: rgba(10, 18, 40, .42); -webkit-backdrop-filter: blur(18px) saturate(140%); backdrop-filter: blur(18px) saturate(140%); animation: fade .2s; }
+.add-menu.out { animation: fadeOut .18s both; pointer-events: none; }
+.am-grid { display: flex; flex-direction: column; gap: 22px; max-width: 420px; width: 100%; margin: 0 auto; }
+.am-row { display: flex; justify-content: center; gap: 18px; }
+.am-item { display: flex; flex-direction: column; align-items: center; gap: 9px; width: 140px; border: 0; background: none; padding: 0; color: #fff; font: inherit; animation: amIn .32s var(--ease) both; }
+.am-item.sm { width: 96px; }
+.am-row:nth-child(1) .am-item { animation-delay: .1s; } .am-row:nth-child(2) .am-item { animation-delay: .05s; }
+@keyframes amIn { from { opacity: 0; transform: translateY(18px) scale(.9); } }
+.add-menu .am-item .am-c { width: 86px; height: 86px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--card); box-shadow: 0 12px 30px -10px rgba(0, 0, 0, .45); transition: transform .2s var(--ease); }
+.add-menu .am-item .am-c .ic { width: 36px; height: 36px; stroke-width: 1.9; }
+.add-menu .am-item.sm .am-c { width: 64px; height: 64px; }
+.add-menu .am-item.sm .am-c .ic { width: 27px; height: 27px; }
+.am-item:active .am-c { transform: scale(.9); }
+.am-item.pop .am-c { animation: amPop .35s var(--ease); }
+@keyframes amPop { 40% { transform: scale(1.12); } }
+.am-c.weight { color: var(--acc); } .am-c.water { color: #0ea5e9; } .am-c.workout { color: var(--c); }
+.am-l { font-size: 15px; font-weight: 600; letter-spacing: -.01em; text-shadow: 0 1px 8px rgba(0, 0, 0, .35); white-space: nowrap; }
+.am-item.sm .am-l { font-size: 14px; }
+/* Workouts in the diary */
+.meal-ic.workout { background: rgba(240, 115, 50, .13); color: var(--c); }
+.wo-types { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.wo-types button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border: 0; border-radius: 14px; background: var(--fill); color: var(--txt); font: inherit; font-size: 12.5px; font-weight: 600; }
+.wo-types button .wo-e { font-family: var(--emoji); font-size: 22px; line-height: 1.1; }
+.wo-types button.on { background: var(--acc); color: #fff; box-shadow: var(--shadow-acc); }
 
 /* Cards & lists */
 .card { background: var(--card); border-radius: 22px; padding: 18px; margin-bottom: 12px; box-shadow: var(--shadow); }

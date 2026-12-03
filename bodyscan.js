@@ -78,8 +78,23 @@ const BS = (() => {
       // arms hang relaxed at the sides (raised arms would cover the neck)
       const hangs = wr => p[wr].y >= sh.y + torso * 0.6;
       if (!(hangs(L.wrL) || holds(L.wrL, L.elL)) || !(hangs(L.wrR) || holds(L.wrR, L.elR))) return { ok: false, code: 'armsDown' };
+      // …and straight down along the body: an elbow pushed back or a hand in front sticks out of the waist's outline.
+      // Only the arm facing the camera counts (the far one is hidden and its points are guesses).
+      const near = p[L.elL].v + p[L.wrL].v >= p[L.elR].v + p[L.wrR].v ? [L.elL, L.wrL] : [L.elR, L.wrR];
+      const line = y => sh.x + (hip.x - sh.x) * (y - sh.y) / torso;
+      if (!holds(near[1], near[0]) && near.some(i => Math.abs(p[i].x - line(p[i].y)) * aspect / torso > 0.35)) return { ok: false, code: 'armsSide' };
     }
     return { ok: true, code: 'ok' };
+  }
+  // Which way a person seen from the side looks in the picture: +1 right, −1 left, 0 unclear. Two clues vote: the nose
+  // is in front of the ears, the toes in front of the heels. The two side photos (one per side) must give opposite signs.
+  function facing(f, aspect, upper = false) {
+    if (!f) return 0;
+    const p = f.lm, ear = mid(p[L.earL], p[L.earR]), torso = Math.max(0.01, mid(p[L.hipL], p[L.hipR]).y - mid(p[L.shL], p[L.shR]).y);
+    const vote = d => Math.abs(d) < 0.04 ? 0 : Math.sign(d);
+    const head = vote((p[L.nose].x - ear.x) * aspect / torso);
+    const feet = upper ? 0 : vote(((p[31].x - p[L.heelL].x) + (p[32].x - p[L.heelR].x)) / 2 * aspect / torso);   // 31/32: toes
+    return head && feet && head !== feet ? 0 : head || feet;
   }
   // Mean movement of the key points between two frames (normalized units).
   function motion(a, b, upper = false) {
@@ -134,6 +149,23 @@ const BS = (() => {
     const c = (g.headX + g.sh.x) / 2, half = Math.max(4, Math.abs(g.sh.y - g.mouth.y) * 0.25);
     for (let y = y0; y <= y1; y += Math.max(1, f.h / 500)) { const r = widthAt(f, y, c - half, c + half); if (r && !r.edge && (!best || r.w < best.w)) best = { w: r.w, y }; }
     return best;
+  }
+  // Front/back: is there air between the arms and the waist? An arm pressed to the side merges with the torso in the
+  // outline and makes the waist look wider. Checked at three heights around the waist: where an arm (shoulder → elbow →
+  // wrist) passes that height, its line must lie outside the torso's outline. Arms above that height (the hand holding
+  // the phone at the head) don't matter.
+  function armsFree(f, upper = false) {
+    if (!f?.mask) return true;
+    const g = geometry(f, upper), P = g.P;
+    const armX = (s, e, w, y) => { for (const [a, b] of [[s, e], [e, w]]) if (y >= Math.min(a.y, b.y) && y <= Math.max(a.y, b.y)) return a.x + (b.x - a.x) * (y - a.y) / ((b.y - a.y) || 1); return null; };
+    for (const t of [0.55, 0.65, 0.75]) {
+      const y = g.sh.y + t * g.torso, c = g.cx(y), r = widthAt(f, y, c - g.half, c + g.half); if (!r) continue;
+      for (const [s, e, w] of [[L.shL, L.elL, L.wrL], [L.shR, L.elR, L.wrR]]) {
+        const x = armX(P[s], P[e], P[w], y);
+        if (x != null && x >= r.l - 1 && x <= r.r + 1) return false;
+      }
+    }
+    return true;
   }
   const scan = (f, g, t0, t1, pick) => { let best = null; for (let t = t0; t <= t1 + 1e-9; t += 0.02) { const w = at(f, g, t); if (w != null && (!best || pick(w, best.w))) best = { w, t }; } return best; };
 
@@ -226,21 +258,21 @@ const BS = (() => {
   }
   // Spread of one scan against the next for the same person (body-fat points), before the person's own scans are known.
   const scanSd = sex => CAL[sex === 'f' ? 'f' : 'm'].rep;
-  return { load, detect, check, motion, measure, estimate, scanSd, ellipse, geometry, get ready() { return !!lmk; } };
+  return { load, detect, check, facing, armsFree, motion, measure, estimate, scanSd, ellipse, geometry, get ready() { return !!lmk; } };
 })();
 
 // ---------- Guided capture ----------
 const BS_STEPS = [
-  { k: 'front', view: 'front', title: 'Von vorne', say: 'Stell dich frontal zur Kamera, ganz ins Bild. Arme leicht vom Körper weg, wie ein A.', hint: 'Frontal · Arme leicht abspreizen' },
-  { k: 'side', view: 'side', title: 'Von der Seite', say: 'Super. Jetzt eine Vierteldrehung zur Seite. Arme locker hängen lassen.', hint: 'Seitlich · Arme locker hängen lassen' },
-  { k: 'back', view: 'front', title: 'Von hinten', say: 'Noch eine Vierteldrehung, Rücken zur Kamera. Arme wieder leicht abspreizen.', hint: 'Rücken zur Kamera · Arme leicht abspreizen' },
-  { k: 'side2', view: 'side', title: 'Andere Seite', say: 'Und die letzte Vierteldrehung zur anderen Seite. Arme hängen lassen.', hint: 'Seitlich · Arme locker hängen lassen' },
+  { k: 'front', view: 'front', title: 'Von vorne', say: 'Stell dich frontal zur Kamera, ganz ins Bild. Arme seitlich leicht abspreizen, eine Handbreit Luft zwischen Arm und Taille. Normal ausatmen, Bauch nicht einziehen.', hint: 'Frontal · eine Handbreit Luft zwischen Arm und Taille' },
+  { k: 'side', view: 'side', title: 'Von der Seite', say: 'Super. Jetzt eine Vierteldrehung zur Seite. Arme gerade nach unten hängen lassen, nah am Körper.', hint: 'Seitlich · Arme gerade nach unten' },
+  { k: 'back', view: 'front', title: 'Von hinten', say: 'Noch eine Vierteldrehung, Rücken zur Kamera. Arme wieder leicht abspreizen, eine Handbreit Luft zur Taille.', hint: 'Rücken zur Kamera · Handbreit Luft zur Taille' },
+  { k: 'side2', view: 'side', title: 'Andere Seite', say: 'Und die letzte Vierteldrehung, jetzt zeigt die andere Seite zur Kamera. Arme gerade nach unten.', hint: 'Andere Seite zur Kamera · Arme gerade nach unten' },
 ];
 // In front of a mirror there is no back photo (the camera would face away from the mirror): front and both sides.
 const BS_STEPS_MIRROR = [
-  { k: 'front', view: 'front', title: 'Von vorne', say: 'Stell dich frontal zum Spiegel. Halte das Handy neben dem Kopf, die freie Hand leicht vom Körper weg.', hint: 'Frontal zum Spiegel · freie Hand leicht abspreizen' },
-  { k: 'side', view: 'side', title: 'Von der Seite', say: 'Super. Jetzt eine Vierteldrehung zur Seite. Halte das Handy auf Brusthöhe zum Spiegel, den freien Arm locker hängen lassen.', hint: 'Seitlich · Handy auf Brusthöhe' },
-  { k: 'side2', view: 'side', title: 'Andere Seite', say: 'Und jetzt zur anderen Seite drehen. Handy wieder auf Brusthöhe zum Spiegel.', hint: 'Seitlich · Handy auf Brusthöhe' },
+  { k: 'front', view: 'front', title: 'Von vorne', say: 'Stell dich frontal zum Spiegel und halte das Handy neben dem Kopf. Den freien Arm leicht abspreizen, eine Handbreit Luft zur Taille. Normal ausatmen, Bauch nicht einziehen.', hint: 'Frontal · freier Arm eine Handbreit von der Taille' },
+  { k: 'side', view: 'side', title: 'Von der Seite', say: 'Super. Jetzt eine Vierteldrehung, sodass deine Seite zum Spiegel zeigt. Handy auf Brusthöhe halten, den freien Arm gerade nach unten hängen lassen.', hint: 'Seite zum Spiegel · Handy auf Brusthöhe' },
+  { k: 'side2', view: 'side', title: 'Andere Seite', say: 'Jetzt dreh dich einmal ganz um, bis deine andere Seite zum Spiegel zeigt. Handy wieder auf Brusthöhe.', hint: 'Ganz umdrehen · andere Seite zum Spiegel' },
 ];
 const bsSteps = s => s.cam === 'mirror' ? BS_STEPS_MIRROR : BS_STEPS;
 const BS_MSG = {
@@ -248,7 +280,10 @@ const BS_MSG = {
   hips: 'Deine Hüfte fehlt – geh einen Schritt zurück.', armsMirror: 'Halte das Handy neben dem Kopf und die freie Hand etwas vom Körper weg.',
   tooClose: 'Geh einen Schritt zurück.', tooFar: 'Komm einen Schritt näher.', center: 'Stell dich in die Mitte des Bildes.',
   turnFront: 'Dreh dich mit der Brust zur Kamera.', turnBack: 'Dreh dich mit dem Rücken zur Kamera.', turnSide: 'Dreh dich seitlich zur Kamera.',
-  armsOut: 'Arme etwas weiter vom Körper weg – wie ein A.', armsDown: 'Lass die Arme locker hängen.', hold: 'Gut so – kurz stillhalten.', ok: 'Perfekt – stillhalten!',
+  armsOut: 'Arme etwas weiter vom Körper weg – wie ein A.', armsDown: 'Lass die Arme locker hängen.',
+  armsGap: 'Arme nicht an den Körper drücken – eine Handbreit Luft zwischen Arm und Taille.', armsSide: 'Arme gerade nach unten hängen lassen, nah am Körper – nicht nach vorne oder hinten.',
+  turnFrontMirror: 'Dreh dich mit der Brust zum Spiegel.', turnSideMirror: 'Dreh dich mit der Seite zum Spiegel.',
+  turnOther: 'Dreh dich ganz um, bis deine andere Seite zur Kamera zeigt.', turnOtherMirror: 'Dreh dich ganz um, bis deine andere Seite zum Spiegel zeigt.', hold: 'Gut so – kurz stillhalten.', ok: 'Perfekt – stillhalten!',
 };
 const BS_FIG = {
   front: '<circle cx="20" cy="9" r="6"/><path d="M13 17h14c2 0 3 1 4 3l7 20-3 1-7-15-1 18-1 30h-4l-2-25-2 25h-4l-1-30-1-18-7 15-3-1 7-20c1-2 2-3 4-3z"/>',
@@ -287,7 +322,9 @@ function bsTips(cam, upper) {
   else if (cam === 'environment') rows.push(['🤳', 'Die andere Person hält das Handy', upper ? 'Aufrecht auf Brusthöhe, etwa 1–1,5 m entfernt.' : 'Aufrecht auf Hüfthöhe, etwa 2–3 m entfernt.']);
   else rows.push(['📱', 'Handy aufrecht hinstellen', upper ? 'Etwa auf Brusthöhe, z. B. auf ein Regal gelehnt.' : 'Etwa auf Hüfthöhe, z. B. an eine Wand oder Flasche gelehnt.'],
     ['🚶', upper ? '1–2 Schritte zurück' : '2–3 Schritte zurück', frameTip]);
-  rows.push(['🔊', 'Ton an', 'FitScan sagt dir an, was zu tun ist, und löst automatisch aus.']);
+  rows.push(['🙆', 'Arme richtig halten', 'Von vorne: eine Handbreit Luft zwischen Arm und Taille – angelegte Arme lassen die Taille breiter wirken. Von der Seite: Arme gerade nach unten.'],
+    ['😮‍💨', 'Locker stehen, normal ausatmen', 'Bauch nicht einziehen und nicht rausdrücken. Für den Verlauf: immer zur selben Tageszeit, am besten morgens vor dem Essen.'],
+    ['🔊', 'Ton an', 'FitScan sagt dir an, was zu tun ist, und löst automatisch aus.']);
   return rows.map(([e, a, b]) => `<div class="row-item"><span class="bs-emo">${e}</span><span class="grow"><span class="nm">${t(a)}</span><span class="sub">${t(b)}</span></span></div>`).join('');
 }
 const BS_HELLO = {
@@ -367,8 +404,11 @@ function bsBeep(s, f = 880, d = 0.12) {
   try { a.resume?.(); const o = a.createOscillator(), g = a.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0.2, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + d); o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + d + 0.02); } catch {}
 }
 function bsNextStep(s, i) {
-  Object.assign(s, { step: i, still: 0, last: null, lastCode: '', t0: performance.now() });
-  const st = s.steps[i], el = $('#bscan'); if (!el) return;
+  // the other side right after a side photo: the person must turn through front or back first (shoulders wide in the
+  // picture), otherwise the same side would simply be taken again
+  const prev = s.steps[i - 1], st = s.steps[i];
+  Object.assign(s, { step: i, still: 0, last: null, lastCode: '', t0: performance.now(), needTurn: prev?.view === 'side' && st.view === 'side', sameSince: 0 });
+  const el = $('#bscan'); if (!el) return;
   $$('.bs-dots i', el).forEach((d, j) => { d.classList.toggle('done', j < i); d.classList.toggle('on', j === i); });
   $('#bsStep', el).textContent = t('Foto {n} von {m}', { n: i + 1, m: s.steps.length }); $('#bsTitle', el).textContent = t(st.title); $('#bsMsg', el).textContent = t(st.hint);
   bsSay(s, t(st.say), true);
@@ -387,13 +427,24 @@ function bsTick(s) {
   if (!v || v.readyState < 2 || !v.videoWidth || s.captured || s.busy || now - s.lastRun < 220) return;
   s.lastRun = now;
   try {
-    const st = s.steps[s.step], f = BS.detect(bsGrab(s, v), false), chk = BS.check(f, st.view, v.videoWidth / v.videoHeight, s);
+    const st = s.steps[s.step], aspect = v.videoWidth / v.videoHeight, f = BS.detect(bsGrab(s, v), st.view === 'front');
+    let chk = BS.check(f, st.view, aspect, s);
+    // front/back: the outline shows whether an arm touches the waist (the landmarks alone can't tell)
+    if (chk.ok && st.view === 'front' && !BS.armsFree(f, s.upper)) chk = { ok: false, code: 'armsGap' };
+    if (st.view === 'side' && f) {
+      const p = f.lm, torso = Math.max(0.01, (p[23].y + p[24].y - p[11].y - p[12].y) / 2), wide = Math.abs(p[11].x - p[12].x) * aspect / torso;
+      if (s.needTurn && wide > 0.45) s.needTurn = false;   // seen from the front or back while turning
+      const dir = BS.facing(f, aspect, s.upper);
+      // still looking the same way as on the first side photo: block, but not forever (the guess can be wrong)
+      if (s.sideDir && dir === s.sideDir) s.sameSince ||= now; else s.sameSince = 0;
+      if (chk.ok && (s.needTurn || s.sameSince && now - s.sameSince < 8000)) chk = { ok: false, code: s.mirror ? 'turnOtherMirror' : 'turnOther' };
+    }
     bsDraw(f, chk.ok, s.upper);
     const mv = BS.motion(f, s.last, s.upper); s.last = f;
     // a phone held in the hand never keeps quite as still as one standing on a shelf
     s.still = chk.ok && mv < (s.facing === 'environment' ? 0.012 : 0.008) ? s.still + 1 : 0;
     if (chk.code !== s.lastCode) { s.lastCode = chk.code; s.codeSince = now; }
-    const code = chk.ok ? (s.still >= 2 ? 'ok' : 'hold') : chk.code === 'turnFront' && st.k === 'back' ? 'turnBack' : chk.code, msg = t(BS_MSG[code] || '');
+    const code = chk.ok ? (s.still >= 2 ? 'ok' : 'hold') : chk.code === 'turnFront' && st.k === 'back' ? 'turnBack' : s.mirror && ['turnFront', 'turnSide'].includes(chk.code) ? chk.code + 'Mirror' : chk.code, msg = t(BS_MSG[code] || '');
     if (!s.countdown) $('#bsMsg').textContent = msg;
     $('#bscan').classList.toggle('good', chk.ok);
     // speak a correction only once it has been the problem for a moment (not while the person is still turning)
@@ -421,12 +472,13 @@ async function bsCapture(s) {
   for (let i = 0; i < BS_BURST && !s.closed; i++) {
     if (i) await new Promise(r => setTimeout(r, 150));
     const f = BS.detect(bsGrab(s, v), true), chk = BS.check(f, st.view, v.videoWidth / v.videoHeight, s), g = f?.mask ? BS.geometry(f, s.upper) : null;
-    if (chk.ok && g && !g.cut && g.top >= 0) frames.push(f);
+    if (chk.ok && g && !g.cut && g.top >= 0 && (st.view !== 'front' || BS.armsFree(f, s.upper))) frames.push(f);
   }
   s.busy = false;
   if (s.closed) return;
   if (!frames.length) { s.still = 0; return; }
   s.views[st.k] = frames;
+  if (st.view === 'side' && !s.sideDir) { const d = frames.reduce((a, f) => a + BS.facing(f, v.videoWidth / v.videoHeight, s.upper), 0); s.sideDir = Math.sign(d); }
   bsBeep(s, 1320, 0.18); const el = $('#bscan'); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 300);
   if (s.step < s.steps.length - 1) return bsNextStep(s, s.step + 1);
   s.captured = true; $('#bsTitle').textContent = t('Wird ausgewertet …'); $('#bsMsg').textContent = ''; $('#bsStep').textContent = '';
@@ -459,7 +511,7 @@ function bsFinish(s) {
 }
 function bsFailed(upper = false) {
   openSheet(`${sheetHead(t('Das hat nicht geklappt'), t('FitScan konnte deinen Umriss nicht sicher genug vermessen.'))}
-    <div class="card list bs-tips">${[['👕', 'Enge Kleidung tragen'], ['💡', 'Hellen, ruhigen Hintergrund wählen'], ['🚶', upper ? 'Kopf bis Oberschenkel im Bild' : 'Ganzer Körper im Bild, Füße sichtbar'], ['🙆', 'Vorne und hinten: Arme deutlich vom Körper weg']]
+    <div class="card list bs-tips">${[['👕', 'Enge Kleidung tragen'], ['💡', 'Hellen, ruhigen Hintergrund wählen'], ['🚶', upper ? 'Kopf bis Oberschenkel im Bild' : 'Ganzer Körper im Bild, Füße sichtbar'], ['🙆', 'Vorne und hinten: eine Handbreit Luft zwischen Arm und Taille'], ['🔄', 'Für die zweite Seite ganz umdrehen']]
       .map(([e, a]) => `<div class="row-item"><span class="bs-emo">${e}</span><span class="grow nm">${t(a)}</span></div>`).join('')}</div>
     <div class="stack"><button class="btn block" id="bsAgain">${t('Nochmal versuchen')}</button><button class="btn block secondary" id="bsTape">${I('ruler')}${t('Lieber mit Maßband messen')}</button></div>`, sh => {
     $('#bsAgain', sh).onclick = () => { closeSheet(); setTimeout(bfCamera, 250); };

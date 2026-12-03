@@ -84,13 +84,21 @@ function doSearch(now) {
     $('#aCode').onclick = () => handleBarcode(q); if (now) handleBarcode(q); return;
   }
   const loc = localSearch(q).slice(0, 20);
+  // Few or no direct hits: show the most similar foods too (typos, other words for the same thing), never an empty list.
+  const sim = loc.length < 3 ? similarFoods(q, loc).slice(0, loc.length ? 8 : 15) : [];
   el.innerHTML = `${loc.length ? `<div class="sec"><h4>${t('Bibliothek & Eigene')}</h4></div><div class="card list" id="locRes">${loc.map(foodRow).join('')}</div>` : ''}
+    ${sim.length ? `<div class="sec"><h4>${t(loc.length ? 'Ähnliche Einträge' : 'Kein genauer Treffer – ähnliche Einträge')}</h4></div><div class="card list" id="simRes">${sim.map(foodRow).join('')}</div>` : ''}
     <div class="sec"><h4>Open Food Facts</h4></div><div id="offRes"><div class="spinner"></div></div>`;
   if (loc.length) bindList($('#locRes'), loc);
+  if (sim.length) bindList($('#simRes'), sim);
   searchTimer = setTimeout(async () => {
     const ctl = searchCtl = new AbortController();
     try {
-      const res = await searchOFF(q, ctl.signal), box = $('#offRes'); if (ui.query.trim() !== q || !box) return;
+      let res = await searchOFF(q, ctl.signal);
+      // nothing online: try again without words like "ungekocht" that product names rarely contain
+      const core = q.split(/\s+/).filter(w => !PREP.has(norm(w))).join(' ');
+      if (!res.length && core && core !== q) res = await searchOFF(core, ctl.signal);
+      const box = $('#offRes'); if (ui.query.trim() !== q || !box) return;
       box.innerHTML = res.length ? `<div class="card list">${res.map(foodRow).join('')}</div>` : `<p class="hint">${t('Keine Produkte gefunden.')}</p>`;
       bindList(box, res);
     } catch (e) { if (e.name !== 'AbortError' && $('#offRes')) $('#offRes').innerHTML = `<p class="hint">${t('Online-Suche gerade nicht erreichbar. Lokale Treffer funktionieren trotzdem.')}</p>`; }
@@ -119,7 +127,8 @@ function foodSheet(food, { entry = null, date = ui.date, back = null } = {}) {
   if (food.serving?.g) units.push(['serv', tFood(food.serving.label || 'Portion'), food.serving.g]);
   if (food.piece?.g) units.push(['pc', t('Stück'), food.piece.g]);
   if (/Getränke/.test(food.cat || '')) units.push(['ml', 'ml', 1]);
-  let unit = entry ? (entry.unit || 'g') : (food.serving?.g ? 'serv' : 'g'), qty = entry ? (entry.qty ?? entry.g) : (food.serving?.g ? 1 : 100);
+  // A new entry always starts in grams (prefilled with the serving's weight); portions and pieces stay selectable.
+  let unit = entry ? (entry.unit || 'g') : 'g', qty = entry ? (entry.qty ?? entry.g) : r0(food.serving?.g || 100);
   if (!units.some(u => u[0] === unit)) { unit = 'g'; qty = entry ? entry.g : 100; }
   let meal = entry ? entry.meal : (ui.targetMeal || mealDefault());
   const presets = [];
@@ -159,9 +168,15 @@ function foodSheet(food, { entry = null, date = ui.date, back = null } = {}) {
       $('#fsLive').innerHTML = `<div class="live-k"><b>${de(n.kcal)}</b><span>kcal</span></div><div class="live-m">${MACROS.map(([k, l]) => `<span><i class="dot" style="background:var(--${k})"></i>${t(l)} <b>${de(n[k], 1)} g</b></span>`).join('')}</div>`; };
     qi.oninput = live;
     qi.onkeydown = e => { if (e.key === 'Enter') $('#fsSave').click(); };
-    ui2.onchange = () => { const u = ui2.value; qi.value = u === 'g' || u === 'ml' ? r0(food.serving?.g || 100) : 1; live(); };
+    qi.onfocus = () => qi.select();   // typing replaces the prefilled amount
+    // Switching the unit keeps the amount: 80 g → 2 × Portion (40 g) → 80 g.
+    let prevU = ui2.value;
+    ui2.onchange = () => {
+      const g = num(qi.value, 0, 1e4) * units.find(x => x[0] === prevU)[2], u = units.find(x => x[0] === ui2.value); prevU = u[0];
+      qi.value = inputNum(u[0] === 'g' || u[0] === 'ml' ? r0(g || 100) : Math.max(0.5, Math.round(g / u[2] * 2) / 2 || 1)); live();
+    };
     live();
-    $$('[data-pi]', sh).forEach(b => b.onclick = () => { const p = presets[+b.dataset.pi]; if (units.some(u => u[0] === p[1])) ui2.value = p[1]; qi.value = inputNum(p[2]); live(); $$('[data-pi]', sh).forEach(x => x.classList.toggle('on', x === b)); });
+    $$('[data-pi]', sh).forEach(b => b.onclick = () => { const p = presets[+b.dataset.pi]; if (units.some(u => u[0] === p[1])) ui2.value = prevU = p[1]; qi.value = inputNum(p[2]); live(); $$('[data-pi]', sh).forEach(x => x.classList.toggle('on', x === b)); });
     bindSeg(sh, 'fsMeal', m => { meal = m; if (!entry) $('#fsSave').textContent = t('Zu {m} hinzufügen', { m: mealName(m) }); });
     $('#fsFav').onclick = () => { if (S.favorites[food.id]) delete S.favorites[food.id]; else S.favorites[food.id] = { ...food }; save(); $('#fsFav').innerHTML = I('star', S.favorites[food.id] ? 'fill' : ''); toast(t(S.favorites[food.id] ? 'Zu Favoriten hinzugefügt' : 'Aus Favoriten entfernt')); };
     $('#fsSave').onclick = () => {
@@ -276,7 +291,7 @@ function recipeSheet(r = null, { fresh = false, back = null } = {}) {
       $$('[data-ig]', sh).forEach(i => i.onchange = () => { rec.items[+i.dataset.ig].g = num(i.value, 0, 1e4); draw(true); });
       $$('[data-ir]', sh).forEach(b => b.onclick = () => { rec.items.splice(+b.dataset.ir, 1); draw(true); });
       $('#rq').oninput = e => {
-        const res = e.target.value.trim() ? localSearch(e.target.value).filter(x => x.id !== rec.id).slice(0, 8) : [];
+        const v = e.target.value.trim(), hit = v ? localSearch(v) : [], res = (hit.length ? hit : v ? similarFoods(v) : []).filter(x => x.id !== rec.id).slice(0, 8);
         $('#rRes').innerHTML = res.length ? `<div class="card list">${res.map(x => `<button class="row-item" data-add="${esc(x.id)}"><span class="grow"><span class="nm">${esc(x.name)}</span><span class="sub">${de(x.n.kcal)} kcal/100 g</span></span><span class="add-btn">${I('plus')}</span></button>`).join('')}</div>` : '';
         $$('[data-add]', $('#rRes')).forEach(el => el.onclick = () => { const x = res.find(y => y.id === el.dataset.add); rec.items.push({ g: x.serving?.g || 100, food: { id: x.id, name: x.name, n: x.n } }); draw(true); });
       };

@@ -39,7 +39,7 @@ try { const th = (/"theme":"(\w+)"/.exec(localStorage.getItem('fitscan.v1') || '
   <nav class="tabbar">
     <button data-tab="diary" class="active"><span data-ic="book"></span><span data-t="Tagebuch">Tagebuch</span></button>
     <button data-tab="library"><span data-ic="search"></span><span data-t="Lebensmittel">Lebensmittel</span></button>
-    <button data-tab="scan" class="scan-tab" data-tl="Scannen" aria-label="Scannen"><span class="scan-btn" data-ic="scan"></span></button>
+    <button data-tab="add" class="scan-tab" id="addTab" data-tl="Hinzufügen" aria-label="Hinzufügen" aria-expanded="false"><span class="scan-btn" data-ic="plus"></span></button>
     <button data-tab="progress"><span data-ic="chart"></span><span data-t="Fortschritt">Fortschritt</span></button>
     <button data-tab="profile"><span data-ic="user"></span><span data-t="Profil">Profil</span></button>
   </nav>

@@ -29,12 +29,12 @@ const cleanName = s => String(s).replace(/\s*\d+[.,]\d\d\s?€/g, '').replace(/\
 
 // ---------- State ----------
 const DEFAULT = () => ({ profile: null, goals: { kcal: 2200, p: 140, c: 240, f: 75, manual: false }, entries: {}, weights: {},
-  foods: {}, products: {}, fixes: {}, recipes: {}, recents: [], favorites: {}, water: {}, measures: {}, checkins: [], scanHistory: [], fast: null, fastLog: [],
+  foods: {}, products: {}, fixes: {}, recipes: {}, recents: [], favorites: {}, water: {}, measures: {}, workouts: {}, checkins: [], scanHistory: [], fast: null, fastLog: [],
   settings: { theme: 'light', lang: null } });
 function sanitize(o) {
   const d = DEFAULT(); if (!isObj(o)) o = {};
   const s = Object.assign(d, o);
-  for (const k of ['goals', 'entries', 'weights', 'foods', 'products', 'fixes', 'recipes', 'favorites', 'settings', 'water', 'measures']) if (!isObj(s[k])) s[k] = DEFAULT()[k];
+  for (const k of ['goals', 'entries', 'weights', 'foods', 'products', 'fixes', 'recipes', 'favorites', 'settings', 'water', 'measures', 'workouts']) if (!isObj(s[k])) s[k] = DEFAULT()[k];
   for (const [id, x] of Object.entries(s.fixes)) if (!isObj(x) || !isObj(x.n)) delete s.fixes[id];
   // products saved before names were cleaned: shop prices out of the name (the original stays for the data check)
   for (const p of Object.values(s.products)) if (isObj(p) && /€/.test(p.name || '') && !p.rawName) { p.rawName = p.name; p.name = cleanName(p.name) || p.name; }
@@ -44,6 +44,7 @@ function sanitize(o) {
   for (const [dk, w] of Object.entries(s.weights)) { const x = +w; if (!/^\d{4}-\d{2}-\d{2}$/.test(dk) || !(x > 0)) delete s.weights[dk]; else s.weights[dk] = x; }
   for (const [dk, es] of Object.entries(s.entries)) { if (!Array.isArray(es)) { delete s.entries[dk]; continue; } s.entries[dk] = es.filter(e => isObj(e) && isObj(e.food) && isObj(e.food.n) && Number.isFinite(+e.g)); }
   s.recents = s.recents.filter(f => isObj(f) && isObj(f.n));
+  for (const [dk, ws] of Object.entries(s.workouts)) { const ok = Array.isArray(ws) ? ws.filter(w => isObj(w) && +w.min > 0 && Number.isFinite(+w.kcal)) : []; if (ok.length) s.workouts[dk] = ok; else delete s.workouts[dk]; }
   if (s.fast && !(+s.fast.start > 0 && +s.fast.start <= Date.now())) s.fast = null;
   s.fastLog = s.fastLog.filter(x => x && Number.isFinite(+x.h));
   const st = s.settings;
@@ -289,11 +290,38 @@ async function searchOFF(q, signal) {
 
 // ---------- Search & ranking ----------
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss').replace(/['’`´]/g, '');
+// Words people use for the same thing (normalized: lower case, no umlauts). A query word matches a food if any word
+// of its group is in the food's text, so "Nudeln ungekocht" finds "Nudeln roh" and "Spaghetti" finds plain pasta.
+const SYN = [['roh', 'ungekocht', 'trocken', 'uncooked'], ['gekocht', 'gegart', 'cooked'],
+  ['nudel', 'pasta', 'teigwaren', 'spaghetti', 'penne', 'fusilli', 'makkaroni', 'maccheroni', 'tagliatelle', 'farfalle', 'rigatoni', 'linguine'],
+  ['kartoffel', 'erdapfel'], ['hahnchen', 'huhn', 'huhnchen', 'chicken', 'geflugel'], ['hackfleisch', 'hack'], ['joghurt', 'jogurt', 'yoghurt'],
+  ['quark', 'topfen'], ['haferflocken', 'oats', 'porridge'], ['mohre', 'karotte', 'rubli'], ['blumenkohl', 'karfiol'],
+  ['sahne', 'rahm'], ['brotchen', 'semmel', 'schrippe', 'weckle'], ['pfannkuchen', 'eierkuchen', 'palatschinken'], ['frikadelle', 'bulette', 'fleischpflanzerl']];
+const SYN_MAP = new Map(); for (const g of SYN) for (const w of g) SYN_MAP.set(w, g);
+// Each query word becomes its alternatives: itself, simple singulars (Nudeln → nudel, Möhren → mohre) and their synonyms.
+const singulars = w => { const a = [w]; for (const e of ['n', 'en', 'e', 's']) if (w.endsWith(e) && w.length - e.length >= 4) a.push(w.slice(0, -e.length)); return a; };
+function queryWords(q) {
+  return norm(q).split(/\s+/).filter(Boolean).map(w => {
+    const a = new Set(singulars(w));
+    for (const x of [...a]) for (const y of SYN_MAP.get(x) || []) a.add(y);
+    return [...a];
+  });
+}
+const wordHits = (text, qw) => qw.reduce((n, alts) => n + (alts.some(a => text.includes(a)) ? 1 : 0), 0);
+// How a basic is prepared; ignored when checking whether a food simply *is* what was searched ("Nudeln roh" for "Spaghetti").
+const PREP = new Set(['roh', 'ungekocht', 'trocken', 'uncooked', 'gekocht', 'gegart', 'cooked', 'gebraten']);
 function scoreFood(f, q) {
-  const nq = norm(q).trim(), name = norm(f.name), brand = norm(f.brand), words = nq.split(/\s+/).filter(Boolean);
+  const nq = norm(q).trim(), name = norm(f.name), brand = norm(f.brand), qw = queryWords(q);
   let s = 0;
   if (name === nq) s += 100; else if (name.startsWith(nq)) s += 60; else if (new RegExp('\\b' + nq.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(name)) s += 40;
-  if (words.every(w => (name + ' ' + brand).includes(w))) s += 25;
+  if (wordHits(name + ' ' + brand, qw) === qw.length) s += 25;
+  if (f.src === 'base' && !f.brand) {
+    s += 15;   // plain basics (rice, pasta, apple) before branded and restaurant items
+    // the basic itself: one word apart from preparation, and that word is the query word or a synonym (Tomate for Tomaten)
+    const core = name.split(/\s+/).filter(w => !PREP.has(w)), qcore = qw.filter(alts => !PREP.has(alts[0]));
+    if (core.length === 1 && qcore.length === 1 && singulars(core[0]).some(w => qcore[0].includes(w))) s += 70;
+  }
+  const words = nq.split(/\s+/).filter(Boolean);
   if (brand && words.some(w => brand.includes(w))) s += 15;
   if (f.de) s += 20;
   if (f.n && f.n.kcal > 0) s += 10;
@@ -304,10 +332,64 @@ function scoreFood(f, q) {
   return s - Math.max(0, name.length - 40) * 0.3;
 }
 const rank = (list, q) => list.map(f => [scoreFood(f, q), f]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
+// Every query word must match (or a synonym of it). If nothing matches all, foods that match all but one word are shown,
+// so an extra word ("Nudeln ungekocht Hartweizen") does not empty the list.
+const searchPool = () => dedupe([...Object.values(S.recipes).map(recipeFood), ...Object.values(S.foods), ...Object.values(S.products), ...BASE_FOODS, ...CHAIN_FOODS].filter(Boolean));
 function localSearch(q) {
-  const nq = norm(q).split(/\s+/).filter(Boolean);
-  const pool = dedupe([...Object.values(S.recipes).map(recipeFood), ...Object.values(S.foods), ...Object.values(S.products), ...BASE_FOODS, ...CHAIN_FOODS].filter(Boolean));
-  return rank(pool.filter(f => nq.every(w => norm(f.name + ' ' + (f.brand || '') + ' ' + (f.cat || '') + ' ' + (f.kw || '')).includes(w))), q).slice(0, 40);
+  const qw = queryWords(q); if (!qw.length) return [];
+  const hit = searchPool().map(f => [wordHits(norm(f.name + ' ' + (f.brand || '') + ' ' + (f.cat || '') + ' ' + (f.kw || '')), qw), f]);
+  const best = hit.reduce((m, x) => Math.max(m, x[0]), 0);
+  const need = best === qw.length ? best : qw.length > 1 && best >= qw.length - 1 ? best : Infinity;
+  return rank(hit.filter(x => x[0] >= need).map(x => x[1]), q).slice(0, 40);
+}
+
+// ---------- Similar foods (when the search finds little) ----------
+// Edit distance with swapped neighbours counting as one typo (nudlen → nudeln).
+function editDist(a, b) {
+  const m = a.length, n = b.length, d = Array.from({ length: m + 1 }, (_, i) => [i, ...Array(n).fill(0)]);
+  for (let j = 1; j <= n; j++) d[0][j] = j;
+  for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[m][n];
+}
+// How well a query word fits a word of a food name, 0…1: contained = 1, otherwise by typos, also against the start of
+// a longer word ("nudl" ~ "nudeln", "hänchen" ~ "hähnchenbrust").
+// The name word may also be the query word minus an ending ("nudeln" for "nudelnsalat" no, "nudel" for "nudeln" yes);
+// typos are only looked for in words with the same first letter (rarely mistyped, and it keeps this fast).
+function wordSim(a, b) {
+  if (a.length < 3) return a === b ? 1 : 0;
+  if (b.includes(a) || (b.length >= 4 && b.length >= a.length - 2 && a.includes(b))) return 1;
+  if (a[0] !== b[0]) return 0;
+  const d = Math.min(editDist(a, b), editDist(a, b.slice(0, a.length)), editDist(a, b.slice(0, a.length + 1)));
+  return Math.max(0, 1 - d / a.length);
+}
+// Query words with typo-tolerant synonyms: "ungekoht" is close to "ungekocht", so "roh" counts as well.
+function fuzzyWords(q) {
+  return queryWords(q).map(alts => {
+    const a = new Set(alts);
+    if (!alts.some(x => SYN_MAP.has(x))) for (const [k, g] of SYN_MAP) if (k.length >= 4 && wordSim(alts[0], k) >= 0.8) g.forEach(y => a.add(y));
+    return [...a];
+  });
+}
+// The most similar foods: each query word scores its best fitting word in the food's name and brand; a food needs at
+// least one close word (≥ 0.7) – a food word, not just "roh" or "gekocht" – and is ranked by the sum, preparation words
+// counting half. Plain nonsense ("xyz") finds nothing. Each distinct word is compared once per search.
+function similarFoods(q, exclude = []) {
+  const qw = fuzzyWords(q); if (!qw.length) return [];
+  const prep = qw.map(alts => alts.some(x => PREP.has(x))), anyCore = prep.includes(false), memo = qw.map(() => new Map());
+  const sim = (k, w) => { let v = memo[k].get(w); if (v === undefined) { v = 0; for (const a of qw[k]) { const s = wordSim(a, w); if (s > v) v = s; if (v === 1) break; } memo[k].set(w, v); } return v; };
+  const skip = new Set(exclude.map(f => f.id)), out = [];
+  for (const f of searchPool()) {
+    if (skip.has(f.id)) continue;
+    const words = norm(f.name + ' ' + (f.brand || '') + ' ' + (f.kw || '')).split(/[^a-z0-9]+/).filter(w => w.length > 1); if (!words.length) continue;
+    let sum = 0, top = 0;
+    qw.forEach((_, k) => { let b = 0; for (const w of words) { const s = sim(k, w); if (s > b) b = s; if (b === 1) break; } sum += prep[k] ? b / 2 : b; if (!prep[k] || !anyCore) top = Math.max(top, b); });
+    if (top >= 0.7) out.push([sum, f]);
+  }
+  out.sort((x, y) => y[0] - x[0]); const cut = out.length ? out[Math.min(39, out.length - 1)][0] : 0;   // the closest ~40, ties kept
+  return out.filter(x => x[0] >= cut).map(([s, f]) => [s, scoreFood(f, q), f]).sort((x, y) => y[0] - x[0] || y[1] - x[1]).slice(0, 20).map(x => x[2]);
 }
 function recipeFood(r) {
   if (!r) return null;

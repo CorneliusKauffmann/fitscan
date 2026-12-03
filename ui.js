@@ -62,7 +62,7 @@ mqDark.addEventListener?.('change', () => { if (S.settings.theme === 'system') {
 
 // ---------- Navigation ----------
 const TITLES = { diary: 'Tagebuch', library: 'Lebensmittel', progress: 'Fortschritt', profile: 'Profil' };
-function go(tab, opts = {}) { if (tab !== 'library') endMulti(); const changed = tab !== ui.tab; ui.tab = tab; Object.assign(ui, opts); window.scrollTo(0, 0); render(changed); }
+function go(tab, opts = {}) { closeAddMenu(); if (tab !== 'library') endMulti(); const changed = tab !== ui.tab; ui.tab = tab; Object.assign(ui, opts); window.scrollTo(0, 0); render(changed); }
 // enter = the tab was just opened: cards rise in, numbers count up and rings fill. Plain re-renders (a glass of water, an edit) stay still.
 let firstRender = true;
 function render(enter = false) {
@@ -85,7 +85,42 @@ function countUp(root) {
 }
 function rerender() { const y = window.scrollY; render(); window.scrollTo(0, y); }
 function topAction(label, fn) { const b = Object.assign(document.createElement('button'), { className: 'top-btn', textContent: label }); b.onclick = fn; $('#topActions').appendChild(b); }
-$$('.tabbar [data-tab]').forEach(b => b.onclick = () => b.dataset.tab === 'scan' ? openScanner() : go(b.dataset.tab));
+$$('.tabbar [data-tab]').forEach(b => b.onclick = () => b.dataset.tab === 'add' ? addMenu() : go(b.dataset.tab));
+
+// ---------- Add menu (the + in the tab bar) ----------
+// Everything that can be logged for a day, one tap away: weight, a glass of water, a workout, or a meal (which opens the
+// food search with the barcode scanner next to it). Logs to the day shown in the diary, otherwise today.
+function addMenu() {
+  if ($('#addMenu')) return closeAddMenu();
+  const d = ui.tab === 'diary' ? ui.date : today();
+  const waterLabel = () => { const ml = S.water[d] || 0; return ml ? `${de(ml / 1000, ml % 100 ? 2 : 1)} l` : t('Wasser'); };
+  const small = [['weight', 'scale', S.weights[d] ? `${de(S.weights[d], 1)} kg` : t('Gewicht')], ['water', 'drop', waterLabel()], ['workout', 'dumbbell', t('Training')]];
+  const el = Object.assign(document.createElement('div'), { id: 'addMenu', className: 'add-menu' });
+  el.innerHTML = `<div class="am-grid">
+    <div class="am-row">${small.map(([k, ic, l]) => `<button class="am-item sm" data-am="${k}"><span class="am-c ${k}">${I(ic)}</span><span class="am-l">${l}</span></button>`).join('')}</div>
+    ${[MEALS.slice(0, 2), MEALS.slice(2)].map(r => `<div class="am-row">${r.map(([k]) => `<button class="am-item" data-am="${k}"><span class="am-c meal-ic ${k}">${I(MEAL_IC[k])}</span><span class="am-l">${mealName(k)}</span></button>`).join('')}</div>`).join('')}</div>`;
+  document.body.appendChild(el); $('#addTab').classList.add('open'); $('#addTab').setAttribute('aria-expanded', 'true');
+  el.onclick = e => {
+    const b = e.target.closest('[data-am]'); if (!b) return closeAddMenu();
+    const k = b.dataset.am;
+    if (k === 'water') {   // a glass per tap; the menu stays open so several glasses are quick
+      const before = S.water[d] || 0; S.water[d] = before + S.settings.glass; save(); if (ui.tab === 'diary') rerender();
+      $('.am-l', b).textContent = waterLabel(); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+      return undoable(t('+{ml} ml Wasser', { ml: S.settings.glass }), () => { S.water[d] = before; save(); if (ui.tab === 'diary') rerender(); if ($('#addMenu')) $('.am-l', b).textContent = waterLabel(); });
+    }
+    closeAddMenu();
+    if (k === 'weight') return weightSheet(d);
+    if (k === 'workout') return workoutSheet(d);
+    go('library', { targetMeal: k, query: '' }); $('#lq')?.focus();   // inside the tap, so iOS opens the keyboard
+  };
+  addEventListener('keydown', amKey);
+}
+const amKey = e => { if (e.key === 'Escape') closeAddMenu(); };
+function closeAddMenu() {
+  const el = $('#addMenu'); if (!el) return;
+  $('#addTab').classList.remove('open'); $('#addTab').setAttribute('aria-expanded', 'false'); removeEventListener('keydown', amKey);
+  el.id = ''; el.classList.add('out'); setTimeout(() => el.remove(), 180);
+}
 addEventListener('scroll', () => $('.topbar').classList.toggle('scrolled', scrollY > 4), { passive: true });
 
 // Advance the date after midnight if the app stays open

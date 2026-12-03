@@ -6,7 +6,7 @@ const entryLabel = e => e.quick ? t('Schnelleintrag') : tFood(e.label || r0(e.g)
 
 const MEAL_IC = { breakfast: 'sunrise', lunch: 'sun', dinner: 'moon', snacks: 'apple' };
 function renderDiary(v) {
-  const d = ui.date, tt = dayTotals(d), g = S.goals, rest = g.kcal - tt.kcal, es = S.entries[d] || [], st = streak(), over = rest < 0;
+  const d = ui.date, tt = dayTotals(d), g = S.goals, goal = dayGoal(d), burned = burnedOn(d), rest = goal - tt.kcal, es = S.entries[d] || [], st = streak(), over = rest < 0;
   $('#pageTitle').textContent = [today(), addDays(today(), -1), addDays(today(), 1)].includes(d) ? dayLabel(d) : t('Tagebuch');
   $('#pageSub').textContent = fmtLong(d);
   if (d !== today()) topAction(t('Heute'), () => { ui.date = today(); render(true); });
@@ -16,14 +16,15 @@ function renderDiary(v) {
   const week = Array.from({ length: 7 }, (_, i) => addDays(mon, i));
   let html = `<nav class="week"><button class="wk-nav" id="wkPrev" aria-label="${t('Vorherige Woche')}">${I('chevL')}</button>
     ${week.map(x => { const k = isLogged(x) ? dayTotals(x).kcal : 0;
-      return `<button class="wd${x === d ? ' on' : ''}${x === today() ? ' today' : ''}${x > today() ? ' future' : ''}" data-day="${x}"><span class="wd-l">${new Date(x + 'T12:00:00').toLocaleDateString(LOC(), { weekday: 'short' }).replace('.', '').slice(0, 2)}</span><span class="wd-n">${ring(k, g.kcal, 36, 3, 'var(--acc)', { over: 'var(--c)' })}${+x.slice(8)}</span></button>`; }).join('')}
+      return `<button class="wd${x === d ? ' on' : ''}${x === today() ? ' today' : ''}${x > today() ? ' future' : ''}" data-day="${x}"><span class="wd-l">${new Date(x + 'T12:00:00').toLocaleDateString(LOC(), { weekday: 'short' }).replace('.', '').slice(0, 2)}</span><span class="wd-n">${ring(k, dayGoal(x), 36, 3, 'var(--acc)', { over: 'var(--c)' })}${+x.slice(8)}</span></button>`; }).join('')}
     <button class="wk-nav" id="wkNext" aria-label="${t('Nächste Woche')}">${I('chevR')}</button></nav>`;
 
   // Hero: kcal left on the blue gradient (warm when over the goal)
   html += `<section class="hero${over ? ' over' : ''}" id="sum" role="button" tabindex="0" aria-label="${t('Tagesdetails')}">
-    <div class="hero-top"><div class="ring">${ring(tt.kcal, g.kcal, 148, 13, '#fff', { track: 'rgba(255,255,255,.22)', over: '#fff' })}<div class="center"><span class="big" data-count="${Math.round(Math.abs(rest))}">${de(Math.abs(rest))}</span><span class="sub">${over ? t('kcal drüber') : t('kcal übrig')}</span></div></div>
+    <div class="hero-top"><div class="ring">${ring(tt.kcal, goal, 148, 13, '#fff', { track: 'rgba(255,255,255,.22)', over: '#fff' })}<div class="center"><span class="big" data-count="${Math.round(Math.abs(rest))}">${de(Math.abs(rest))}</span><span class="sub">${over ? t('kcal drüber') : t('kcal übrig')}</span></div></div>
     <div class="hero-side"><div class="hs"><span>${t('Gegessen')}</span><b><span data-count="${Math.round(tt.kcal)}">${de(tt.kcal)}</span><small>kcal</small></b></div>
-      <div class="hs"><span>${t('Ziel')}</span><b>${de(g.kcal)}<small>kcal</small></b></div>
+      <div class="hs"><span>${t('Ziel')}</span><b>${de(goal)}<small>kcal</small></b></div>
+      ${burned ? `<div class="hs"><span>${t('Training')}</span><b>${I('dumbbell')} ${de(burned)}<small>kcal</small></b></div>` : ''}
       ${st ? `<div class="hs"><span>${t('Serie')}</span><b>${I('flame')} ${t(st === 1 ? '{n} Tag' : '{n} Tage', { n: st })}</b></div>` : ''}</div></div>
     <div class="hero-foot"><span>${es.length ? t('{n} Einträge', { n: es.length }) : t('Noch nichts eingetragen')}</span><span>${t('Details')} ${I('chevR')}</span></div></section>`;
 
@@ -49,6 +50,7 @@ function renderDiary(v) {
       ${canCopy ? `<div class="meal-copy"><button class="chip" data-copy="${id}">${I('undo')} ${t('Wie gestern')} · ${de(y.reduce((a, e) => a + nutr(e.food, e.g).kcal, 0))} kcal</button></div>` : ''}</section>`;
   }
 
+  if (S.workouts[d] || Object.keys(S.workouts).length) html += workoutCard(d);
   if (S.settings.showWater) html += waterCard(d);
   const w = S.weights[d], lastW = Object.keys(S.weights).filter(x => x < d).sort().pop();
   const ws = weightSeries(), spark = sparkline(ws.filter(x => x.d <= d).slice(-21).map(x => x.t), { w: 90, h: 34, pad: 3, fill: false });
@@ -76,6 +78,7 @@ function renderDiary(v) {
   });
   $$('[data-eid]', v).forEach(el => el.onclick = () => { const e = es.find(x => x.id === el.dataset.eid); if (!e) return; e.quick ? quickAddSheet(e.meal, e) : foodSheet(e.food, { entry: e, date: d }); });
   $('#dWeight').onclick = () => weightSheet(d);
+  if ($('#woHead')) bindWorkouts(d);
   if (S.settings.showWater) bindWater(d);
   if ($('#fastCard')) bindFast();
 }
@@ -156,6 +159,62 @@ function quickAddSheet(meal, entry = null, back = null) {
   });
 }
 function deleteSilently(date, e) { S.entries[date] = (S.entries[date] || []).filter(x => x !== e); save(); rerender(); }
+
+// ---------- Workouts ----------
+// Burned kcal are estimated from MET values (Compendium of Physical Activities), minus the resting 1 MET that the daily
+// expenditure already contains: (MET × intensity − 1) × kg × hours. They only raise the day's goal when the user turns
+// that on – by default the goal already holds sport through the activity level and the measured expenditure.
+const WORKOUTS = [['strength', 'Krafttraining', '🏋️', 5], ['run', 'Laufen', '🏃', 9], ['bike', 'Radfahren', '🚴', 7], ['walk', 'Gehen', '🚶', 3.5],
+  ['swim', 'Schwimmen', '🏊', 7], ['hiit', 'HIIT', '🔥', 8], ['yoga', 'Yoga', '🧘', 2.8], ['other', 'Sonstiges', '⚡', 5]];
+const WO_INT = [['low', 'Leicht', 0.75], ['mid', 'Mittel', 1], ['high', 'Intensiv', 1.3]];
+const woType = k => WORKOUTS.find(x => x[0] === k) || WORKOUTS.at(-1);
+const burnedOn = d => (S.workouts[d] || []).reduce((a, w) => a + (+w.kcal || 0), 0);
+const dayGoal = d => S.goals.kcal + (S.settings.addExercise ? burnedOn(d) : 0);
+const woKcal = (type, int, min) => Math.max(0, Math.round((woType(type)[3] * (WO_INT.find(x => x[0] === int)?.[2] || 1) - 1) * (currentWeight() || 75) * min / 60));
+function workoutCard(d) {
+  const ws = S.workouts[d] || [], burned = burnedOn(d);
+  return `<section class="card meal"><header class="meal-h" id="woHead"><span class="meal-ic workout">${I('dumbbell')}</span><div class="grow"><h3>${t('Training')}</h3><span class="sub">${ws.length ? `<b class="kc">${de(burned)} kcal</b> · ${t(S.settings.addExercise ? 'zum Tagesziel addiert' : 'nicht zum Tagesziel addiert')}` : t('Noch leer')}</span></div>
+    <button class="add-fab" id="woAddBtn" aria-label="${t('Training hinzufügen')}">${I('plus')}</button></header>
+    ${ws.length ? `<div class="list">${ws.map(w => { const ty = woType(w.type); return `<div class="row-item entry" data-wid="${w.id}"><span class="thumb emo">${ty[2]}</span><div class="grow"><div class="nm">${t(ty[1])}</div><div class="sub">${de(w.min)} min · ${t(WO_INT.find(x => x[0] === w.int)?.[1] || 'Mittel')}</div></div><div class="kcal">${de(w.kcal)}</div></div>`; }).join('')}</div>` : ''}</section>`;
+}
+function bindWorkouts(d) {
+  $('#woHead').onclick = () => workoutSheet(d);
+  $$('[data-wid]').forEach(el => el.onclick = () => { const w = (S.workouts[d] || []).find(x => x.id === el.dataset.wid); if (w) workoutSheet(d, w); });
+}
+function workoutSheet(d = today(), w = null) {
+  if (d > today()) d = today();
+  const last = Object.keys(S.workouts).sort().map(k => S.workouts[k]).flat().at(-1);
+  let type = w?.type || last?.type || 'strength', int = w?.int || last?.int || 'mid', edited = !!w && !w.auto;
+  openSheet(`${sheetHead(t(w ? 'Training bearbeiten' : 'Training'), fmtLong(d))}
+    <div class="form"><div class="wo-types" id="woType">${WORKOUTS.map(([k, l, e]) => `<button type="button" data-v="${k}" class="${k === type ? 'on' : ''}"><span class="wo-e">${e}</span>${t(l)}</button>`).join('')}</div>
+    ${seg('woInt', WO_INT.map(([k, l]) => [k, t(l)]), int)}
+    <div class="grid2">${field('woMin', t('Dauer'), w?.min ?? last?.min ?? 45, { unit: 'min' })}${field('woKcal', t('Verbrannt'), w ? w.kcal : '', { unit: 'kcal' })}</div>
+    <p class="hint" id="woHint"></p>
+    <div class="card list">${switchRow('woAdd', t('Zum Tagesziel addieren'), S.settings.addExercise, t('Aus: Sport steckt schon in deinem Aktivitätslevel und im gemessenen Verbrauch.'))}</div>
+    <button class="btn block" id="woSave">${t('Speichern')}</button>${w ? `<button class="btn plain danger-text block" id="woDel">${t('Eintrag löschen')}</button>` : ''}</div>`, sh => {
+    const mi = $('#woMin'), ki = $('#woKcal');
+    const upd = () => { if (!edited) ki.value = inputNum(woKcal(type, int, num(mi.value, 0, 1440)));
+      $('#woHint').textContent = edited ? t('Von dir eingetragen.') : t('Geschätzt aus Art, Intensität, Dauer und deinem Gewicht ({kg} kg). Ein Wert von Uhr oder Tracker ist genauer – einfach überschreiben.', { kg: de(currentWeight() || 75, 1) }); };
+    $$('#woType button', sh).forEach(b => b.onclick = () => { type = b.dataset.v; $$('#woType button', sh).forEach(x => x.classList.toggle('on', x === b)); upd(); });
+    bindSeg(sh, 'woInt', v => { int = v; upd(); });
+    mi.oninput = upd; mi.onfocus = () => mi.select();
+    ki.oninput = () => { edited = ki.value.trim() !== ''; upd(); }; ki.onfocus = () => ki.select();
+    upd();
+    $('#woSave').onclick = () => {
+      const min = num(mi.value, 0, 1440); if (!(min > 0)) return toast(t('Bitte Dauer eingeben'));
+      const kcal = edited ? Math.round(num(ki.value, 0, 1e4)) : woKcal(type, int, min);
+      S.settings.addExercise = $('#woAdd').checked;
+      const o = { id: w?.id || uid(), type, int, min, kcal, auto: !edited };
+      if (w) Object.assign(w, o); else (S.workouts[d] ||= []).push(o);
+      save(); closeSheet(); rerender(); toast(t('Training gespeichert · {k} kcal', { k: de(kcal) }));
+    };
+    if (w) $('#woDel').onclick = () => {
+      const arr = S.workouts[d] || [], i = arr.indexOf(w); if (i < 0) return;
+      arr.splice(i, 1); if (!arr.length) delete S.workouts[d]; save(); closeSheet(); rerender();
+      undoable(t('Eintrag gelöscht'), () => { (S.workouts[d] ||= []).splice(i, 0, w); save(); rerender(); });
+    };
+  });
+}
 
 // ---------- Weight ----------
 function weightSheet(d = today()) {
