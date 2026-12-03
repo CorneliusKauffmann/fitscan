@@ -2,53 +2,119 @@
 /* FitScan – progress: weight trend, charts, weekly insights, expenditure, body measurements. */
 const MEAS = [['waist', 'Taille'], ['hip', 'Hüfte'], ['chest', 'Brust'], ['arm', 'Oberarm'], ['thigh', 'Oberschenkel'], ['neck', 'Hals'], ['bf', 'Körperfett']];
 const measUnit = k => k === 'bf' ? '%' : 'cm';
-const METRICS = [['weight', 'Gewicht'], ['kcal', 'Kalorien'], ['macros', 'Makros'], ['protein', 'Protein'], ['weekly', 'Wochenschnitt'], ['tdee', 'Verbrauch'], ['meas', 'Körpermaße'], ['water', 'Wasser']];
+const METRICS = [['weight', 'Gewicht'], ['bf', 'Körperfett'], ['kcal', 'Kalorien'], ['tdee', 'Verbrauch'], ['macros', 'Makros'], ['protein', 'Protein'], ['weekly', 'Wochenschnitt'], ['meas', 'Körpermaße'], ['water', 'Wasser']];
 const RANGES = [[7, '7T'], [30, '30T'], [90, '90T'], [365, '1J'], [0, 'Alles']];
 let chartObj = null;
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
+// Body-fat history: every day with a value, oldest first.
+const bfHistory = () => Object.keys(S.measures).filter(d => S.measures[d].bf != null).sort().map(d => ({ d, v: S.measures[d].bf, m: S.measures[d].bfm || '', ci: S.measures[d].bfci || null }));
+
 function renderProgress(v) {
-  const ws = weightSeries(), last = ws.at(-1), rate = weeklyRate(ws), est = estimateTDEE(), lastW = Object.keys(S.weights).sort().pop();
-  const { cur, prev } = insights(), due = checkinDue(), lc = S.checkins.at(-1), dk = cur.kcal - prev.kcal;
+  const ws = weightSeries(), last = ws.at(-1), rate = weeklyRate(ws), p = S.profile, wd = Object.keys(S.weights).sort();
+  const { cur, prev } = insights(), due = checkinDue(), dk = cur.kcal - prev.kcal;
   const md = Object.keys(S.measures).sort(), lastM = md.length ? S.measures[md.at(-1)] : {}, firstM = md.length ? S.measures[md[0]] : {};
   topAction(t('Wiegen'), () => weightSheet());
-  v.innerHTML = `
-  <button class="card banner" id="ciOpen"><span class="banner-ic">${I('calendar')}</span><span class="grow"><b>${t('Wöchentlicher Check-in')}</b>
-    <span class="sub">${due ? t('Ziele an deinen echten Verbrauch anpassen') : lc ? t('Zuletzt {d} · {k} kcal', { d: fmtDate(lc.date), k: de(lc.kcal) }) : t('Passt dein Kalorienziel jede Woche an')}</span></span>${due ? `<span class="badge">${t('Fällig')}</span>` : ''}${I('chevR', 'chev')}</button>
-  <section class="card"><div class="grid3">${stat(t('Trendgewicht'), last?.t ? de(last.t, 1) : '–', 'kg')}${stat(t('Waage'), lastW ? de(S.weights[lastW], 1) : '–', 'kg')}${stat(t('Pro Woche'), rate == null ? '–' : signed(rate, 2), rate == null ? '' : 'kg')}</div></section>
-  <section class="card chart-card">
+  let html = due ? `<button class="card banner" id="ciOpen"><span class="banner-ic">${I('calendar')}</span><span class="grow"><b>${t('Wöchentlicher Check-in')}</b><span class="sub">${t('Ziele an deinen echten Verbrauch anpassen')}</span></span><span class="badge">${t('Fällig')}</span>${I('chevR', 'chev')}</button>` : '';
+
+  // ---- Weight
+  if (last) {
+    const startW = S.weights[wd[0]], delta = last.t - startW, goalDir = p?.goal === 'gain' ? 1 : p?.goal === 'maintain' ? 0 : -1;
+    const good = goalDir ? Math.sign(delta) === goalDir : Math.abs(delta) < 1;
+    const gw = p?.goalWeight, prog = gw && startW !== gw ? Math.max(0, Math.min(1, (startW - last.t) / (startW - gw))) : null;
+    html += `<section class="card metric" id="wCard"><div class="metric-top"><div class="grow"><span class="metric-l">${I('scale')} ${t('Trendgewicht')}</span>
+      <div class="metric-v"><span data-count="${r1(last.t)}" data-dec="1">${de(last.t, 1)}</span><small>kg</small></div>
+      <div class="metric-d">${Math.abs(delta) >= 0.05 ? `<span class="pill${good ? ' good' : ''}">${I(delta < 0 ? 'trendDown' : 'trendUp')}${signed(delta, 1)} kg ${t('seit {d}', { d: fmtShort(wd[0]) })}</span>` : ''}
+        ${rate != null ? `<span class="pill acc">${signed(rate, 2)} kg/${t('Woche')}</span>` : ''}</div></div>
+      <button class="round-btn fill" id="wAdd" aria-label="${t('Wiegen')}">${I('plus')}</button></div>
+      ${prog != null ? `<div class="goalbar"><div class="bar"><i style="width:${prog * 100}%"></i></div><div class="goalbar-l"><span>${t('Start')} <b>${de(startW, 1)}</b></span><span>${Math.abs(last.t - gw) < 0.1 ? t('Ziel erreicht!') : t('noch {k} kg', { k: de(Math.abs(last.t - gw), 1) })}</span><span>${t('Ziel')} <b>${de(gw, 1)}</b></span></div></div>` : ''}
+      ${sparkline(ws.slice(-120).map(x => x.t), { w: 360, h: 74 })}</section>`;
+  } else html += `<section class="card metric"><span class="metric-l">${I('scale')} ${t('Gewicht')}</span><p class="hint flush" style="margin-top:8px">${t('Wiege dich morgens nach dem Aufstehen – FitScan glättet die Schwankungen zu einem Trend.')}</p><button class="btn block" id="wAdd" style="margin-top:14px">${I('plus')}${t('Gewicht eintragen')}</button></section>`;
+
+  // ---- Body fat
+  const bh = bfHistory(), lb = bh.at(-1), w = currentWeight();
+  if (lb) {
+    const fb = bh[0], dBf = lb.v - fb.v, comp = p ? bodyComp(lb.v, w, p.height) : null, ci = lb.ci;
+    html += `<section class="card metric" id="bfCard"><span class="metric-l">${I('target')} ${t('Körperfett')}</span>
+      <div class="metric-v"><span data-count="${lb.v}" data-dec="1">${de(lb.v, 1)}</span><small>%</small>${ci ? `<span class="pm">± ${de((ci[1] - ci[0]) / 2, 1)}</span>` : ''}</div>
+      <div class="metric-d">${bh.length > 1 && Math.abs(dBf) >= 0.1 ? `<span class="pill${dBf < 0 ? ' good' : ' warn'}">${I(dBf < 0 ? 'trendDown' : 'trendUp')}${signed(dBf, 1)} % ${t('seit {d}', { d: fmtShort(fb.d) })}</span>` : ''}
+        ${p ? `<span class="pill acc">${bfClass(lb.v, p.sex)}</span>` : ''}<span class="pill">${t(BF_METHOD_NAME[lb.m] || 'Messung')} · ${fmtShort(lb.d)}</span></div>
+      ${comp ? `<div class="grid2" style="margin-top:16px">${stat(t('Fettmasse'), de(comp.fat, 1), 'kg', bh.length > 1 && fb.d !== lb.d ? signed(comp.fat - fb.v / 100 * (trendAt(ws, fb.d) || w), 1) + ' kg' : '')}${stat(t('Magermasse'), de(comp.lean, 1), 'kg', bh.length > 1 && fb.d !== lb.d ? signed(comp.lean - (1 - fb.v / 100) * (trendAt(ws, fb.d) || w), 1) + ' kg' : '')}</div>` : ''}
+      <div class="btn-row"><button class="btn" id="bfCam">${I('camera')}${t('Kamera')}</button><button class="btn secondary" id="bfTape">${I('ruler')}${t('Messen')}</button></div>
+      ${bh.length > 1 ? sparkline(bh.map(x => x.v), { w: 360, h: 64, color: 'var(--p)', dots: true }) : ''}</section>`;
+  } else {
+    const est = p ? bfBMI(p, w) : null;
+    html += `<section class="card metric" id="bfCard"><span class="metric-l">${I('target')} ${t('Körperfett')}</span>
+      <div class="metric-v">${est != null ? `≈ ${de(est, 0)}<small>%</small>` : '–'}</div>
+      <p class="hint flush" style="margin-top:6px">${est != null ? t('Nur grob aus BMI geschätzt. Lass die Kamera schätzen oder miss mit dem Maßband – dann siehst du hier, wie dein Körperfett sinkt.') : t('Lass die Kamera schätzen oder miss mit dem Maßband – dann siehst du hier, wie dein Körperfett sinkt.')}</p>
+      <div class="btn-row"><button class="btn" id="bfCam">${I('camera')}${t('Kamera')}</button><button class="btn secondary" id="bfTape">${I('ruler')}${t('Messen')}</button></div></section>`;
+  }
+
+  // ---- Energy expenditure
+  html += energyCard();
+
+  // ---- Charts
+  html += `<section class="card chart-card">
     <div class="chips" id="cMetric">${METRICS.map(([k, l]) => `<button class="chip${ui.chart.metric === k ? ' on' : ''}" data-cm="${k}">${t(l)}</button>`).join('')}</div>
     ${seg('cRange', RANGES.map(([k, l]) => [k, t(l)]), ui.chart.range, 'sm')}
     <div class="chartbox"><canvas id="chart" role="img"></canvas></div>
-    <div class="chart-foot"><p class="hint" id="cInfo"></p><div class="chart-opts" id="cOpts"></div></div></section>
+    <div class="chart-foot"><p class="hint" id="cInfo"></p><div class="chart-opts" id="cOpts"></div></div></section>`;
 
-  <div class="sec"><h4>${t('Diese Woche')}</h4><span>${t('{n} von 7 Tagen geloggt', { n: cur.n })}</span></div>
+  html += `<div class="sec"><h4>${t('Diese Woche')}</h4><span>${t('{n} von 7 Tagen geloggt', { n: cur.n })}</span></div>
   <section class="card"><div class="grid2 gap">
     ${stat(t('Ø Kalorien'), cur.n ? de(cur.kcal) : '–', cur.n ? 'kcal' : '', prev.n && cur.n ? t('{d} vs. Vorwoche', { d: signed(dk) }) : '')}
     ${stat(t('Ø Protein'), cur.n ? r0(cur.p) : '–', cur.n ? 'g' : '', t('Ziel {g} g', { g: S.goals.p }))}
     ${stat(t('Im Zielbereich'), `${cur.adh}/${cur.n}`, '', t('Tage ±10 % vom Kalorienziel'))}
     ${stat(t('Proteinziel erreicht'), `${cur.ph}/${cur.n}`, '', t('Tage · Serie {s}', { s: streak() }))}</div></section>
 
-  <div class="sec"><h4>${t('Energieverbrauch')}</h4><span>${t('adaptiv')}</span></div>
-  <section class="card">${est ? `${stat(t('Geschätzter Verbrauch (letzte {n} Tage)', { n: est.N }), de(est.tdee), 'kcal')}
-    <p class="hint">${t('Ø Aufnahme {i} kcal · Trend {c} kg · {n} Tage geloggt. Berechnet aus Aufnahme und Veränderung des Trendgewichts (7.700 kcal ≈ 1 kg).', { i: de(est.avgIn), c: signed(est.change, 2), n: est.logged })}</p>`
-    : `<p class="hint flush">${t('Logge etwa zwei Wochen lang Essen und wiege dich regelmäßig. Dann berechnet FitScan deinen tatsächlichen Verbrauch – genauer als jede Formel.')}</p>`}</section>
-
-  <div class="sec"><h4>${t('Körpermaße')}</h4><span><button class="link-btn" id="mBf">${t('Körperfett')}</button><button class="link-btn" id="mAdd">${I('plus')}${t('Messen')}</button></span></div>
-  <section class="card">${md.length ? `<div class="grid3 gap">${MEAS.filter(([k]) => lastM[k] != null).map(([k, l]) => { const dlt = firstM[k] != null && md.length > 1 ? lastM[k] - firstM[k] : null;
+  <div class="sec"><h4>${t('Körpermaße')}</h4><span><button class="link-btn" id="mAdd">${I('plus')}${t('Messen')}</button></span></div>
+  <section class="card">${md.some(d => MEAS.some(([k]) => k !== 'bf' && S.measures[d][k] != null)) ? `<div class="grid3 gap">${MEAS.filter(([k]) => k !== 'bf' && lastM[k] != null).map(([k, l]) => { const dlt = firstM[k] != null && md.length > 1 ? lastM[k] - firstM[k] : null;
       return stat(t(l), de(lastM[k], 1), measUnit(k), dlt == null ? '' : signed(dlt, 1)); }).join('')}</div><p class="hint">${t('Zuletzt {a} · Veränderung seit {b}', { a: fmtDate(md.at(-1)), b: fmtDate(md[0]) })}</p>`
     : `<p class="hint flush">${t('Taille, Hüfte, Brust & Co. zeigen Fortschritt, den die Waage nicht sieht.')}</p>`}</section>
 
-  <div class="sec"><h4>${t('Wiegungen')}</h4></div>
-  <section class="card list">${Object.keys(S.weights).sort().reverse().slice(0, 10).map(d => `<button class="row-item" data-wd="${d}"><span class="grow">${fmtDate(d)}</span><span class="sub">${t('Trend')} ${de(trendAt(ws, d), 1)}</span><b class="row-val">${de(S.weights[d], 1)} kg</b></button>`).join('') || `<p class="hint pad">${t('Noch keine Einträge')}</p>`}</section>`;
+  <div class="sec"><h4>${t('Wiegungen')}</h4>${wd.length > 6 ? `<span><button class="link-btn" id="wAll">${ui.allW ? t('Weniger') : t('Alle {n}', { n: wd.length })}</button></span>` : ''}</div>
+  <section class="card list">${wd.slice().reverse().slice(0, ui.allW ? 400 : 6).map(d => `<button class="row-item" data-wd="${d}"><span class="grow">${fmtDate(d)}</span><span class="sub">${t('Trend')} ${de(trendAt(ws, d), 1)}</span><b class="row-val">${de(S.weights[d], 1)} kg</b></button>`).join('') || `<p class="hint pad">${t('Noch keine Einträge')}</p>`}</section>`;
+  v.innerHTML = html;
 
-  $('#ciOpen').onclick = checkinSheet;
+  if ($('#ciOpen')) $('#ciOpen').onclick = checkinSheet;
+  $('#wAdd').onclick = () => weightSheet();
+  $('#bfCam').onclick = () => bfCamera();
+  $('#bfTape').onclick = () => bodyFatSheet();
   $('#mAdd').onclick = () => measureSheet();
-  $('#mBf').onclick = () => bodyFatSheet();
+  if ($('#wAll')) $('#wAll').onclick = () => { ui.allW = !ui.allW; rerender(); };
+  if ($('#enInfo')) $('#enInfo').onclick = checkinSheet;
   $$('[data-cm]', v).forEach(b => b.onclick = () => { ui.chart.metric = b.dataset.cm; $$('[data-cm]', v).forEach(x => x.classList.toggle('on', x === b)); drawChart(); });
   bindSeg(v, 'cRange', r => { ui.chart.range = +r; drawChart(); });
   $$('[data-wd]', v).forEach(el => el.onclick = () => weightSheet(el.dataset.wd));
   drawChart();
+}
+
+// Energy card: measured expenditure (with its uncertainty), split into resting rate and activity, against what was eaten.
+function energyCard() {
+  const est = estimateTDEE(), rr = restingRate(), p = S.profile;
+  const head = `<span class="metric-l">${I('flame')} ${t('Dein Verbrauch pro Tag')}</span>`;
+  if (!est) {
+    const pr = tdeeProgress(), f = p ? computeGoals({ ...p, weight: currentWeight() || p.weight }) : null, k = Math.min(pr.logged, pr.need);
+    return `<section class="card metric" id="enCard">${head}
+      <div class="mini-ring-row" style="margin-top:12px"><div class="ring">${ring(k, pr.need, 64, 7, 'var(--flame)')}<div class="center"><b style="font-size:15px">${k}/${pr.need}</b></div></div>
+      <p class="hint flush grow">${t('Logge etwa zwei Wochen lang dein Essen und wiege dich regelmäßig. Dann berechnet FitScan aus deinen echten Daten, wie viel du wirklich verbrauchst – genauer als jede Formel.')}</p></div>
+      ${f ? `<div class="grid2" style="margin-top:16px">${stat(t('Grundumsatz (Formel)'), de(f.bmr), 'kcal')}${stat(t('Gesamt (Formel)'), '≈ ' + de(f.tdee), 'kcal')}</div>` : ''}</section>`;
+  }
+  const bmr = rr ? Math.min(rr.kcal, est.tdee) : null, act = bmr != null ? est.tdee - bmr : null, max = Math.max(est.tdee, est.avgIn) || 1, bal = est.avgIn - est.tdee;
+  const pct = x => (Math.max(0, x) / max * 100).toFixed(1) + '%';
+  return `<section class="card metric" id="enCard">${head}
+    <div class="metric-v"><span data-count="${est.tdee}">${de(est.tdee)}</span><small>kcal</small><span class="pm">± ${de(Math.round(1.645 * est.se / 10) * 10)}</span></div>
+    <div class="metric-d"><span class="pill acc">${t('gemessen aus {n} Tagen', { n: est.N })}</span><span class="pill">${t('90 %-Bereich {a}–{b}', { a: de(est.lo), b: de(est.hi) })}</span></div>
+    <div class="energy">
+      ${bmr != null ? `<div class="en-row"><span>${t('Verbrauch')}</span><div class="en-bar"><i style="width:${pct(bmr)};background:var(--acc)"></i><i style="width:${pct(act)};background:var(--acc2);opacity:.55"></i></div><b>${de(est.tdee)}</b></div>` : ''}
+      <div class="en-row"><span>${t('Gegessen (Ø)')}</span><div class="en-bar"><i style="width:${pct(est.avgIn)};background:var(--c)"></i></div><b>${de(est.avgIn)}</b></div>
+      ${bmr != null ? `<div class="legend" style="margin-top:2px"><span><i class="dot" style="background:var(--acc)"></i>${t('Grundumsatz')} <b>${de(bmr)}</b></span><span><i class="dot" style="background:var(--acc2);opacity:.55"></i>${t('Alltag & Sport')} <b>${de(act)}</b></span></div>` : ''}
+    </div>
+    <div class="metric-d" style="margin-top:12px"><span class="pill ${bal < -50 ? 'good' : bal > 50 ? 'warn' : ''}">${Math.abs(bal) <= 50 ? t('Ausgeglichen – Gewicht stabil') : t(bal < 0 ? 'Defizit {k} kcal/Tag ≈ {r} kg/Woche' : 'Überschuss {k} kcal/Tag ≈ {r} kg/Woche', { k: de(Math.abs(bal)), r: signed(bal * 7 / 7700, 2) })}</span></div>
+    <details class="explain"><summary>${t('Wie wird das berechnet?')}</summary>
+      <p>${t('In den letzten {n} Tagen hast du im Schnitt {i} kcal gegessen ({l} Tage geloggt) und dein Gewicht hat sich um {c} kg verändert ({w} Wiegungen, Ausgleichsgerade durch alle Werte). 1 kg Körpermasse entspricht etwa 7.700 kcal. Verbrauch = Aufnahme − gespeicherte Energie.', { n: est.N, i: de(est.avgIn), l: est.logged, c: signed(est.change, 2), w: est.weighed })}</p>
+      <p>${rr?.how === 'lean' ? t('Der Grundumsatz (Ruhe, Katch-McArdle) stammt aus deiner Magermasse – dafür nutzt FitScan deinen Körperfettwert.') : t('Der Grundumsatz (Ruhe) ist mit der Mifflin-St-Jeor-Formel geschätzt. Mit einem Körperfettwert wird er genauer.')} ${t('Der Bereich wird enger, je länger und regelmäßiger du loggst und dich wiegst.')}</p></details>
+  </section>`;
 }
 
 function chartOptions() {
@@ -56,11 +122,13 @@ function chartOptions() {
   const sel = (id, opts, val) => `<select class="mini-select" id="${id}">${opts.map(([k, l]) => `<option value="${k}" ${k === val ? 'selected' : ''}>${t(l)}</option>`).join('')}</select>`;
   let html = '';
   if (['weight', 'kcal', 'protein'].includes(C.metric)) html = sel('cType', [['line', 'Linie'], ['bar', 'Balken']], C.type) + sel('cSmooth', [['ema', 'Trend'], ['ma7', '7-Tage-Mittel'], ['none', 'Keine Glättung']], C.smooth);
+  if (C.metric === 'bf') html = sel('cBfm', [['pct', 'Körperfett in %'], ['mass', 'Fett- & Magermasse']], C.bfm || 'pct');
   if (C.metric === 'meas') { const avail = MEAS.filter(([k]) => Object.values(S.measures).some(m => m[k] != null)); if (avail.length && !avail.some(m => m[0] === C.meas)) C.meas = avail[0][0]; html = avail.length ? sel('cMeas', avail, C.meas) : ''; }
   el.innerHTML = html;
   if ($('#cType')) $('#cType').onchange = e => { C.type = e.target.value; drawChart(); };
   if ($('#cSmooth')) $('#cSmooth').onchange = e => { C.smooth = e.target.value; drawChart(); };
   if ($('#cMeas')) $('#cMeas').onchange = e => { C.meas = e.target.value; drawChart(); };
+  if ($('#cBfm')) $('#cBfm').onchange = e => { C.bfm = e.target.value; drawChart(); };
 }
 function smoothArr(arr, mode) {
   if (mode === 'ma7') return arr.map((_, i) => avg(arr.slice(Math.max(0, i - 6), i + 1).filter(x => x != null)));
@@ -85,6 +153,24 @@ function drawChart() {
     if (C.smooth !== 'none') datasets.push({ type: 'line', label: t(C.smooth === 'ema' ? 'Trendgewicht' : '7-Tage-Mittel'), data: trend, borderColor: col.acc, backgroundColor: fade(col.acc), fill: true, borderWidth: 2, pointRadius: 0, tension: .35, spanGaps: true });
     const vals = raw.filter(x => x != null); unit = 'kg'; dec = 1;
     info = vals.length ? t('Min {a} · Max {b} kg · {n} Wiegungen', { a: de(Math.min(...vals), 1), b: de(Math.max(...vals), 1), n: vals.length }) : t('Noch keine Gewichtsdaten in diesem Zeitraum.');
+  } else if (C.metric === 'bf') {
+    // Body fat: % with the camera's confidence band, or fat vs. lean mass in kg (is the loss fat or muscle?)
+    const ws = weightSeries(), bf = days.map(d => S.measures[d]?.bf ?? null), n = bf.filter(x => x != null).length; dec = 1;
+    if (C.bfm === 'mass') {
+      unit = 'kg';
+      const wAt = d => trendAt(ws, d) ?? S.weights[d] ?? currentWeight();
+      datasets = [{ type: 'line', label: t('Fettmasse'), data: days.map((d, i) => bf[i] == null || !wAt(d) ? null : r1(wAt(d) * bf[i] / 100)), borderColor: col.c, backgroundColor: col.c, borderWidth: 2.5, tension: .3, pointRadius: 3.5, spanGaps: true, yAxisID: 'y' },
+        { type: 'line', label: t('Magermasse'), data: days.map((d, i) => bf[i] == null || !wAt(d) ? null : r1(wAt(d) * (1 - bf[i] / 100))), borderColor: col.f, backgroundColor: col.f, borderWidth: 2.5, tension: .3, pointRadius: 3.5, spanGaps: true, yAxisID: 'y2' }];
+      info = n ? t('Fettmasse (links) und Magermasse (rechts) aus Körperfett × Trendgewicht. Sinkt nur die Fettmasse, verlierst du Fett und keine Muskeln.') : t('Noch keine Körperfettwerte in diesem Zeitraum.');
+    } else {
+      unit = '%';
+      const lo = days.map(d => S.measures[d]?.bfci?.[0] ?? (S.measures[d]?.bf != null ? S.measures[d].bf : null)), hi = days.map(d => S.measures[d]?.bfci?.[1] ?? (S.measures[d]?.bf != null ? S.measures[d].bf : null));
+      datasets = [{ type: 'line', label: t('Körperfett'), data: bf, borderColor: col.p, backgroundColor: col.p, borderWidth: 2.5, tension: .3, pointRadius: 4, pointHoverRadius: 6, spanGaps: true }];
+      if (days.some(d => S.measures[d]?.bfci)) datasets.push({ type: 'line', label: '_hi', data: hi, borderWidth: 0, pointRadius: 0, pointHoverRadius: 0, fill: '+1', backgroundColor: col.p + '22', spanGaps: true, tension: .3 },
+        { type: 'line', label: '_lo', data: lo, borderWidth: 0, pointRadius: 0, pointHoverRadius: 0, fill: false, spanGaps: true, tension: .3 });
+      const vals = bf.filter(x => x != null);
+      info = vals.length > 1 ? t('{n} Messungen · {d} % im Zeitraum', { n: vals.length, d: signed(vals.at(-1) - vals[0], 1) }) + (datasets.length > 1 ? ' · ' + t('Fläche = Unsicherheit der Kamera-Schätzung') : '') : vals.length ? t('Eine Messung im Zeitraum – miss regelmäßig, z. B. jede Woche.') : t('Noch keine Körperfettwerte in diesem Zeitraum.');
+    }
   } else if (C.metric === 'kcal' || C.metric === 'protein') {
     const k = C.metric === 'kcal' ? 'kcal' : 'p', c = k === 'kcal' ? col.acc : col.p, raw = days.map(d => isLogged(d) ? r0(totals(d)[k]) : null);
     datasets = [{ type: C.type, label: t(k === 'kcal' ? 'Kalorien' : 'Protein'), data: raw, borderColor: c, backgroundColor: C.type === 'bar' ? c : fade(c), fill: C.type === 'line', borderWidth: 2, borderRadius: 4, maxBarThickness: 18, tension: .3, pointRadius: 0, pointHoverRadius: 4, spanGaps: true }, goalLine(S.goals[k])];
@@ -105,7 +191,7 @@ function drawChart() {
     info = t('Durchschnittliche Kalorien pro Woche im Vergleich zum Ziel.');
   } else if (C.metric === 'tdee') {
     const ws = weightSeries(), step = days.length > 120 ? 7 : 3;
-    datasets = [{ type: 'line', label: t('Verbrauch'), data: days.map(d => daysBetween(d, end) % step ? null : estimateTDEE(d, [28, 21], ws)?.tdee ?? null), borderColor: col.acc, backgroundColor: col.acc, borderWidth: 2, spanGaps: true, tension: .35, pointRadius: 0, pointHoverRadius: 4 },
+    datasets = [{ type: 'line', label: t('Verbrauch'), data: days.map(d => daysBetween(d, end) % step ? null : estimateTDEE(d, [28, 21])?.tdee ?? null), borderColor: col.acc, backgroundColor: col.acc, borderWidth: 2, spanGaps: true, tension: .35, pointRadius: 0, pointHoverRadius: 4 },
       { type: 'line', label: t('Ø Aufnahme 7 Tage'), data: days.map(d => { const l = Array.from({ length: 7 }, (_, i) => addDays(d, -i)).filter(isLogged); return l.length ? r0(avg(l.map(x => totals(x).kcal))) : null; }), borderColor: col.c, backgroundColor: col.c, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: .35, spanGaps: true }];
     unit = 'kcal'; info = t('Geschätzter Verbrauch aus Aufnahme und Trendgewicht (rollierend, 21–28 Tage).');
   } else if (C.metric === 'meas') {
@@ -120,11 +206,12 @@ function drawChart() {
   cv.setAttribute('aria-label', t(METRICS.find(m => m[0] === C.metric)[1]) + ' – ' + info);
   Chart.defaults.font.family = getComputedStyle(document.body).fontFamily; Chart.defaults.font.size = 11;
   chartObj = new Chart(cv, { data: { labels, datasets }, options: { responsive: true, maintainAspectRatio: false, animation: { duration: 300 }, interaction: { mode: 'index', intersect: false },
-    plugins: { legend: { display: datasets.length > 1, position: 'bottom', align: 'start', labels: { color: col.mut, boxWidth: 8, boxHeight: 8, usePointStyle: true, pointStyle: 'circle', padding: 14 } },
+    plugins: { legend: { display: datasets.filter(x => !x.label.startsWith('_')).length > 1, position: 'bottom', align: 'start', labels: { color: col.mut, boxWidth: 8, boxHeight: 8, usePointStyle: true, pointStyle: 'circle', padding: 14, filter: it => !it.text.startsWith('_') } },
       tooltip: { backgroundColor: col.bg, titleColor: col.ink, bodyColor: col.ink, borderColor: col.line, borderWidth: 1, padding: 10, cornerRadius: 10, usePointStyle: true, boxPadding: 4,
-        filter: it => it.parsed.y != null, callbacks: { label: c => ` ${c.dataset.label}: ${de(c.parsed.y, dec)} ${unit}` } } },
+        filter: it => it.parsed.y != null && !it.dataset.label.startsWith('_'), callbacks: { label: c => ` ${c.dataset.label}: ${de(c.parsed.y, dec)} ${unit}` } } },
     scales: { x: { stacked, ticks: { color: col.mut, maxTicksLimit: 6, maxRotation: 0 }, grid: { display: false }, border: { display: false } },
-      y: { stacked, ticks: { color: col.mut, maxTicksLimit: 5 }, grid: { color: col.line }, border: { display: false }, beginAtZero: !['weight', 'meas', 'tdee'].includes(C.metric) } } } });
+      y: { stacked, ticks: { color: col.mut, maxTicksLimit: 5 }, grid: { color: col.line }, border: { display: false }, beginAtZero: !['weight', 'meas', 'tdee', 'bf'].includes(C.metric) },
+      ...(datasets.some(x => x.yAxisID === 'y2') ? { y2: { position: 'right', ticks: { color: col.f, maxTicksLimit: 5 }, grid: { display: false }, border: { display: false } } } : {}) } } });
 }
 
 function measureSheet(d = today()) {
@@ -138,7 +225,7 @@ function measureSheet(d = today()) {
       const o = {}; MEAS.forEach(([k]) => { const x = num($('#ms_' + k).value, 0, 500); if (x > 0) o[k] = x; });
       if (!Object.keys(o).length) return toast(t('Bitte mindestens einen Wert eingeben'));
       const day = $('#msD').value || d, prev = S.measures[day] || {};
-      if (prev.bfm && o.bf === prev.bf) o.bfm = prev.bfm;
+      if (prev.bfm && o.bf === prev.bf) { o.bfm = prev.bfm; if (prev.bfci) o.bfci = prev.bfci; }
       S.measures[day] = o; save(); closeSheet(); rerender(); toast(t('Gespeichert'));
     };
   });

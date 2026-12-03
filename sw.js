@@ -1,7 +1,9 @@
-const V='fitscan-v12', SHELL=['./','index.html','style.css','i18n.js','foods.js','chains.js','icons.js','core.js','ui.js','diary.js','food.js','progress.js','body.js','mfpgrab.js','importer.js','mfp.html','share.js','settings.js','manifest.webmanifest','vendor/chart.umd.min.js','vendor/zxing-reader.min.js','vendor/zxing_reader.wasm','icons/icon-192.png','icons/icon-512.png','icons/icon-180.png'];
+const V='fitscan-v13', ML='fitscan-ml-1', SHELL=['./','index.html','style.css','i18n.js','foods.js','chains.js','icons.js','emoji.js','core.js','ui.js','diary.js','food.js','progress.js','body.js','bodyscan.js','mfpgrab.js','importer.js','mfp.html','share.js','settings.js','manifest.webmanifest','vendor/chart.umd.min.js','vendor/zxing-reader.min.js','vendor/zxing_reader.wasm','icons/icon-192.png','icons/icon-512.png','icons/icon-180.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(SHELL)));self.skipWaiting();});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V&&k!=='fitscan-img').map(k=>caches.delete(k)))));self.clients.claim();});
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V&&k!==ML&&k!=='fitscan-img').map(k=>caches.delete(k)))));self.clients.claim();});
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url); if(e.request.method!=='GET')return;
+ // body-scan model (~25 MB): own cache that survives app updates, fetched once on first use
+ if(u.origin===location.origin&&u.pathname.includes('/vendor/mediapipe/')){e.respondWith(caches.open(ML).then(c=>c.match(e.request,{ignoreSearch:true}).then(r=>r||fetch(e.request).then(res=>{if(res.ok)c.put(e.request,res.clone());return res;}))));return;}
  if(u.origin===location.origin){e.respondWith(caches.match(e.request,{ignoreSearch:true}).then(r=>r||fetch(e.request).then(res=>{const cp=res.clone();caches.open(V).then(c=>c.put(e.request,cp));return res;}).catch(()=>caches.match('index.html'))));return;}
  if(u.hostname==='images.openfoodfacts.org'){e.respondWith(caches.open('fitscan-img').then(c=>c.match(e.request).then(r=>r||fetch(e.request).then(res=>{c.put(e.request,res.clone());return res;}))));}
 });

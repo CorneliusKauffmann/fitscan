@@ -98,18 +98,40 @@ function weightSeries() {
 }
 const trendAt = (series, d) => { const s = series.length ? series[daysBetween(series[0].d, d)] : null; return s?.d === d ? s.t : series.find(x => x.d === d)?.t ?? null; };
 const weeklyRate = series => series.length < 8 ? null : series.at(-1).t - series.at(-8).t;
-function estimateTDEE(end = today(), windows = [28, 21, 14], series = weightSeries()) {
-  if (!series.length) return null;
+// Energy expenditure from real data: what you ate minus what your body stored.
+// The weight change is the least-squares slope through every weigh-in of the window (robust against single
+// heavy or light days); its standard error gives an honest uncertainty range. 7,700 kcal ≈ 1 kg body mass.
+// Days logged at under half the usual intake are treated as incomplete and left out.
+function estimateTDEE(end = today(), windows = [28, 21, 14]) {
+  const allW = Object.keys(S.weights); if (allW.length < 4) return null;
   for (const N of windows) {
-    const start = addDays(end, -N), tS = trendAt(series, start), tE = trendAt(series, end) ?? (end === today() ? series.at(-1).t : null);
-    if (tS == null || tE == null) continue;
-    const days = []; for (let d = addDays(start, 1); d <= end; d = addDays(d, 1)) if (isLogged(d)) days.push(dayTotals(d).kcal);
-    const nW = Object.keys(S.weights).filter(d => d > start && d <= end).length;
-    if (days.length < N * 0.7 || nW < N * 0.4) continue;
-    const avgIn = avg(days);
-    return { tdee: Math.round((avgIn - (tE - tS) * 7700 / N) / 10) * 10, avgIn: Math.round(avgIn), change: tE - tS, N, logged: days.length };
+    const start = addDays(end, -N), kc = [];
+    for (let d = addDays(start, 1); d <= end; d = addDays(d, 1)) if (isLogged(d)) kc.push(dayTotals(d).kcal);
+    const med = kc.length ? [...kc].sort((a, b) => a - b)[kc.length >> 1] : 0, days = kc.filter(k => k >= med * 0.5);
+    const pts = allW.filter(d => d >= start && d <= end).sort().map(d => [daysBetween(start, d), S.weights[d]]);
+    if (days.length < N * 0.7 || pts.length < Math.max(4, N * 0.4) || pts.at(-1)[0] - pts[0][0] < N * 0.6) continue;
+    const n = pts.length, mx = avg(pts.map(p => p[0])), my = avg(pts.map(p => p[1]));
+    const sxx = pts.reduce((a, [x]) => a + (x - mx) ** 2, 0), slope = pts.reduce((a, [x, y]) => a + (x - mx) * (y - my), 0) / sxx;
+    const rss = pts.reduce((a, [x, y]) => a + (y - my - slope * (x - mx)) ** 2, 0), seSlope = Math.sqrt(Math.max(rss / Math.max(1, n - 2), 0.04) / sxx);
+    const avgIn = avg(days), sdIn = Math.sqrt(avg(days.map(k => (k - avgIn) ** 2))), se = 1.25 * Math.hypot(seSlope * 7700, sdIn / Math.sqrt(days.length) * 0.5); // ×1.25: water swings last several days, so neighbouring weigh-ins are not independent
+    const tdee = avgIn - slope * 7700;
+    return { tdee: Math.round(tdee / 10) * 10, avgIn: Math.round(avgIn), change: slope * N, rate: slope * 7, N, logged: days.length, weighed: n,
+      se: Math.round(se), lo: Math.round((tdee - 1.645 * se) / 10) * 10, hi: Math.round((tdee + 1.645 * se) / 10) * 10 };
   }
   return null;
+}
+// How far along the data collection is, for the "not enough data yet" state (target: 14 days).
+function tdeeProgress(end = today()) {
+  let logged = 0, weighed = 0; for (let i = 0; i < 14; i++) { const d = addDays(end, -i); if (isLogged(d)) logged++; if (S.weights[d] != null) weighed++; }
+  return { logged, weighed, need: 14 };
+}
+// Resting metabolic rate: Katch-McArdle from lean mass when a recent body-fat value exists (more accurate for
+// lean or very muscular people), otherwise Mifflin-St Jeor.
+function restingRate(w = weightSeries().at(-1)?.t || S.profile?.weight) {
+  const p = S.profile; if (!p || !w) return null;
+  const bfd = Object.keys(S.measures).filter(k => S.measures[k].bf != null).sort().pop();
+  if (bfd && daysBetween(bfd, today()) <= 120) return { kcal: Math.round(370 + 21.6 * w * (1 - S.measures[bfd].bf / 100)), how: 'lean' };
+  return { kcal: Math.round(10 * w + 6.25 * p.height - 5 * p.age + (p.sex === 'm' ? 5 : -161)), how: 'formula' };
 }
 function insights() {
   const days = n => Array.from({ length: n }, (_, i) => addDays(today(), -i)), g = S.goals;

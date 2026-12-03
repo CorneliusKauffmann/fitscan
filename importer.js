@@ -426,12 +426,16 @@ function applyImport({ W, M, F }, { keep, withFood, label }) {
 // MyFitnessPal entry: Premium users take the official export, everyone else the free weight wizard.
 function mfpStart() {
   importBack = mfpStart;
-  openSheet(`${guideHead('MyFitnessPal', t('Hast du MyFitnessPal Premium?'))}
-    <div class="card list wrap">${navRow('mcFree', 'scale', t('Nein, oder ich weiß es nicht'), t('Gewichtsverlauf kostenlos übertragen – FitScan führt dich Schritt für Schritt durch'))}
-      ${navRow('mcPrem', 'star', t('Ja, ich habe Premium'), t('Alles übertragen: Ernährung, Gewicht und Körpermaße – per Export-Datei'))}</div>
+  openSheet(`${guideHead('MyFitnessPal', t('Wie möchtest du übertragen?'))}
+    <p class="sec-l">${t('Ohne Premium: dein Gewichtsverlauf')}</p>
+    <div class="card list wrap">${navRow('mcPc', 'monitor', t('Mit einem Computer'), t('Am einfachsten: ein Klick am Computer, dann den Code mit dem Handy scannen'))}
+      ${navRow('mcFree', 'scale', t('Nur mit dem iPhone'), t('Ein Assistent in Safari führt dich – etwas mehr Tipparbeit'))}</div>
+    <p class="sec-l">${t('Mit Premium: alles')}</p>
+    <div class="card list wrap">${navRow('mcPrem', 'star', t('Ja, ich habe Premium'), t('Alles übertragen: Ernährung, Gewicht und Körpermaße – per Export-Datei'))}</div>
     <p class="hint">${t('Woran du Premium erkennst: In der MyFitnessPal-App gibt es dann beim Fortschritt oben rechts ein Export-Symbol.')}</p>`, sh => {
     $('#gBack', sh).onclick = importHelpSheet;
     $('#mcFree', sh).onclick = () => mfpFree(0);
+    $('#mcPc', sh).onclick = mfpPc;
     $('#mcPrem', sh).onclick = () => mfpGuide(1);
   });
 }
@@ -495,4 +499,74 @@ async function importFromClipboard() {
     $('#cpBack', sh).onclick = () => mfpFree(1);
     $('#cpGo', sh).onclick = () => { const v = $('#cpIn', sh).value; /^\s*date\s*,\s*weight/i.test(v) ? importOtherApp([csvFile(v)]) : toast(t('Das sind keine Gewichtsdaten von MyFitnessPal')); };
   });
+}
+
+// ---------- Free weight route with a computer ----------
+// pc.html runs the same bookmarklet on a computer (drag it to the bookmarks bar – no editing) and shows the history as
+// animated QR codes; FitScan reads them with the camera. Nothing goes through a server.
+const PC_URL = new URL('pc.html', location.href).href, PC_SHORT = PC_URL.replace(/^https?:\/\//, '');
+function mfpPc() {
+  importBack = mfpPc;
+  openSheet(`${guideHead(t('Mit einem Computer'), t('Am einfachsten · etwa 1 Minute'))}
+    ${guideList([
+      [t('Am Computer diese Seite öffnen'), `<span class="pc-url">${PC_SHORT}</span>`],
+      [t('Den Schritten dort folgen'), t('Einen Knopf in die Lesezeichenleiste ziehen, MyFitnessPal öffnen, auf den Knopf klicken.')],
+      [t('Den Code hier mit der Kamera scannen'), t('Der Computer zeigt deinen Verlauf als Code. Danach siehst du eine Vorschau.')]])}
+    <div class="stack"><button class="btn block big" id="pcScan">${I('scan')}${t('Code scannen')}</button>
+      <button class="btn block secondary" id="pcShare">${I('share')}${t('Link an den Computer schicken')}</button></div>
+    <p class="hint">${t('Tipp: Schick dir den Link per E-Mail oder AirDrop, dann musst du ihn am Computer nicht abtippen.')}</p>`, sh => {
+    $('#gBack', sh).onclick = mfpStart;
+    $('#pcScan', sh).onclick = () => { closeSheet(); qrImport(); };
+    $('#pcShare', sh).onclick = async () => {
+      if (navigator.share) { try { await navigator.share({ title: 'FitScan Export', text: t('Am Computer öffnen:'), url: PC_URL }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+      try { await navigator.clipboard.writeText(PC_URL); toast(t('Link kopiert')); } catch { toast(PC_SHORT); }
+    };
+  });
+}
+// Full-screen QR reader: collects the parts of one transfer, then hands the weights to the normal import preview.
+function qrImport() {
+  zxPrepare();
+  const col = FSW.collector(), el = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'qrscan', className: 'bscan' }));
+  el.innerHTML = `<video id="qrVideo" playsinline muted autoplay></video><div class="qr-frame"></div>
+    <div class="bs-top"><button class="glass-btn" id="qrClose" aria-label="${t('Schließen')}">${I('x')}</button><div class="bs-dots" id="qrDots"></div><span style="width:42px"></span></div>
+    <div class="bs-card"><span class="bs-step" id="qrStep">${t('Code vom Computer')}</span><b id="qrTitle">${t('Kamera auf den Code richten')}</b><span class="bs-msg" id="qrMsg">${t('Etwa 30 cm Abstand, ruhig halten.')}</span></div>`;
+  const c = document.createElement('canvas'), cx = c.getContext('2d', { willReadFrequently: true }), v = $('#qrVideo', el);
+  let stream = null, timer = 0, busy = false, closed = false, wrong = 0;
+  const stop = () => { closed = true; clearInterval(timer); stream?.getTracks().forEach(x => x.stop()); el.remove(); };
+  $('#qrClose', el).onclick = stop;
+  const finish = list => {
+    stop();
+    if (!list?.length) return toast(t('Der Code war beschädigt – bitte nochmal scannen'));
+    navigator.vibrate?.(60);
+    setPending(null);
+    importOtherApp([csvFile('Date,Weight\n' + list.map(x => `${x.d},${x.kg} kg`).join('\n') + '\n')]);
+  };
+  const tick = async () => {
+    if (busy || closed || v.readyState < 2 || !v.videoWidth) return; busy = true;
+    try {
+      const sc = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth * sc); c.height = Math.round(v.videoHeight * sc);
+      cx.drawImage(v, 0, 0, c.width, c.height);
+      const rs = await ZXingWASM.readBarcodes(cx.getImageData(0, 0, c.width, c.height), { formats: ['QRCode'], tryHarder: true, maxNumberOfSymbols: 1 });
+      for (const r of rs) {
+        const res = col.add(r.text);
+        if (!res) { if (++wrong > 2) $('#qrMsg', el).textContent = t('Das ist kein FitScan-Code. Scanne den Code auf der FitScan-Seite am Computer.'); continue; }
+        wrong = 0; el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), 250);
+        $('#qrDots', el).innerHTML = Array.from({ length: res.total }, (_, k) => `<i class="${res.have.includes(k + 1) ? 'done' : ''}"></i>`).join('');
+        $('#qrTitle', el).textContent = res.done ? t('Fertig!') : t('{a} von {b} Teilen', { a: res.got, b: res.total });
+        $('#qrMsg', el).textContent = res.done ? '' : t('Weiter draufhalten – die Codes wechseln von selbst.');
+        if (res.done) return finish(res.list);
+      }
+    } catch (e) { console.warn(e); } finally { busy = false; }
+  };
+  (async () => {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      if (closed) return stream.getTracks().forEach(x => x.stop());
+      v.srcObject = stream; await v.play().catch(() => {});
+      timer = setInterval(tick, 180);
+    } catch (e) {
+      $('#qrTitle', el).textContent = t('Das hat nicht geklappt');
+      $('#qrMsg', el).textContent = e.name === 'NotAllowedError' ? t('Kein Kamerazugriff. Erlaube die Kamera in den iPhone-Einstellungen für FitScan bzw. Safari und versuche es nochmal.') : t('Keine Kamera gefunden.');
+    }
+  })();
 }

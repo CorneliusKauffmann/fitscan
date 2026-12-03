@@ -4,50 +4,61 @@ const dayLabel = d => d === today() ? t('Heute') : d === addDays(today(), -1) ? 
 const MACROS = [['p', 'Protein'], ['c', 'Kohlenhydrate'], ['f', 'Fett']];
 const entryLabel = e => e.quick ? t('Schnelleintrag') : tFood(e.label || r0(e.g) + ' g');
 
+const MEAL_IC = { breakfast: 'sunrise', lunch: 'sun', dinner: 'moon', snacks: 'apple' };
 function renderDiary(v) {
-  const d = ui.date, tt = dayTotals(d), g = S.goals, rest = g.kcal - tt.kcal, es = S.entries[d] || [], st = streak();
+  const d = ui.date, tt = dayTotals(d), g = S.goals, rest = g.kcal - tt.kcal, es = S.entries[d] || [], st = streak(), over = rest < 0;
   $('#pageTitle').textContent = [today(), addDays(today(), -1), addDays(today(), 1)].includes(d) ? dayLabel(d) : t('Tagebuch');
   $('#pageSub').textContent = fmtLong(d);
-  if (d !== today()) topAction(t('Heute'), () => { ui.date = today(); render(); });
+  if (d !== today()) topAction(t('Heute'), () => { ui.date = today(); render(true); });
 
+  // Week strip: every day carries a small ring – how full that day was.
   const mon = addDays(d, -((new Date(d + 'T12:00:00').getDay() + 6) % 7));
   const week = Array.from({ length: 7 }, (_, i) => addDays(mon, i));
   let html = `<nav class="week"><button class="wk-nav" id="wkPrev" aria-label="${t('Vorherige Woche')}">${I('chevL')}</button>
-    ${week.map(x => `<button class="wd${x === d ? ' on' : ''}${x === today() ? ' today' : ''}" data-day="${x}"><span class="wd-l">${new Date(x + 'T12:00:00').toLocaleDateString(LOC(), { weekday: 'narrow' })}</span><span class="wd-n">${+x.slice(8)}</span><i class="${isLogged(x) ? 'on' : ''}"></i></button>`).join('')}
+    ${week.map(x => { const k = isLogged(x) ? dayTotals(x).kcal : 0;
+      return `<button class="wd${x === d ? ' on' : ''}${x === today() ? ' today' : ''}${x > today() ? ' future' : ''}" data-day="${x}"><span class="wd-l">${new Date(x + 'T12:00:00').toLocaleDateString(LOC(), { weekday: 'short' }).replace('.', '').slice(0, 2)}</span><span class="wd-n">${ring(k, g.kcal, 36, 3, 'var(--acc)', { over: 'var(--c)' })}${+x.slice(8)}</span></button>`; }).join('')}
     <button class="wk-nav" id="wkNext" aria-label="${t('Nächste Woche')}">${I('chevR')}</button></nav>`;
 
-  if (!S.profile) html += `<button class="card banner" id="setupBanner"><span class="banner-ic">${I('target')}</span><span class="grow"><b>${t('Ziele festlegen')}</b><span class="sub">${t('Persönliche Kalorien- und Makroziele in einer Minute')}</span></span>${I('chevR', 'chev')}</button>`;
-  else if (d === today() && checkinDue()) html += `<button class="card banner" id="ciBanner"><span class="banner-ic">${I('calendar')}</span><span class="grow"><b>${t('Wöchentlicher Check-in')}</b><span class="sub">${t('Ziele an deinen echten Verbrauch anpassen')}</span></span>${I('chevR', 'chev')}</button>`;
-  if (d === today() && importPending()) html += `<div class="card banner"><button class="banner-main" id="imBanner"><span class="banner-ic">${I('download')}</span><span class="grow"><b>${t('MyFitnessPal-Import fortsetzen')}</b><span class="sub">${importResumeText(importPending())}</span></span></button><button class="icon-plain" id="imBannerX" aria-label="${t('Schließen')}">${I('x')}</button></div>`;
-  else if (d === today() && backupDue()) html += `<div class="card banner"><button class="banner-main" id="bkBanner"><span class="banner-ic">${I('download')}</span><span class="grow"><b>${t('Backup sichern')}</b><span class="sub">${t('Deine Daten liegen nur auf diesem Gerät. Sichere sie in iCloud Drive – dauert 10 Sekunden.')}</span></span></button><button class="icon-plain" id="bkBannerX" aria-label="${t('Später')}">${I('x')}</button></div>`;
+  // Hero: kcal left on the blue gradient (warm when over the goal)
+  html += `<section class="hero${over ? ' over' : ''}" id="sum" role="button" tabindex="0" aria-label="${t('Tagesdetails')}">
+    <div class="hero-top"><div class="ring">${ring(tt.kcal, g.kcal, 148, 13, '#fff', { track: 'rgba(255,255,255,.22)', over: '#fff' })}<div class="center"><span class="big" data-count="${Math.round(Math.abs(rest))}">${de(Math.abs(rest))}</span><span class="sub">${over ? t('kcal drüber') : t('kcal übrig')}</span></div></div>
+    <div class="hero-side"><div class="hs"><span>${t('Gegessen')}</span><b><span data-count="${Math.round(tt.kcal)}">${de(tt.kcal)}</span><small>kcal</small></b></div>
+      <div class="hs"><span>${t('Ziel')}</span><b>${de(g.kcal)}<small>kcal</small></b></div>
+      ${st ? `<div class="hs"><span>${t('Serie')}</span><b>${I('flame')} ${t(st === 1 ? '{n} Tag' : '{n} Tage', { n: st })}</b></div>` : ''}</div></div>
+    <div class="hero-foot"><span>${es.length ? t('{n} Einträge', { n: es.length }) : t('Noch nichts eingetragen')}</span><span>${t('Details')} ${I('chevR')}</span></div></section>`;
 
-  const mrow = (k, l) => { const over = tt[k] > g[k] * 1.05;
-    return `<div class="mrow"><div class="lbl"><span>${t(l)}</span><span class="val${over ? ' over' : ''}"><b>${r0(tt[k])}</b> / ${g[k]} g</span></div><div class="bar"><i style="width:${Math.min(100, g[k] ? tt[k] / g[k] * 100 : 0)}%;background:var(--${k})"></i></div></div>`; };
-  html += `<section class="card summary" id="sum" role="button" tabindex="0">
-    <div class="sum-top"><div class="ring">${ring(tt.kcal, g.kcal, 140, 13)}<div class="center"><span class="big">${de(Math.abs(rest))}</span><span class="sub">${rest >= 0 ? t('kcal übrig') : t('kcal drüber')}</span></div></div>
-    <div class="macros">${MACROS.map(([k, l]) => mrow(k, l)).join('')}</div></div>
-    <div class="sum-foot"><span>${t('{a} von {b} kcal', { a: de(tt.kcal), b: de(g.kcal) })}</span>${st ? `<span class="streak" title="${t('Tage in Folge geloggt')}">${I('flame')}${st}</span>` : ''}<span class="grow"></span><span class="link">${t('Details')}${I('chevR')}</span></div></section>`;
+  // Macros as three small rings
+  html += `<div class="macro-trio">${MACROS.map(([k, l]) => { const ov = tt[k] > g[k] * 1.05;
+    return `<div class="mt${ov ? ' over' : ''}"><div class="ring">${ring(tt[k], g[k], 52, 6, `var(--${k})`, { over: `var(--${k})` })}<div class="center"><b>${g[k] ? Math.round(tt[k] / g[k] * 100) : 0}%</b></div></div>
+      <span class="mt-l">${t(l)}</span><span class="mt-v"><b>${r0(tt[k])}</b> / ${g[k]} g</span></div>`; }).join('')}</div>`;
+
+  // One nudge at a time, most important first
+  if (!S.profile) html += `<button class="card banner" id="setupBanner"><span class="banner-ic">${I('target')}</span><span class="grow"><b>${t('Ziele festlegen')}</b><span class="sub">${t('Persönliche Kalorien- und Makroziele in einer Minute')}</span></span>${I('chevR', 'chev')}</button>`;
+  else if (d === today() && importPending()) html += `<div class="card banner"><button class="banner-main" id="imBanner"><span class="banner-ic">${I('download')}</span><span class="grow"><b>${t('MyFitnessPal-Import fortsetzen')}</b><span class="sub">${importResumeText(importPending())}</span></span></button><button class="icon-plain" id="imBannerX" aria-label="${t('Schließen')}">${I('x')}</button></div>`;
+  else if (d === today() && checkinDue()) html += `<button class="card banner" id="ciBanner"><span class="banner-ic">${I('calendar')}</span><span class="grow"><b>${t('Wöchentlicher Check-in')}</b><span class="sub">${t('Ziele an deinen echten Verbrauch anpassen')}</span></span>${I('chevR', 'chev')}</button>`;
+  else if (d === today() && backupDue()) html += `<div class="card banner"><button class="banner-main" id="bkBanner"><span class="banner-ic">${I('download')}</span><span class="grow"><b>${t('Backup sichern')}</b><span class="sub">${t('Deine Daten liegen nur auf diesem Gerät. Sichere sie in iCloud Drive – dauert 10 Sekunden.')}</span></span></button><button class="icon-plain" id="bkBannerX" aria-label="${t('Später')}">${I('x')}</button></div>`;
 
   if (!es.length && isLogged(addDays(d, -1))) html += `<button class="btn secondary block" id="copyDay">${I('undo')}${t('Ganzen Tag von gestern kopieren')}</button>`;
 
   for (const [id, name] of MEALS) {
     const me = es.filter(e => e.meal === id), kc = me.reduce((a, e) => a + nutr(e.food, e.g).kcal, 0);
-    const canCopy = !me.length && (S.entries[addDays(d, -1)] || []).some(e => e.meal === id);
-    html += `<section class="card meal"><header class="card-h"><h3>${t(name)}</h3><span class="card-v">${me.length ? de(kc) + ' kcal' : ''}</span></header>
+    const y = (S.entries[addDays(d, -1)] || []).filter(e => e.meal === id), canCopy = !me.length && y.length;
+    html += `<section class="card meal"><header class="meal-h"><span class="meal-ic ${id}">${I(MEAL_IC[id])}</span><div class="grow"><h3>${t(name)}</h3><span class="sub">${me.length ? `<b class="kc">${de(kc)} kcal</b> · ${t(me.length === 1 ? '1 Eintrag' : '{n} Einträge', { n: me.length })}` : t('Noch leer')}</span></div>
+      ${me.length ? `<button class="icon-plain" data-share="${id}" aria-label="${t('Teilen')}" title="${t('Teilen')}">${I('share')}</button>` : ''}<button class="add-fab" data-add="${id}" aria-label="${t('{m} hinzufügen', { m: t(name) })}">${I('plus')}</button></header>
       ${me.length ? `<div class="list">${me.map(entryRow).join('')}</div>` : ''}
-      <footer class="meal-f"><button class="link-btn" data-add="${id}">${I('plus')}${t('Hinzufügen')}</button>${canCopy ? `<button class="link-btn quiet" data-copy="${id}">${t('Wie gestern')}</button>` : ''}<span class="grow"></span>
-      ${me.length ? `<button class="icon-plain" data-share="${id}" aria-label="${t('Teilen')}" title="${t('Teilen')}">${I('share')}</button>` : ''}<button class="icon-plain" data-quick="${id}" aria-label="${t('Schnelleintrag')}" title="${t('Schnelleintrag')}">${I('zap')}</button><button class="icon-plain" data-mscan="${id}" aria-label="${t('Scannen')}" title="${t('Scannen')}">${I('scan')}</button></footer></section>`;
+      ${canCopy ? `<div class="meal-copy"><button class="chip" data-copy="${id}">${I('undo')} ${t('Wie gestern')} · ${de(y.reduce((a, e) => a + nutr(e.food, e.g).kcal, 0))} kcal</button></div>` : ''}</section>`;
   }
 
   if (S.settings.showWater) html += waterCard(d);
   const w = S.weights[d], lastW = Object.keys(S.weights).filter(x => x < d).sort().pop();
-  html += `<button class="card row-card" id="dWeight"><span class="row-ic">${I('scale')}</span><span class="grow"><span class="nm">${t('Gewicht')}</span><span class="sub">${w ? fmtDate(d) : lastW ? t('Zuletzt {w} kg', { w: de(S.weights[lastW], 1) }) : t('Morgens nüchtern wiegen')}</span></span><span class="row-val${w ? '' : ' acc'}">${w ? de(w, 1) + ' kg' : t('Eintragen')}</span>${I('chevR', 'chev')}</button>`;
+  const ws = weightSeries(), spark = sparkline(ws.filter(x => x.d <= d).slice(-21).map(x => x.t), { w: 90, h: 34, pad: 3, fill: false });
+  html += `<button class="card row-card" id="dWeight"><span class="row-ic">${I('scale')}</span><span class="grow"><span class="nm">${t('Gewicht')}</span><span class="sub">${w ? t('Trend {t} kg', { t: de(trendAt(ws, d), 1) }) : lastW ? t('Zuletzt {w} kg', { w: de(S.weights[lastW], 1) }) : t('Morgens nüchtern wiegen')}</span></span>${spark ? spark.replace('class="spark"', 'class="spark" style="width:90px;height:34px"') : ''}<span class="row-val${w ? '' : ' acc'}">${w ? `<b>${de(w, 1)}</b> kg` : t('Eintragen')}</span>${I('chevR', 'chev')}</button>`;
   if (S.settings.showFasting || S.fast) html += `<section class="card" id="fastCard">${fastHtml()}</section>`;
   v.innerHTML = html;
 
   $('#wkPrev').onclick = () => { ui.date = addDays(d, -7); render(); };
   $('#wkNext').onclick = () => { ui.date = addDays(d, 7); render(); };
-  $$('[data-day]', v).forEach(b => b.onclick = () => { ui.date = b.dataset.day; render(); });
+  $$('[data-day]', v).forEach(b => b.onclick = () => { ui.date = b.dataset.day; render(true); });
   if ($('#setupBanner')) $('#setupBanner').onclick = () => onboarding(1);
   if ($('#ciBanner')) $('#ciBanner').onclick = checkinSheet;
   if ($('#imBanner')) { $('#imBanner').onclick = resumeImport; $('#imBannerX').onclick = () => { setPending(null); rerender(); }; }
@@ -57,9 +68,7 @@ function renderDiary(v) {
   if ($('#copyDay')) $('#copyDay').onclick = () => copyEntries(S.entries[addDays(d, -1)], d);
   $$('[data-add]', v).forEach(b => b.onclick = () => go('library', { targetMeal: b.dataset.add, query: '' }));
   $$('[data-copy]', v).forEach(b => b.onclick = () => copyEntries((S.entries[addDays(d, -1)] || []).filter(e => e.meal === b.dataset.copy), d));
-  $$('[data-quick]', v).forEach(b => b.onclick = () => quickAddSheet(b.dataset.quick));
   $$('[data-share]', v).forEach(b => b.onclick = () => shareMeal(d, b.dataset.share));
-  $$('[data-mscan]', v).forEach(b => b.onclick = () => { ui.targetMeal = b.dataset.mscan; openScanner(); });
   $$('[data-eid]', v).forEach(el => el.onclick = () => { const e = es.find(x => x.id === el.dataset.eid); if (!e) return; e.quick ? quickAddSheet(e.meal, e) : foodSheet(e.food, { entry: e, date: d }); });
   $('#dWeight').onclick = () => weightSheet(d);
   if (S.settings.showWater) bindWater(d);
@@ -83,7 +92,7 @@ function deleteEntry(date, e) {
 // ---------- Water ----------
 function waterCard(d) {
   const ml = S.water[d] || 0, goal = S.settings.waterGoal, gl = S.settings.glass, n = Math.min(30, Math.max(1, Math.ceil(goal / gl))), filled = Math.round(ml / gl);
-  return `<section class="card water"><header class="card-h"><h3>${t('Wasser')}</h3><span class="card-v">${de(ml / 1000, 2)} / ${de(goal / 1000, 1)} L</span></header>
+  return `<section class="card water"><header class="card-h"><h3>${I('drop')} ${t('Wasser')}</h3><span class="card-v"><b>${de(ml / 1000, 2)}</b> / ${de(goal / 1000, 1)} L</span></header>
     <div class="water-row"><button class="round-btn" id="wMinus" aria-label="− ${gl} ml">${I('minus')}</button>
     <div class="segs">${Array.from({ length: n }, (_, i) => `<button class="${i < filled ? 'on' : ''}" data-gi="${i}" aria-label="${t('Glas')} ${i + 1}"></button>`).join('')}</div>
     <button class="round-btn fill" id="wPlus" aria-label="+ ${gl} ml">${I('plus')}</button></div></section>`;

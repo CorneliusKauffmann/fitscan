@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FitScan Export</title>
+<meta name="theme-color" content="#2563eb">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+:root { --bg: #f3f5f9; --card: #fff; --txt: #101828; --mut: #667085; --sep: #e4e7ee; --acc: #2563eb; --acc-soft: #e8effd; --ok: #16a34a; --ok-soft: #e7f6ec;
+  --grad: linear-gradient(140deg, #1d4ed8 0%, #2563eb 46%, #4a8bff 100%); --shadow: 0 1px 2px rgba(16,24,40,.04), 0 10px 28px -12px rgba(16,24,40,.14); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--txt); font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+header { background: var(--grad); color: #fff; padding: 22px 28px; display: flex; align-items: center; gap: 14px; }
+header img { width: 44px; height: 44px; border-radius: 11px; }
+header b { display: block; font-size: 20px; } header span { opacity: .85; font-size: 15px; }
+main { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
+h1 { font-size: 30px; letter-spacing: -.02em; margin: 0 0 6px; } .lead { color: var(--mut); margin: 0 0 22px; }
+.steps { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; counter-reset: s; }
+.steps > li { counter-increment: s; display: flex; gap: 16px; background: var(--card); border-radius: 20px; padding: 20px 22px; box-shadow: var(--shadow); }
+.steps > li::before { content: counter(s); flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--grad); color: #fff; font-weight: 750; display: grid; place-items: center; }
+.steps b.t { display: block; font-size: 18px; margin-bottom: 4px; }
+.small { color: var(--mut); font-size: 15px; }
+kbd { font: 600 14px ui-monospace, Menlo, Consolas, monospace; background: var(--acc-soft); color: var(--acc); border-radius: 6px; padding: 2px 7px; }
+.bm { display: inline-flex; align-items: center; gap: 10px; margin: 12px 0 6px; padding: 14px 22px; border-radius: 14px; background: var(--grad); color: #fff; font-weight: 700; font-size: 18px; text-decoration: none; cursor: grab; box-shadow: 0 14px 32px -12px rgba(37,99,235,.6); }
+.bm::before { content: "✋"; }
+.btn { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 12px 20px; border-radius: 12px; background: var(--acc-soft); color: var(--acc); font-weight: 650; text-decoration: none; border: 0; font-size: 16px; cursor: pointer; }
+.note { background: #fff7ed; color: #9a3412; border-radius: 16px; padding: 14px 18px; margin: 0 0 18px; }
+.xfer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+@media (max-width: 760px) { .xfer { grid-template-columns: 1fr; } }
+.qrcard { background: #fff; border-radius: 26px; padding: 26px; box-shadow: var(--shadow); text-align: center; }
+#qr svg { width: 100%; max-width: 440px; height: auto; display: block; margin: 0 auto; image-rendering: pixelated; }
+.dots { display: flex; justify-content: center; gap: 8px; margin: 16px 0 4px; flex-wrap: wrap; }
+.dots i { width: 10px; height: 10px; border-radius: 5px; background: var(--sep); transition: width .25s, background .25s; }
+.dots i.on { width: 28px; background: var(--acc); }
+.sum { display: flex; gap: 12px; flex-wrap: wrap; margin: 0 0 18px; }
+.sum span { background: var(--card); border-radius: 14px; padding: 10px 14px; box-shadow: var(--shadow); font-size: 15px; color: var(--mut); }
+.sum b { color: var(--txt); font-size: 18px; display: block; }
+.ctl { margin-top: 10px; display: flex; gap: 8px; justify-content: center; }
+.toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: rgba(20,20,20,.92); color: #fff; padding: 12px 20px; border-radius: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90%; }
+.toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header><img src="icons/icon-192.png" alt=""><div><b>FitScan Export</b><span>Gewichtsverlauf von MyFitnessPal aufs Handy</span></div></header>
+<main id="app"></main>
+<div class="toast" id="toast"></div>
+<script src="vendor/qrcode.js"></script>
+<script src="mfpgrab.js"></script>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const toast = s => { const t = $('#toast'); t.textContent = s; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 3200); };
+const fmt = d => d.split('-').reverse().join('.');
+const EN = !/^de\b/i.test(navigator.language || 'de'), L = (de, en) => EN ? en : de;
+const mac = /Mac/.test(navigator.platform), phone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+// The button was clicked here instead of being dragged: the bookmarklet calls this on non-MyFitnessPal pages.
+window.fitscanBookmarkOk = () => toast(L('Nicht klicken – ziehen: Maustaste auf dem Knopf gedrückt halten und nach oben in die Lesezeichenleiste ziehen.', 'Don’t click – drag: hold the mouse button on it and drag it up into the bookmarks bar.'));
+
+function setup() {
+  $('#app').innerHTML = `
+    ${phone ? `<p class="note">${L('<b>Diese Seite ist für den Computer.</b> Öffne sie dort im Browser (Chrome, Edge, Safari oder Firefox). Auf dem Handy führt dich die FitScan-App.', '<b>This page is for a computer.</b> Open it there in a browser (Chrome, Edge, Safari or Firefox). On the phone, the FitScan app guides you.')}</p>` : ''}
+    <h1>${L('In 1 Minute vom Computer aufs Handy', 'From computer to phone in 1 minute')}</h1>
+    <p class="lead">${L('Ohne Premium, ohne Passwort-Eingabe: Ein Lesezeichen liest deinen Verlauf auf MyFitnessPal, dein Handy scannt ihn hier vom Bildschirm.', 'No Premium, no password typing: a bookmark reads your history on MyFitnessPal, your phone scans it off this screen.')}</p>
+    <ol class="steps">
+      <li><div><b class="t">${L('Diesen Knopf in die Lesezeichenleiste ziehen', 'Drag this button to the bookmarks bar')}</b>
+        <a class="bm" id="bm" href="#">FitScan Export</a>
+        <div class="small">${L('Mit gedrückter Maustaste nach oben ziehen, bis er in der Leiste unter der Adresszeile liegt. Keine Leiste zu sehen?', 'Hold the mouse button and drag it up into the bar below the address bar. No bar visible?')} <kbd>${mac ? '⌘' : L('Strg', 'Ctrl')}</kbd> + <kbd>${mac ? '⇧' : L('Umschalt', 'Shift')}</kbd> + <kbd>B</kbd>${L(' drücken.', '.')}</div></div></li>
+      <li><div><b class="t">${L('MyFitnessPal öffnen und anmelden', 'Open MyFitnessPal and log in')}</b>
+        <a class="btn" href="https://www.myfitnesspal.com/" target="_blank" rel="noopener">${L('MyFitnessPal öffnen', 'Open MyFitnessPal')} ↗</a></div></li>
+      <li><div><b class="t">${L('Dort oben in der Leiste auf „FitScan Export“ klicken', 'Click “FitScan Export” in the bar up there')}</b>
+        <div class="small">${L('Ein Fenster liest deinen ganzen Gewichtsverlauf – das dauert ein paar Sekunden.', 'A window reads your whole weight history – it takes a few seconds.')}</div></div></li>
+      <li><div><b class="t">${L('„Aufs Handy übertragen“ klicken und mit FitScan scannen', 'Click “Aufs Handy übertragen” (send to phone) and scan with FitScan')}</b>
+        <div class="small">${L('Auf dem Handy: FitScan › Profil › Aus anderer App importieren › MyFitnessPal › „Mit einem Computer“ › „Code scannen“.', 'On the phone: FitScan › Profile › Import from another app › MyFitnessPal › “With a computer” › “Scan code”.')}</div></div></li>
+    </ol>`;
+  $('#bm').href = MFP_BOOKMARKLET;
+}
+
+function transfer(csv) {
+  const list = FSW.fromCsv(csv);
+  if (!list.length) { setup(); toast(L('In dem Link waren keine Gewichtsdaten.', 'This link contained no weight data.')); return; }
+  const parts = FSW.parts(FSW.encode(list)), last = list[list.length - 1];
+  let i = 0, ms = 900, timer = 0;
+  $('#app').innerHTML = `
+    <h1>${L('Jetzt mit dem Handy scannen', 'Now scan with your phone')}</h1>
+    <p class="lead">${L('Deine Daten bleiben auf deinen Geräten – sie stehen nur in diesem Code, nicht auf einem Server.', 'Your data stays on your devices – it is only in this code, not on a server.')}</p>
+    <div class="sum"><span><b>${list.length}</b>${L('Gewichtseinträge', 'weigh-ins')}</span><span><b>${fmt(list[0].d)} – ${fmt(last.d)}</b>${L('Zeitraum', 'period')}</span><span><b>${last.kg.toFixed(1).replace('.', ',')} kg</b>${L('zuletzt', 'latest')}</span></div>
+    <div class="xfer">
+      <div class="qrcard"><div id="qr"></div><div class="dots">${parts.map(() => '<i></i>').join('')}</div>
+        <div class="small" id="qrN"></div>
+        <div class="ctl"><button class="btn" id="slow">${L('Langsamer', 'Slower')}</button></div></div>
+      <ol class="steps">
+        <li><div><b class="t">${L('FitScan auf dem Handy öffnen', 'Open FitScan on your phone')}</b><div class="small">${L('Profil › Aus anderer App importieren › MyFitnessPal › „Mit einem Computer“', 'Profile › Import from another app › MyFitnessPal › “With a computer”')}</div></div></li>
+        <li><div><b class="t">${L('„Code scannen“ tippen', 'Tap “Scan code”')}</b><div class="small">${L('Das Handy ruhig auf diesen Code halten, etwa 30 cm entfernt.', 'Hold the phone steady on this code, about 30 cm away.')}</div></div></li>
+        <li><div><b class="t">${L(`Warten, bis alle ${parts.length} Teile da sind`, `Wait until all ${parts.length} parts are in`)}</b><div class="small">${L('Die Codes wechseln automatisch. FitScan zeigt dir dann eine Vorschau zum Übernehmen.', 'The codes change automatically. FitScan then shows you a preview to import.')}</div></div></li>
+      </ol>
+    </div>`;
+  const draw = () => {
+    const q = qrcode(0, 'M'); q.addData(parts[i], 'Alphanumeric'); q.make();
+    $('#qr').innerHTML = q.createSvgTag({ cellSize: 6, margin: 4, scalable: true });
+    document.querySelectorAll('.dots i').forEach((d, k) => d.classList.toggle('on', k === i));
+    $('#qrN').textContent = parts.length > 1 ? L(`Teil ${i + 1} von ${parts.length}`, `Part ${i + 1} of ${parts.length}`) : '';
+  };
+  const run = () => { clearInterval(timer); if (parts.length > 1) timer = setInterval(() => { i = (i + 1) % parts.length; draw(); }, ms); };
+  $('#slow').onclick = () => { ms = Math.min(3000, ms + 600); run(); toast(L('Wechselt jetzt alle ' + (ms / 1000).toFixed(1).replace('.', ',') + ' s', 'Now changes every ' + (ms / 1000).toFixed(1) + ' s')); };
+  if (parts.length < 2) $('#slow').remove();
+  draw(); run();
+  window.fswParts = parts; // for tests
+}
+
+const h = new URLSearchParams(location.hash.slice(1));
+h.get('w') ? transfer(h.get('w')) : setup();
+</script>
+</body>
+</html>

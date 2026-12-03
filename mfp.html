@@ -70,8 +70,9 @@ const MENU = k(ICON.menu), SHARE = k(ICON.share), BOOK = k(ICON.book), NAME = k(
 // Where bookmarks live differs between iOS versions and Safari layouts, so name every way in.
 const OPENBM = L(`${MENU} antippen, im Menü <b>nach unten scrollen</b> › <b>„Lesezeichen“</b>.<div class="small">Steht es dort nicht: neuen Tab öffnen und dort auf „Lesezeichen anzeigen“ bzw. ${BOOK} tippen. Ältere iPhones: ${BOOK} unten.</div>`,
   `Tap ${MENU}, <b>scroll down</b> in the menu › <b>“Bookmarks”</b>.<div class="small">Not there? Open a new tab and tap “Show Bookmarks” or ${BOOK}. Older iPhones: ${BOOK} at the bottom.</div>`);
-const RUNBM = L(`Tippe oben bzw. unten in die <b>Adressleiste</b>, schreib <b>FitScan Export</b> und tippe in der Liste auf das Lesezeichen ${NAME}.<div class="small">Oder über die Lesezeichen-Liste: ${NAME} einfach antippen.</div>`,
-  `Tap the <b>address bar</b>, type <b>FitScan Export</b> and tap the bookmark ${NAME} in the list.<div class="small">Or from the bookmarks list: just tap ${NAME}.</div>`);
+// Safari blocks scripts started from the address bar ("Skript kann nicht ausgeführt werden"); only the bookmarks list runs them.
+const RUNBM = L(`Öffne die Lesezeichen (${MENU} › nach unten scrollen › <b>„Lesezeichen“</b>) und tippe dort auf ${NAME}.<div class="small"><b>Nicht über die Adressleiste</b> – von dort blockiert Safari das Skript („Skript kann nicht ausgeführt werden“).</div>`,
+  `Open the bookmarks (${MENU} › scroll down › <b>“Bookmarks”</b>) and tap ${NAME} there.<div class="small"><b>Not via the address bar</b> – Safari blocks the script from there (“Script can’t be run”).</div>`);
 const KEY = 'fitscan.mfpHelper', TOTAL = 5;
 let st = {}; try { st = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };

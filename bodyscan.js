@@ -1,0 +1,419 @@
+'use strict';
+/* FitScan – body scan: body-fat estimate from four camera photos (front, side, back, side), fully on the device.
+   MediaPipe Pose (vendored, loaded only when the scan opens) finds the body and its outline. From the outline,
+   scaled by the body height in the profile, come the widths (front/back) and depths (sides) of neck, waist and
+   hip; ellipse circumferences of those feed the U.S. Navy formula, Relative Fat Mass and the BMI formula.
+   A Monte-Carlo run over the measurement errors plus each formula's known error gives the confidence range.
+   No photo is stored or sent anywhere. */
+const BS = (() => {
+  const BASE = 'vendor/mediapipe/', MODEL = 'pose_landmarker_full.task';
+  let lmk = null, loading = null;
+  const abs = f => new URL(BASE + f, location.href).href;
+  const loadScript = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('script ' + src)); document.head.appendChild(s); });
+  function load() {
+    if (lmk) return Promise.resolve(lmk);
+    return loading ||= (async () => {
+      if (!window.Vision) await loadScript(abs('vision_bundle.js'));
+      const fs = { wasmLoaderPath: abs('vision_wasm_internal.js'), wasmBinaryPath: abs('vision_wasm_internal.wasm') };
+      const opts = delegate => ({ baseOptions: { modelAssetPath: abs(MODEL), delegate }, runningMode: 'IMAGE', numPoses: 1, outputSegmentationMasks: true,
+        minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
+      // CPU on purpose: same results on every device (the GPU path differs between WebGL drivers).
+      lmk = await Vision.PoseLandmarker.createFromOptions(fs, opts('CPU'));
+      return lmk;
+    })().catch(e => { loading = null; throw e; });
+  }
+  // One frame → landmarks (normalized 0…1) and the person mask (copied, the model reuses its buffers).
+  function detect(src, withMask = true) {
+    const r = lmk.detect(src), lm = r.landmarks?.[0] || null; let out = null;
+    if (lm) {
+      out = { lm: lm.map(p => ({ x: p.x, y: p.y, v: p.visibility ?? 1 })) };
+      const m = r.segmentationMasks?.[0];
+      if (withMask && m) Object.assign(out, { mask: m.getAsFloat32Array().slice(), w: m.width, h: m.height });
+    }
+    r.segmentationMasks?.forEach(m => m.close()); r.close?.();
+    return out;
+  }
+
+  // ---------- Live checks (landmarks only) ----------
+  const L = { nose: 0, earL: 7, earR: 8, mouthL: 9, mouthR: 10, shL: 11, shR: 12, elL: 13, elR: 14, wrL: 15, wrR: 16, hipL: 23, hipR: 24, kneeL: 25, kneeR: 26, anL: 27, anR: 28, heelL: 29, heelR: 30 };
+  const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  // view: 'front' | 'side'. Returns { ok, code } – code names the first thing to fix.
+  function check(f, view, aspect) {
+    if (!f) return { ok: false, code: 'none' };
+    const p = f.lm, sh = mid(p[L.shL], p[L.shR]), hip = mid(p[L.hipL], p[L.hipR]), an = mid(p[L.anL], p[L.anR]);
+    const top = Math.min(p[L.nose].y, p[L.earL].y, p[L.earR].y), foot = Math.max(p[L.heelL].y, p[L.heelR].y, p[L.anL].y, p[L.anR].y);
+    const vis = [[L.shL, L.shR], [L.hipL, L.hipR], [L.anL, L.anR]].every(([a, b]) => Math.max(p[a].v, p[b].v) > 0.4);
+    if (!vis || foot > 0.985) return { ok: false, code: 'feet' };
+    if (top < 0.06) return { ok: false, code: 'head' };
+    const span = foot - top;
+    if (span > 0.86) return { ok: false, code: 'tooClose' };
+    if (span < 0.45) return { ok: false, code: 'tooFar' };
+    const xs = p.map(q => q.x);
+    if (Math.min(...xs) < 0.02 || Math.max(...xs) > 0.98) return { ok: false, code: 'center' };
+    const torso = Math.max(0.01, hip.y - sh.y), wide = Math.abs(p[L.shL].x - p[L.shR].x) * aspect / torso;
+    if (view === 'front') {
+      if (wide < 0.5) return { ok: false, code: 'turnFront' };
+      // arms like an "A": wrists clearly away from the hips
+      const gap = Math.min(Math.abs(p[L.wrL].x - p[L.hipL].x), Math.abs(p[L.wrR].x - p[L.hipR].x)) * aspect / torso;
+      const elGap = Math.min(Math.abs(p[L.elL].x - p[L.shL].x), Math.abs(p[L.elR].x - p[L.shR].x)) * aspect / torso;
+      if (gap < 0.32 || elGap < 0.12) return { ok: false, code: 'armsOut' };
+      if (Math.max(p[L.wrL].y, p[L.wrR].y) < sh.y) return { ok: false, code: 'armsDown' };
+    } else {
+      if (wide > 0.3) return { ok: false, code: 'turnSide' };
+      // arms hang relaxed at the sides (raised arms would cover the neck)
+      if (Math.min(p[L.wrL].y, p[L.wrR].y) < sh.y + torso * 0.6) return { ok: false, code: 'armsDown' };
+    }
+    return { ok: true, code: 'ok' };
+  }
+  // Mean movement of the key points between two frames (normalized units).
+  function motion(a, b) {
+    if (!a || !b) return 1;
+    const ks = [L.nose, L.shL, L.shR, L.hipL, L.hipR, L.kneeL, L.kneeR, L.anL, L.anR];
+    return ks.reduce((s, i) => s + Math.hypot(a.lm[i].x - b.lm[i].x, a.lm[i].y - b.lm[i].y), 0) / ks.length;
+  }
+
+  // ---------- Measuring the outline ----------
+  const TH = 0.5;
+  function runs(f, y) {
+    const out = [], row = Math.round(y) * f.w; let s = -1;
+    for (let x = 0; x < f.w; x++) { const on = f.mask[row + x] > TH; if (on && s < 0) s = x; else if (!on && s >= 0) { out.push([s, x - 1]); s = -1; } }
+    if (s >= 0) out.push([s, f.w - 1]);
+    return out;
+  }
+  // Body width at a row: all mask runs touching the core interval (the torso around its centre line).
+  function widthAt(f, y, c0, c1) {
+    if (y < 0 || y >= f.h) return null;
+    const rs = runs(f, y).filter(([l, r]) => r >= c0 && l <= c1 && r - l >= 2);
+    if (!rs.length) return null;
+    const l = Math.min(...rs.map(r => r[0])), r = Math.max(...rs.map(r => r[1]));
+    return { l, r, w: r - l + 1, edge: l <= 0 || r >= f.w - 1 };
+  }
+  const median = a => { const s = a.filter(x => x != null).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
+  // Pixel landmarks + centre line + body extent for one view.
+  function geometry(f) {
+    const P = f.lm.map(q => ({ x: q.x * f.w, y: q.y * f.h }));
+    const sh = mid(P[L.shL], P[L.shR]), hip = mid(P[L.hipL], P[L.hipR]), mouth = mid(P[L.mouthL], P[L.mouthR]), knee = mid(P[L.kneeL], P[L.kneeR]);
+    const torso = hip.y - sh.y, hipSpan = Math.abs(P[L.hipL].x - P[L.hipR].x), shSpan = Math.abs(P[L.shL].x - P[L.shR].x);
+    // centre line through shoulder and hip middle, continued to the head
+    const cx = y => sh.x + (hip.x - sh.x) * (y - sh.y) / (torso || 1);
+    const head = mid(mid(P[L.earL], P[L.earR]), P[L.nose]);
+    const half = Math.max(4, Math.min(hipSpan, shSpan) * 0.22, f.w * 0.012);
+    // top of the head and lowest foot pixel
+    let top = -1, bottom = -1;
+    for (let y = 0; y < f.h && top < 0; y++) if (widthAt(f, y, head.x - f.w * 0.06, head.x + f.w * 0.06)) top = y;
+    const feetX = [P[L.anL].x, P[L.anR].x, P[L.heelL].x, P[L.heelR].x], fx0 = Math.min(...feetX) - f.w * 0.08, fx1 = Math.max(...feetX) + f.w * 0.08;
+    for (let y = f.h - 1; y >= 0 && bottom < 0; y--) if (widthAt(f, y, fx0, fx1)) bottom = y;
+    return { P, sh, hip, mouth, knee, torso, cx, half, top, bottom, cut: top <= 1 || bottom >= f.h - 2, headX: head.x };
+  }
+  // Width (or depth, in a side view) at fraction t of the shoulder→hip distance, median of a few rows.
+  function at(f, g, t) {
+    const y = g.sh.y + t * g.torso, c = g.cx(y), ws = [];
+    for (let dy = -2; dy <= 2; dy++) { const r = widthAt(f, y + dy * Math.max(1, f.h / 600), c - g.half, c + g.half); ws.push(r && !r.edge ? r.w : null); }
+    return median(ws);
+  }
+  // Neck: the narrowest point between mouth and shoulder line.
+  function neckAt(f, g) {
+    const y0 = g.mouth.y + 0.3 * (g.sh.y - g.mouth.y), y1 = g.sh.y - 0.06 * (g.sh.y - g.mouth.y); let best = null;
+    const c = (g.headX + g.sh.x) / 2, half = Math.max(4, Math.abs(g.sh.y - g.mouth.y) * 0.25);
+    for (let y = y0; y <= y1; y += Math.max(1, f.h / 500)) { const r = widthAt(f, y, c - half, c + half); if (r && !r.edge && (!best || r.w < best.w)) best = { w: r.w, y }; }
+    return best;
+  }
+  const scan = (f, g, t0, t1, pick) => { let best = null; for (let t = t0; t <= t1 + 1e-9; t += 0.02) { const w = at(f, g, t); if (w != null && (!best || pick(w, best.w))) best = { w, t }; } return best; };
+
+  // views: { front, side, back, side2 } (each { lm, mask, w, h }), p: profile → raw dimensions in cm
+  function measure(views, p) {
+    const fem = p.sex === 'f', out = { issues: [] }, dims = { front: [], side: [] };
+    for (const [k, f] of Object.entries(views)) {
+      if (!f?.mask) continue;
+      const g = geometry(f), kind = k.startsWith('side') ? 'side' : 'front';
+      if (g.cut || g.top < 0 || g.bottom - g.top < f.h * 0.35) { out.issues.push(k + ':cut'); continue; }
+      const cm = p.height / (g.bottom - g.top), n = neckAt(f, g);
+      // front: waist = navel height for men, narrowest point for women; side: the same height as found in front
+      const d = { view: k, cm, g, neck: n ? n.w * cm : null, neckY: n?.y };
+      d.waistT = fem && kind === 'front' ? scan(f, g, 0.5, 0.8, (a, b) => a < b)?.t ?? 0.65 : 0.74;
+      d.hipT = kind === 'front' ? scan(f, g, 0.92, 1.3, (a, b) => a > b)?.t ?? 1.1 : 1.1;
+      dims[kind].push(d);
+    }
+    const F = dims.front, Sd = dims.side;
+    if (!F.length || !Sd.length) { out.error = 'views'; return out; }
+    // the side views use the heights found in the front views
+    const waistT = avg(F.map(d => d.waistT)), hipT = avg(F.map(d => d.hipT));
+    const val = (d, t) => { const f = views[d.view]; return at(f, d.g, t); };
+    const mean = arr => { const a = arr.filter(x => x != null && Number.isFinite(x)); return a.length ? avg(a) : null; };
+    out.neckW = mean(F.map(d => d.neck)); out.neckD = mean(Sd.map(d => d.neck)) * 0.95; // the neck leans forward: the horizontal cut is a bit longer than its true depth
+    out.waistW = mean(F.map(d => (val(d, waistT) ?? NaN) * d.cm)); out.waistD = mean(Sd.map(d => (val(d, waistT) ?? NaN) * d.cm));
+    out.hipW = mean(F.map(d => (val(d, hipT) ?? NaN) * d.cm)); out.hipD = mean(Sd.map(d => (val(d, hipT) ?? NaN) * d.cm));
+    out.waistT = waistT; out.hipT = hipT;
+    // spread between the two views of each kind = how consistent the photos were
+    const spread = (arr, f) => { const a = arr.map(f).filter(x => x != null && Number.isFinite(x)); return a.length > 1 ? Math.abs(a[0] - a[1]) / avg(a) : null; };
+    out.consistency = Math.max(spread(F, d => (val(d, waistT) ?? NaN) * d.cm) || 0, spread(Sd, d => (val(d, waistT) ?? NaN) * d.cm) || 0);
+    const okRange = (x, a, b) => x != null && x >= a && x <= b;
+    if (!okRange(out.neckW, 7, 22) || !okRange(out.neckD, 7, 22)) out.issues.push('neck');
+    if (!okRange(out.waistW, 18, 70) || !okRange(out.waistD, 12, 60)) out.issues.push('waist');
+    if (fem && (!okRange(out.hipW, 22, 75) || !okRange(out.hipD, 14, 60))) out.issues.push('hip');
+    out.dims = dims;
+    return out;
+  }
+
+  // Ramanujan's ellipse perimeter from full width and depth.
+  const ellipse = (w, d) => { const a = w / 2, b = d / 2, h = ((a - b) / (a + b)) ** 2; return Math.PI * (a + b) * (1 + 3 * h / (10 + Math.sqrt(4 - 3 * h))); };
+  // Tape circumference ≈ ellipse × k: torso cross-sections are boxier than an ellipse (ANSUR II breadth/depth vs. circumference).
+  const K = { neck: 1.0, waist: 1.065, hip: 1.065 };
+  const gauss = (() => { let spare = null; return () => { if (spare != null) { const s = spare; spare = null; return s; } let u, v, r; do { u = Math.random() * 2 - 1; v = Math.random() * 2 - 1; r = u * u + v * v; } while (!r || r >= 1); const m = Math.sqrt(-2 * Math.log(r) / r); spare = v * m; return u * m; }; })();
+
+  // Raw dimensions → circumferences and body-fat estimate with a 95 % range.
+  function estimate(m, p, weight) {
+    const fem = p.sex === 'f';
+    const circ = { neck: ellipse(m.neckW, m.neckD) * K.neck, waist: ellipse(m.waistW, m.waistD) * K.waist, hip: m.hipW && m.hipD ? ellipse(m.hipW, m.hipD) * K.hip : null };
+    // Monte Carlo: photo measurement noise (per dimension), shape factor and scale (hair, posture) uncertainty
+    const sdDim = 0.035 + Math.min(0.05, (m.consistency || 0) * 0.5), N = 600, navy = [], rfm = [];
+    for (let i = 0; i < N; i++) {
+      const sc = 1 + 0.015 * gauss(), kw = 1 + 0.025 * gauss(), e = () => 1 + sdDim * gauss();
+      const nk = ellipse(m.neckW * e(), m.neckD * e()) * K.neck * sc * (1 + 0.02 * gauss());
+      const wa = ellipse(m.waistW * e(), m.waistD * e()) * K.waist * sc * kw;
+      const hi = circ.hip ? ellipse(m.hipW * e(), m.hipD * e()) * K.hip * sc * kw : null;
+      const a = bfNavy(p, { neck: nk, waist: wa, hip: hi }), b = bfRFM(p, wa);
+      if (a != null) navy.push(a); if (b != null) rfm.push(b);
+    }
+    const sd = a => { const mu = avg(a); return Math.sqrt(avg(a.map(x => (x - mu) ** 2))); };
+    // each method: centre and total error = photo noise ⊕ the formula's own error against DXA
+    const parts = [];
+    if (navy.length > N / 2) parts.push({ k: 'navy', v: bfNavy(p, circ), se: Math.hypot(sd(navy), fem ? 3.7 : 3.5) });
+    if (rfm.length > N / 2) parts.push({ k: 'rfm', v: bfRFM(p, circ.waist), se: Math.hypot(sd(rfm), 4.0) });
+    const bmi = bfBMI(p, weight); if (bmi != null) parts.push({ k: 'bmi', v: bmi, se: 5.0 });
+    const use = parts.filter(x => x.v != null);
+    if (!use.length) return null;
+    const wsum = use.reduce((s, x) => s + 1 / x.se ** 2, 0), bf = use.reduce((s, x) => s + x.v / x.se ** 2, 0) / wsum;
+    // the methods share the waist, so their errors are correlated: don't let combining them look better than it is
+    const se = Math.max(2.2, Math.sqrt(1 / wsum) * 1.3);
+    return { bf: clampBf(bf), lo: clampBf(bf - 1.96 * se), hi: clampBf(bf + 1.96 * se), se, circ, parts: use };
+  }
+  return { load, detect, check, motion, measure, estimate, ellipse, geometry, get ready() { return !!lmk; } };
+})();
+
+// ---------- Guided capture ----------
+const BS_STEPS = [
+  { k: 'front', view: 'front', title: 'Von vorne', say: 'Stell dich frontal zur Kamera, ganz ins Bild. Arme leicht vom Körper weg, wie ein A.', hint: 'Frontal · Arme leicht abspreizen' },
+  { k: 'side', view: 'side', title: 'Von der Seite', say: 'Super. Jetzt eine Vierteldrehung zur Seite. Arme locker hängen lassen.', hint: 'Seitlich · Arme locker hängen lassen' },
+  { k: 'back', view: 'front', title: 'Von hinten', say: 'Noch eine Vierteldrehung, Rücken zur Kamera. Arme wieder leicht abspreizen.', hint: 'Rücken zur Kamera · Arme leicht abspreizen' },
+  { k: 'side2', view: 'side', title: 'Andere Seite', say: 'Und die letzte Vierteldrehung zur anderen Seite. Arme hängen lassen.', hint: 'Seitlich · Arme locker hängen lassen' },
+];
+const BS_MSG = {
+  none: 'Ich sehe dich noch nicht – stell dich ganz ins Bild.', feet: 'Deine Füße fehlen – geh einen Schritt zurück.', head: 'Dein Kopf ist angeschnitten – geh etwas zurück.',
+  tooClose: 'Geh einen Schritt zurück.', tooFar: 'Komm einen Schritt näher.', center: 'Stell dich in die Mitte des Bildes.',
+  turnFront: 'Dreh dich mit der Brust zur Kamera.', turnBack: 'Dreh dich mit dem Rücken zur Kamera.', turnSide: 'Dreh dich seitlich zur Kamera.',
+  armsOut: 'Arme etwas weiter vom Körper weg – wie ein A.', armsDown: 'Lass die Arme locker hängen.', hold: 'Gut so – kurz stillhalten.', ok: 'Perfekt – stillhalten!',
+};
+const BS_FIG = {
+  front: '<circle cx="20" cy="9" r="6"/><path d="M13 17h14c2 0 3 1 4 3l7 20-3 1-7-15-1 18-1 30h-4l-2-25-2 25h-4l-1-30-1-18-7 15-3-1 7-20c1-2 2-3 4-3z"/>',
+  side: '<circle cx="21" cy="9" r="6"/><path d="M17 17h8c2 0 3 2 3 4l-1 22-2 1-1 30h-4l-1-24-1 24h-4l-1-30-1-1 1-22c0-2 2-4 4-4z"/>',
+};
+let bsSession = null;
+
+function bfCamera() {
+  const p = S.profile;
+  if (!p?.height || !p?.age) { toast(t('Bitte zuerst dein Profil mit Größe und Geburtsdatum einrichten')); return S.profile ? profileSheet() : onboarding(1); }
+  const fig = (k, n, cls = '') => `<div class="bs-fig ${cls}"><svg viewBox="0 0 40 80" aria-hidden="true">${BS_FIG[k]}</svg><span>${n}</span></div>`;
+  openSheet(`${sheetHead(t('Körperfett per Kamera'), t('Vier Fotos, etwa eine Minute. Die Auswertung läuft nur auf deinem Gerät – kein Foto wird gespeichert oder gesendet.'))}
+    <div class="bs-figs">${fig('front', t('Vorne'))}${fig('side', t('Seite'))}${fig('front', t('Hinten'), 'back')}${fig('side', t('Seite'), 'flip')}</div>
+    <div class="card list bs-tips">
+      ${[['👕', 'Enge Kleidung oder Unterwäsche', 'Lockere Shirts verfälschen die Taille. Lange Haare zusammenbinden.'], ['📱', 'Handy aufrecht hinstellen', 'Etwa auf Hüfthöhe, z. B. an eine Wand oder Flasche gelehnt.'],
+        ['🚶', '2–3 Schritte zurück', 'Der ganze Körper muss ins Bild – vom Kopf bis zu den Füßen.'], ['🔊', 'Ton an', 'FitScan sagt dir an, was zu tun ist, und löst automatisch aus.']]
+        .map(([e, a, b]) => `<div class="row-item"><span class="bs-emo">${e}</span><span class="grow"><span class="nm">${t(a)}</span><span class="sub">${t(b)}</span></span></div>`).join('')}</div>
+    ${seg('bsCam', [['user', t('Ich bin allein')], ['environment', t('Jemand hilft mir')]], S.settings.bsCam || 'user')}
+    <p class="hint">${t('Allein: Frontkamera, du siehst dich selbst. Mit Hilfe: Rückkamera, die andere Person hält das Handy.')}</p>
+    <button class="btn block big" id="bsGo">${I('camera')}${t('Kamera starten')}</button>`, sh => {
+    bindSeg(sh, 'bsCam', v => { S.settings.bsCam = v; save(); });
+    $('#bsGo', sh).onclick = () => { const cam = segVal(sh, 'bsCam') || 'user'; closeSheet(); bsStart(cam); };
+  });
+}
+
+function bsStart(facing) {
+  // iOS only allows sound and speech that start inside a tap: both are unlocked right here
+  let audio = null; try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
+  const s = bsSession = { facing, step: 0, views: {}, stream: null, raf: 0, last: null, still: 0, countdown: null, lastCode: '', codeSince: 0, lastSpoken: 0, spoken: '',
+    audio, voice: S.settings.bsVoice !== false, closed: false, t0: 0, lastRun: 0, frame: document.createElement('canvas') };
+  const el = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'bscan', className: 'bscan' + (facing === 'user' ? ' mirror' : '') }));
+  el.innerHTML = `<video id="bsVideo" playsinline muted autoplay></video><canvas id="bsCanvas"></canvas>
+    <div class="bs-top"><button class="glass-btn" id="bsClose" aria-label="${t('Schließen')}">${I('x')}</button>
+      <div class="bs-dots">${BS_STEPS.map(() => '<i></i>').join('')}</div>
+      <button class="glass-btn${s.voice ? ' on' : ''}" id="bsVoice" aria-label="${t('Sprachansage')}">${I('volume')}</button></div>
+    <div class="bs-count" id="bsCount"></div>
+    <div class="bs-card"><span class="bs-step" id="bsStep">${t('Einen Moment')}</span><b id="bsTitle">${t('Kamera wird gestartet …')}</b><span class="bs-msg" id="bsMsg">${BS.ready ? '' : t('Beim ersten Mal lädt FitScan die Körpererkennung (einmalig etwa 25 MB).')}</span></div>`;
+  $('#bsClose', el).onclick = () => bsStop();
+  $('#bsVoice', el).onclick = e => { s.voice = !s.voice; S.settings.bsVoice = s.voice; save(); e.currentTarget.classList.toggle('on', s.voice); if (!s.voice) try { speechSynthesis.cancel(); } catch {} };
+  bsSay(s, t('Okay. Stell das Handy aufrecht hin und geh zwei, drei Schritte zurück.'), true);
+  (async () => {
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('no camera'), { name: 'NotFoundError' });
+      const [stream] = await Promise.all([
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 720 }, height: { ideal: 1280 } }, audio: false }),
+        BS.load().catch(e => { throw Object.assign(e, { model: true }); }),
+      ]);
+      if (s.closed) return stream.getTracks().forEach(x => x.stop());
+      s.stream = stream; const v = $('#bsVideo', el); v.srcObject = stream; await v.play().catch(() => {});
+      try { s.wake = await navigator.wakeLock?.request('screen'); } catch {}
+      bsNextStep(s, 0);
+      const loop = () => { if (s.closed) return; s.raf = requestAnimationFrame(loop); bsTick(s); };
+      loop();
+    } catch (e) {
+      if (s.closed) return;
+      $('#bsStep', el).textContent = ''; $('#bsTitle', el).textContent = t('Das hat nicht geklappt');
+      $('#bsMsg', el).textContent = e.model ? t('Die Körpererkennung konnte nicht geladen werden. Beim ersten Mal braucht FitScan Internet (einmalig etwa 25 MB).')
+        : e.name === 'NotAllowedError' ? t('Kein Kamerazugriff. Erlaube die Kamera in den iPhone-Einstellungen für FitScan bzw. Safari und versuche es nochmal.')
+        : t('Keine Kamera gefunden.');
+    }
+  })();
+}
+function bsStop() {
+  const s = bsSession; if (!s) return; s.closed = true; bsSession = null;
+  cancelAnimationFrame(s.raf); if (s.countdown) clearInterval(s.countdown);
+  s.stream?.getTracks().forEach(x => x.stop()); s.wake?.release?.().catch(() => {});
+  try { speechSynthesis.cancel(); } catch {} s.audio?.close?.().catch(() => {});
+  $('#bscan')?.remove();
+}
+function bsSay(s, text, force = false) {
+  if (!s.voice || !window.speechSynthesis) return;
+  const now = performance.now();
+  if (!force && (now - s.lastSpoken < 3500 || text === s.spoken && now - s.lastSpoken < 9000)) return;
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = LANG === 'en' ? 'en-US' : 'de-DE'; speechSynthesis.speak(u); s.spoken = text; s.lastSpoken = now; } catch {}
+}
+function bsBeep(s, f = 880, d = 0.12) {
+  const a = s.audio; if (!a) return;
+  try { a.resume?.(); const o = a.createOscillator(), g = a.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0.2, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + d); o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + d + 0.02); } catch {}
+}
+function bsNextStep(s, i) {
+  Object.assign(s, { step: i, still: 0, last: null, lastCode: '', t0: performance.now() });
+  const st = BS_STEPS[i], el = $('#bscan'); if (!el) return;
+  $$('.bs-dots i', el).forEach((d, j) => { d.classList.toggle('done', j < i); d.classList.toggle('on', j === i); });
+  $('#bsStep', el).textContent = t('Foto {n} von 4', { n: i + 1 }); $('#bsTitle', el).textContent = t(st.title); $('#bsMsg', el).textContent = t(st.hint);
+  bsSay(s, t(st.say), true);
+}
+// The video frame, scaled to at most 960 px height: keeps detection fast and the mask small.
+function bsGrab(s, v) {
+  const sc = Math.min(1, 960 / v.videoHeight), c = s.frame, w = Math.round(v.videoWidth * sc), h = Math.round(v.videoHeight * sc);
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  c.getContext('2d', { willReadFrequently: true }).drawImage(v, 0, 0, w, h);
+  return c;
+}
+// About four times a second: check the pose → wait until still → countdown → capture.
+function bsTick(s) {
+  const v = $('#bsVideo'), now = performance.now();
+  if (!v || v.readyState < 2 || !v.videoWidth || s.captured || now - s.lastRun < 220) return;
+  s.lastRun = now;
+  try {
+    const st = BS_STEPS[s.step], f = BS.detect(bsGrab(s, v), false), chk = BS.check(f, st.view, v.videoWidth / v.videoHeight);
+    bsDraw(f, chk.ok);
+    const mv = BS.motion(f, s.last); s.last = f;
+    s.still = chk.ok && mv < 0.008 ? s.still + 1 : 0;
+    if (chk.code !== s.lastCode) { s.lastCode = chk.code; s.codeSince = now; }
+    const code = chk.ok ? (s.still >= 2 ? 'ok' : 'hold') : chk.code === 'turnFront' && st.k === 'back' ? 'turnBack' : chk.code, msg = t(BS_MSG[code] || '');
+    if (!s.countdown) $('#bsMsg').textContent = msg;
+    $('#bscan').classList.toggle('good', chk.ok);
+    // speak a correction only once it has been the problem for a moment (not while the person is still turning)
+    if (!chk.ok && now - s.codeSince > 1500 && now - s.t0 > 4000) bsSay(s, msg);
+    if (!chk.ok && s.countdown) bsAbort(s);
+    if (chk.ok && s.still >= 3 && !s.countdown) bsCountdown(s);
+  } catch (e) { console.warn(e); }
+}
+function bsAbort(s) { clearInterval(s.countdown); s.countdown = null; const c = $('#bsCount'); c.textContent = ''; c.classList.remove('show'); }
+function bsCountdown(s) {
+  let n = 3; const c = $('#bsCount');
+  const show = () => { c.textContent = n; c.classList.remove('show'); void c.offsetWidth; c.classList.add('show'); bsBeep(s, 660); };
+  bsSay(s, t('Stillhalten'), true); show();
+  s.countdown = setInterval(() => {
+    if (--n > 0) return show();
+    bsAbort(s); bsCapture(s);
+  }, 800);
+}
+function bsCapture(s) {
+  const v = $('#bsVideo'), st = BS_STEPS[s.step]; if (!v || s.closed) return;
+  const f = BS.detect(bsGrab(s, v), true), chk = BS.check(f, st.view, v.videoWidth / v.videoHeight), g = f?.mask ? BS.geometry(f) : null;
+  if (!chk.ok || !g || g.cut || g.top < 0) { s.still = 0; return; }
+  s.views[st.k] = f;
+  bsBeep(s, 1320, 0.18); const el = $('#bscan'); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 300);
+  if (s.step < BS_STEPS.length - 1) return bsNextStep(s, s.step + 1);
+  s.captured = true; $('#bsTitle').textContent = t('Wird ausgewertet …'); $('#bsMsg').textContent = ''; $('#bsStep').textContent = '';
+  setTimeout(() => bsFinish(s), 60);
+}
+// Skeleton overlay: white while searching, green when the pose fits.
+function bsDraw(f, ok) {
+  const c = $('#bsCanvas'), v = $('#bsVideo'); if (!c || !v) return;
+  const r = c.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+  if (c.width !== Math.round(r.width * dpr)) { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); }
+  const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height); if (!f) return;
+  // the video is shown with object-fit: cover – map the points the same way
+  const sc = Math.max(c.width / v.videoWidth, c.height / v.videoHeight), ox = (c.width - v.videoWidth * sc) / 2, oy = (c.height - v.videoHeight * sc) / 2;
+  const P = i => [ox + f.lm[i].x * v.videoWidth * sc, oy + f.lm[i].y * v.videoHeight * sc];
+  x.lineWidth = 4 * dpr; x.lineCap = 'round'; x.strokeStyle = x.fillStyle = ok ? 'rgba(52,211,153,.95)' : 'rgba(255,255,255,.75)';
+  for (const [a, b] of [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]]) { x.beginPath(); x.moveTo(...P(a)); x.lineTo(...P(b)); x.stroke(); }
+  for (const i of [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) { x.beginPath(); x.arc(...P(i), 5 * dpr, 0, 7); x.fill(); }
+}
+
+function bsFinish(s) {
+  const p = S.profile, m = BS.measure(s.views, p);
+  const e = m.error || m.issues.some(x => x === 'neck' || x === 'waist' || x === 'hip') ? null : BS.estimate(m, p, currentWeight());
+  const front = m.dims?.front?.[0], sil = e && front ? bsSilhouette(s.views[front.view], front, m) : null;
+  bsSay(s, e ? t('Fertig! Hier ist dein Ergebnis.') : t('Das hat leider nicht geklappt.'), true);
+  bsStop();
+  if (!e) return bsFailed();
+  bsResult(e, sil);
+}
+function bsFailed() {
+  openSheet(`${sheetHead(t('Das hat nicht geklappt'), t('FitScan konnte deinen Umriss nicht sicher genug vermessen.'))}
+    <div class="card list bs-tips">${[['👕', 'Enge Kleidung tragen'], ['💡', 'Hellen, ruhigen Hintergrund wählen'], ['🚶', 'Ganzer Körper im Bild, Füße sichtbar'], ['🙆', 'Vorne und hinten: Arme deutlich vom Körper weg']]
+      .map(([e, a]) => `<div class="row-item"><span class="bs-emo">${e}</span><span class="grow nm">${t(a)}</span></div>`).join('')}</div>
+    <div class="stack"><button class="btn block" id="bsAgain">${t('Nochmal versuchen')}</button><button class="btn block secondary" id="bsTape">${I('ruler')}${t('Lieber mit Maßband messen')}</button></div>`, sh => {
+    $('#bsAgain', sh).onclick = () => { closeSheet(); setTimeout(bfCamera, 250); };
+    $('#bsTape', sh).onclick = () => bodyFatSheet(today(), 'tape');
+  });
+}
+// The front outline as a blue silhouette (no photo pixels) plus where neck, waist and hip were measured.
+function bsSilhouette(f, d, m) {
+  const g = d.g, top = Math.max(0, g.top - 8), bottom = Math.min(f.h - 1, g.bottom + 8);
+  let x0 = f.w, x1 = 0;
+  for (let y = top; y <= bottom; y += 2) for (let x = 0; x < f.w; x += 2) if (f.mask[y * f.w + x] > 0.5) { if (x < x0) x0 = x; if (x > x1) x1 = x; }
+  if (x1 <= x0) return null;
+  x0 = Math.max(0, x0 - 12); x1 = Math.min(f.w - 1, x1 + 12);
+  const W = x1 - x0 + 1, H = bottom - top + 1, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const cx = c.getContext('2d'), id = cx.createImageData(W, H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const a = f.mask[(y + top) * f.w + x + x0]; if (a <= 0.3) continue;
+    const i = (y * W + x) * 4, k = y / H; id.data[i] = 59 + 40 * k; id.data[i + 1] = 110 + 70 * k; id.data[i + 2] = 246; id.data[i + 3] = Math.min(255, (a - 0.3) / 0.4 * 255);
+  }
+  cx.putImageData(id, 0, 0);
+  const row = y => (y - top) / H;
+  return { url: c.toDataURL('image/png'), ratio: W / H, rows: { neck: d.neckY ? row(d.neckY) : null, waist: row(g.sh.y + m.waistT * g.torso), hip: row(g.sh.y + m.hipT * g.torso) } };
+}
+function bsResult(e, sil) {
+  const p = S.profile, prev = bfHistory().filter(x => x.d < today()).at(-1), circ = e.circ;
+  const pos = x => Math.max(0, Math.min(100, (x - 3) / (45 - 3) * 100));
+  const nm = { navy: 'U.S.-Navy-Formel', rfm: 'Relative Fat Mass', bmi: 'BMI-Formel' };
+  const tags = sil ? [['neck', 'Hals'], ['waist', 'Taille'], ['hip', 'Hüfte']].filter(([k]) => circ[k] && sil.rows[k] > 0 && sil.rows[k] < 1)
+    .map(([k, l]) => `<span class="bs-tag" style="top:${(sil.rows[k] * 100).toFixed(1)}%"><b>${t(l)} ${de(circ[k])} cm</b></span>`).join('') : '';
+  openSheet(`${sheetHead(t('Dein Ergebnis'), t('Geschätzt aus vier Fotos · {d}', { d: fmtDate(today()) }))}
+    <div class="bs-res">
+      ${sil ? `<div class="bs-sil" style="aspect-ratio:${sil.ratio.toFixed(3)}"><img src="${sil.url}" alt="">${tags}</div>` : ''}
+      <div class="bs-num"><span class="metric-l">${t('Körperfett')}</span>
+        <div class="metric-v"><span data-count="${r1(e.bf)}" data-dec="1">${de(e.bf, 1)}</span><small>%</small></div>
+        <span class="pill acc">${bfClass(e.bf, p.sex)}</span>
+        <p class="hint flush">${t('Mit 95 % Sicherheit zwischen')}<br><b>${de(e.lo, 1)} ${t('und')} ${de(e.hi, 1)} %</b></p>
+        ${prev ? `<p class="hint flush">${t('Zuletzt {v} % ({d})', { v: de(prev.v, 1), d: fmtShort(prev.d) })}</p>` : ''}</div>
+    </div>
+    <div class="ci big"><div class="ci-track"></div><div class="ci-band" style="left:${pos(e.lo).toFixed(1)}%;width:${(pos(e.hi) - pos(e.lo)).toFixed(1)}%"></div><div class="ci-dot" style="left:${pos(e.bf).toFixed(1)}%"></div></div>
+    <div class="ci-l"><span>3 %</span><span>${t('Spanne der Schätzung')}</span><span>45 %</span></div>
+    <details class="explain"><summary>${t('Wie genau ist das?')}</summary>
+      <p>${t('Aus deinem Umriss misst FitScan Breite und Tiefe von Hals, Taille und Hüfte und rechnet sie mit deiner Körpergröße ({h} cm) in Zentimeter um. Daraus entstehen Umfänge und drei anerkannte Formeln:', { h: p.height })}</p>
+      <p>${e.parts.map(x => `${t(nm[x.k])}: <b>${de(x.v, 1)} %</b> (± ${de(1.96 * x.se, 1)})`).join('<br>')}</p>
+      <p>${t('Kleidung, Haltung, Licht und Haare verändern das Ergebnis. Am aussagekräftigsten ist der Verlauf: gleiche Tageszeit, gleiche Kleidung, gleicher Ort. Eine DEXA-Messung ist genauer.')}</p></details>
+    <div class="stack"><button class="btn block" id="bsSave">${t('Ergebnis speichern')}</button><button class="btn block secondary" id="bsAgain">${t('Nochmal aufnehmen')}</button></div>`, sh => {
+    countUp(sh);
+    $('#bsAgain', sh).onclick = () => { closeSheet(); setTimeout(bfCamera, 250); };
+    $('#bsSave', sh).onclick = () => {
+      const d = today(), o = { ...(S.measures[d] || {}), bf: r1(e.bf), bfm: 'cam', bfci: [r1(e.lo), r1(e.hi)] };
+      S.measures[d] = o; save(); closeSheet();
+      if (ui.tab === 'progress') rerender(); else go('progress');
+      toast(t('Körperfett {v} % gespeichert', { v: de(o.bf, 1) }));
+    };
+  });
+}

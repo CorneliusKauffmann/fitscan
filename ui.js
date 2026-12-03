@@ -1,6 +1,6 @@
 'use strict';
 /* FitScan – UI shell: navigation, sheets, toasts and shared components. */
-let ui = { tab: 'diary', date: today(), targetMeal: null, libTab: 'recent', query: '', chart: { metric: 'weight', range: 90, type: 'line', smooth: 'ema', meas: 'waist' } };
+let ui = { tab: 'diary', date: today(), targetMeal: null, libTab: 'recent', query: '', allW: false, chart: { metric: 'weight', range: 90, type: 'line', smooth: 'ema', meas: 'waist', bfm: 'pct' } };
 
 // ---------- Toast ----------
 function toast(msg, action) {
@@ -59,12 +59,26 @@ mqDark.addEventListener?.('change', () => { if (S.settings.theme === 'system') {
 
 // ---------- Navigation ----------
 const TITLES = { diary: 'Tagebuch', library: 'Lebensmittel', progress: 'Fortschritt', profile: 'Profil' };
-function go(tab, opts = {}) { if (tab !== 'library') endMulti(); ui.tab = tab; Object.assign(ui, opts); window.scrollTo(0, 0); render(); }
-function render() {
+function go(tab, opts = {}) { if (tab !== 'library') endMulti(); const changed = tab !== ui.tab; ui.tab = tab; Object.assign(ui, opts); window.scrollTo(0, 0); render(changed); }
+// enter = the tab was just opened: cards rise in, numbers count up and rings fill. Plain re-renders (a glass of water, an edit) stay still.
+let firstRender = true;
+function render(enter = false) {
   $$('.tabbar [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === ui.tab));
   $('#pageTitle').textContent = t(TITLES[ui.tab]); $('#pageSub').textContent = ''; $('#topActions').innerHTML = '';
-  ({ diary: renderDiary, library: renderLibrary, progress: renderProgress, profile: renderProfile })[ui.tab]($('#view'));
+  const v = $('#view'); enter ||= firstRender; firstRender = false;
+  ({ diary: renderDiary, library: renderLibrary, progress: renderProgress, profile: renderProfile })[ui.tab](v);
   $('#pageSub').classList.toggle('hidden', !$('#pageSub').textContent);
+  v.classList.remove('enter');
+  if (enter && !matchMedia('(prefers-reduced-motion: reduce)').matches) { void v.offsetWidth; v.classList.add('enter'); countUp(v); clearTimeout(v._enter); v._enter = setTimeout(() => v.classList.remove('enter'), 1300); }
+}
+// Numbers marked data-count="1234" (data-dec for decimals) run up from zero.
+function countUp(root) {
+  const els = $$('[data-count]', root); if (!els.length) return;
+  const t0 = performance.now(), D = 900, ease = x => 1 - (1 - x) ** 3;
+  const step = now => { const k = Math.min(1, (now - t0) / D);
+    for (const el of els) if (el.isConnected) el.textContent = de(+el.dataset.count * ease(k), +(el.dataset.dec || 0));
+    if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
 }
 function rerender() { const y = window.scrollY; render(); window.scrollTo(0, y); }
 function topAction(label, fn) { const b = Object.assign(document.createElement('button'), { className: 'top-btn', textContent: label }); b.onclick = fn; $('#topActions').appendChild(b); }
@@ -79,15 +93,32 @@ const dayTick = () => { const d = today(); if (d !== lastToday) { if (ui.date ==
 setInterval(dayTick, 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) dayTick(); });
 
 // ---------- Components ----------
-function ring(val, goal, size, stroke, color = 'var(--acc)') {
+function ring(val, goal, size, stroke, color = 'var(--acc)', { track = 'var(--track)', over = 'var(--danger)' } = {}) {
   const r = (size - stroke) / 2, C = 2 * Math.PI * r, pct = Math.min(1, goal ? val / goal : 0), c = size / 2;
-  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><circle cx="${c}" cy="${c}" r="${r}" stroke="var(--track)" stroke-width="${stroke}" fill="none"/>
-  <circle cx="${c}" cy="${c}" r="${r}" stroke="${val > goal * 1.02 ? 'var(--danger)' : color}" stroke-width="${stroke}" fill="none" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}"/></svg>`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><circle cx="${c}" cy="${c}" r="${r}" stroke="${track}" stroke-width="${stroke}" fill="none"/>
+  ${pct > 0 ? `<circle cx="${c}" cy="${c}" r="${r}" stroke="${val > goal * 1.02 ? over : color}" stroke-width="${stroke}" fill="none" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}" style="--c0:${C}"/>` : ''}</svg>`;
+}
+// Smooth sparkline with a soft gradient fill. vals may contain nulls (gaps are bridged).
+let sparkN = 0;
+function sparkline(vals, { w = 300, h = 70, color = 'var(--acc)', pad = 6, fill = true, dots = false, cls = 'spark' } = {}) {
+  const pts = vals.map((v, i) => [i, v]).filter(p => p[1] != null);
+  if (pts.length < 2) return '';
+  const ys = pts.map(p => p[1]), lo = Math.min(...ys), hi = Math.max(...ys), span = hi - lo || 1, n = vals.length - 1 || 1;
+  const X = i => pad + i / n * (w - 2 * pad), Y = v => pad + (1 - (v - lo) / span) * (h - 2 * pad);
+  const P = pts.map(([i, v]) => [X(i), Y(v)]);
+  let d = `M${P[0][0].toFixed(1)},${P[0][1].toFixed(1)}`;
+  for (let i = 1; i < P.length; i++) { const [x0, y0] = P[i - 1], [x1, y1] = P[i], mx = (x0 + x1) / 2; d += ` C${mx.toFixed(1)},${y0.toFixed(1)} ${mx.toFixed(1)},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`; }
+  const id = 'sg' + (++sparkN), last = P.at(-1);
+  return `<svg class="${cls}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".28"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
+    ${fill ? `<path d="${d} L${last[0].toFixed(1)},${h} L${P[0][0].toFixed(1)},${h} Z" fill="url(#${id})"/>` : ''}<path d="${d}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+    ${dots ? P.map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.5" fill="${color}"/>`).join('') : ''}</svg>`;
 }
 function foodIcon(f, big = false) {
   const cls = `thumb${big ? ' big' : ''}`, initial = esc(String(f.name || '?').trim().charAt(0).toUpperCase());
   if (f.img) return `<img class="${cls} img" src="${esc(f.img)}" loading="lazy" alt="${initial}" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'${cls}',textContent:this.alt}))">`;
-  const ic = f.src === 'recipe' ? 'utensils' : f.src === 'custom' ? 'pen' : f.src === 'quick' ? 'zap' : null;
+  if (f.src === 'quick') return `<div class="${cls} acc">${I('zap')}</div>`;
+  const emo = foodEmoji(f); if (emo) return `<div class="${cls} emo" aria-hidden="true">${emo}</div>`;
+  const ic = f.src === 'recipe' ? 'utensils' : f.src === 'custom' ? 'pen' : null;
   return `<div class="${cls}">${ic ? I(ic) : initial}</div>`;
 }
 const nsMini = g => g && NS_COL[g] ? `<span class="nsm" style="background:${NS_COL[g]}">${g.toUpperCase()}</span>` : '';

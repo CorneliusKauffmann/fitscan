@@ -35,7 +35,7 @@ const BF_LOOK = {
     [30, '28–32 %', 'Runder an Hüfte, Po und Oberschenkeln, leichter Bauch'], [35, '33–37 %', 'Deutliche Rundungen, Bauch und Oberarme weicher'], [41, 'über 38 %', 'Fett an Bauch, Hüfte und Oberschenkeln deutlich']],
 };
 const BF_METHODS = [['tape', 'Maßband'], ['skin', 'Zange'], ['look', 'Optik'], ['scale', 'Waage']];
-const BF_METHOD_NAME = { tape: 'Maßband', skin: 'Hautfaltenzange', look: 'Optische Schätzung', scale: 'Waage / Messung', bmi: 'Schätzung aus BMI' };
+const BF_METHOD_NAME = { tape: 'Maßband', skin: 'Hautfaltenzange', look: 'Optische Schätzung', scale: 'Waage / Messung', bmi: 'Schätzung aus BMI', cam: 'Kamera-Schätzung' };
 
 // Latest measured value (any method) or null.
 function lastBf() {
@@ -76,6 +76,7 @@ function bodyFatSheet(d = today(), method = null) {
     $('#bfSave', sh).disabled = res == null;
   };
   openSheet(`${sheetHead(t('Körperfett bestimmen'), t('Wähle eine Methode. Am aussagekräftigsten ist der Verlauf – miss immer gleich.'))}<div class="form">
+    <button class="cam-cta" id="bfCamGo"><span class="cam-ic">${I('camera')}</span><span class="grow"><b>${t('Mit der Kamera schätzen')}</b><span class="sub">${t('Vier Fotos, ohne Maßband · mit Genauigkeitsangabe')}</span></span>${I('chevR')}</button>
     ${seg('bfM', BF_METHODS.map(([k, l]) => [k, t(l)]), m)}
     <div id="bfBody"></div>
     <div class="card plan-mini" id="bfOut"></div>
@@ -88,10 +89,11 @@ function bodyFatSheet(d = today(), method = null) {
       calc(sh);
     };
     bindSeg(sh, 'bfM', k => { m = k; draw(); });
+    $('#bfCamGo', sh).onclick = () => { closeSheet(); setTimeout(bfCamera, 250); };
     draw();
     $('#bfSave', sh).onclick = () => {
       if (res == null) return;
-      const day = $('#bfD', sh).value || d, o = { ...(S.measures[day] || {}), bf: Math.round(res * 10) / 10, bfm: m };
+      const day = $('#bfD', sh).value || d, o = { ...(S.measures[day] || {}), bf: Math.round(res * 10) / 10, bfm: m }; delete o.bfci;
       if (m === 'tape') for (const [k, id] of [['neck', 'bfNeck'], ['waist', 'bfWaist'], ['hip', 'bfHip']]) { const x = num($('#' + id, sh)?.value || '', 0, 500); if (x > 0) o[k] = x; }
       S.measures[day] = o; S.settings.bfMethod = m; save(); closeSheet(); rerender();
       toast(t('Körperfett {v} % gespeichert', { v: de(o.bf, 1) }));
