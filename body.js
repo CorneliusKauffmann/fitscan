@@ -76,7 +76,7 @@ function bodyFatSheet(d = today(), method = null) {
     $('#bfSave', sh).disabled = res == null;
   };
   openSheet(`${sheetHead(t('Körperfett bestimmen'), t('Wähle eine Methode. Am aussagekräftigsten ist der Verlauf – miss immer gleich.'))}<div class="form">
-    <button class="cam-cta" id="bfCamGo"><span class="cam-ic">${I('camera')}</span><span class="grow"><b>${t('Mit der Kamera schätzen')}</b><span class="sub">${t('Vier Fotos, ohne Maßband · mit Genauigkeitsangabe')}</span></span>${I('chevR')}</button>
+    <button class="cam-cta" id="bfCamGo"><span class="cam-ic">${I('camera')}</span><span class="grow"><b>${t('Mit der Kamera schätzen')}</b><span class="sub">${t('Ein paar Fotos, ohne Maßband · mit Genauigkeitsangabe')}</span></span>${I('chevR')}</button>
     ${seg('bfM', BF_METHODS.map(([k, l]) => [k, t(l)]), m)}
     <div id="bfBody"></div>
     <div class="card plan-mini" id="bfOut"></div>
