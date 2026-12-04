@@ -1,0 +1,25 @@
+11707 people with DXA and PAQ link
+
+1) v3 for a 30-year-old man, 80 kg (tape-exact waist):
+   175 cm: Taille 76: 17.8 %  Taille 80: 20.1 %  Taille 84: 22.2 %  Taille 88: 24.0 %  Taille 92: 25.6 %  Taille 96: 27.1 %
+   180 cm: Taille 76: 17.0 %  Taille 80: 19.4 %  Taille 84: 21.5 %  Taille 88: 23.4 %  Taille 92: 25.1 %  Taille 96: 26.6 %
+   185 cm: Taille 76: 16.2 %  Taille 80: 18.7 %  Taille 84: 20.9 %  Taille 88: 22.8 %  Taille 92: 24.6 %  Taille 96: 26.2 %
+
+2) v3 error (estimate − DEXA) by true body fat, test 2017–18:
+   m DEXA  0–15 %: n=  37  bias  +3.6  MAE 3.8
+   m DEXA 15–20 %: n= 128  bias  +2.3  MAE 2.9
+   m DEXA 20–25 %: n= 232  bias  +1.5  MAE 2.4
+   m DEXA 25–30 %: n= 348  bias  -0.3  MAE 2.0
+   m DEXA 30–35 %: n= 289  bias  -2.0  MAE 2.6
+   m DEXA 35–60 %: n= 134  bias  -3.6  MAE 3.9
+   f DEXA 20–25 %: n=  35  bias  +6.9  MAE 6.9
+   f DEXA 25–30 %: n=  98  bias  +3.8  MAE 4.1
+   f DEXA 30–35 %: n= 199  bias  +1.7  MAE 2.8
+   f DEXA 35–60 %: n= 921  bias  -1.0  MAE 2.5
+   men BMI ≥ 24 with waist/height ≤ 0.50 ("athletic"): n=65  DEXA mean 21.3  bias +0.9  MAE 3.3
+
+3) sport question:
+   m: mean error in training years – no vigorous sport -0.29 (n=2887), 1–2 days +0.15 (n=675), ≥3 days +0.76 (n=1132)
+      test MAE all 2.62 → with sport offset 2.59;  people ≥3 days: bias +0.45 → -0.28 (n=318)
+   f: mean error in training years – no vigorous sport -0.19 (n=3418), 1–2 days +0.90 (n=354), ≥3 days +1.05 (n=815)
+      test MAE all 2.85 → with sport offset 2.81;  people ≥3 days: bias +1.12 → +0.19 (n=271)

@@ -1,0 +1,41 @@
+gemessen: alt 503, neu 499 von 963;  neu abgelehnt, alt gemessen: 5   Counter({'views': 5})
+   Bilder mit verworfenen Einzelbildern (Füße/Maßstab): 0
+alt (schmalste Stelle)
+   gut    m: n= 64  Taille mittel  +0.8 %  Streuung  3.9 %  |  2. Fotopaar (26 Pers.): Taille 90 %  4.3 %, Körperfett Median 0.5  90 % 1.3  max 2.0 Pkt
+   gut    f: n= 61  Taille mittel  -1.8 %  Streuung  4.1 %  |  2. Fotopaar (24 Pers.): Taille 90 %  3.1 %, Körperfett Median 0.2  90 % 0.4  max 1.6 Pkt
+   Alltag m: n=137  Taille mittel  -1.9 %  Streuung  8.0 %  |  2. Fotopaar (33 Pers.): Taille 90 % 18.2 %, Körperfett Median 1.2  90 % 3.9  max 4.5 Pkt
+   Alltag f: n=236  Taille mittel  -2.2 %  Streuung  9.3 %  |  2. Fotopaar (63 Pers.): Taille 90 % 21.8 %, Körperfett Median 0.6  90 % 1.7  max 4.0 Pkt
+neu (Taillenband)
+   gut    m: n= 64  Taille mittel  +2.1 %  Streuung  3.2 %  |  2. Fotopaar (26 Pers.): Taille 90 %  2.9 %, Körperfett Median 0.6  90 % 1.1  max 2.4 Pkt
+   gut    f: n= 61  Taille mittel  +0.7 %  Streuung  4.8 %  |  2. Fotopaar (24 Pers.): Taille 90 %  3.3 %, Körperfett Median 0.2  90 % 0.5  max 1.2 Pkt
+   Alltag m: n=137  Taille mittel  -0.7 %  Streuung  6.9 %  |  2. Fotopaar (33 Pers.): Taille 90 % 13.0 %, Körperfett Median 1.4  90 % 5.0  max 7.3 Pkt
+   Alltag f: n=236  Taille mittel  +0.9 %  Streuung  7.1 %  |  2. Fotopaar (63 Pers.): Taille 90 % 12.3 %, Körperfett Median 0.6  90 % 1.8  max 2.7 Pkt
+Oberkörper-Modus neu: n=499 Taille mittel +1.4 % Streuung 8.0 %
+
+alt gut    m: Körperfett-Fehler durch die Kamera |Mittel| 1.00  90 % 2.0 | 2. Fotopaar: Median 0.4  90 % 1.5  max 2.7 Pkt
+alt gut    f: Körperfett-Fehler durch die Kamera |Mittel| 0.53  90 % 1.0 | 2. Fotopaar: Median 0.2  90 % 0.4  max 0.5 Pkt
+alt Alltag m: Körperfett-Fehler durch die Kamera |Mittel| 2.34  90 % 4.7 | 2. Fotopaar: Median 1.9  90 % 6.4  max 9.6 Pkt
+alt Alltag f: Körperfett-Fehler durch die Kamera |Mittel| 0.97  90 % 2.0 | 2. Fotopaar: Median 1.0  90 % 2.7  max 4.3 Pkt
+neu gut    m: Körperfett-Fehler durch die Kamera |Mittel| 1.06  90 % 2.2 | 2. Fotopaar: Median 0.6  90 % 1.1  max 2.4 Pkt
+neu gut    f: Körperfett-Fehler durch die Kamera |Mittel| 0.46  90 % 0.8 | 2. Fotopaar: Median 0.2  90 % 0.5  max 1.2 Pkt
+neu Alltag m: Körperfett-Fehler durch die Kamera |Mittel| 1.82  90 % 4.0 | 2. Fotopaar: Median 1.4  90 % 5.0  max 7.3 Pkt
+neu Alltag f: Körperfett-Fehler durch die Kamera |Mittel| 0.65  90 % 1.5 | 2. Fotopaar: Median 0.6  90 % 1.8  max 2.7 Pkt
+
+Seitenlänge / Frontlänge: Median 1.039, 5–95 % 0.961–1.116, 1–99 % 0.736–1.148
+   testA: Anteil |ratio−1| > 5 %: 29 %, > 10 %: 2 %
+   testB: Anteil |ratio−1| > 5 %: 24 %, > 10 %: 6 %
+own    k m 1.038 f 1.007 | gut: Streu 4.1 % |Fehler|>15 %: 2.4 %  Wdh90 3.1 % | Alltag: Streu 7.7 % |Fehler|>15 %: 6.6 %  Wdh90 16.4 %
+front  k m 1.020 f 0.992 | gut: Streu 4.8 % |Fehler|>15 %: 3.2 %  Wdh90 3.5 % | Alltag: Streu 7.1 % |Fehler|>15 %: 4.2 %  Wdh90 12.9 %
+0.15   k m 1.038 f 1.009 | gut: Streu 4.1 % |Fehler|>15 %: 2.4 %  Wdh90 3.1 % | Alltag: Streu 7.1 % |Fehler|>15 %: 4.7 %  Wdh90 12.4 %
+0.10   k m 1.036 f 1.006 | gut: Streu 4.9 % |Fehler|>15 %: 3.2 %  Wdh90 4.4 % | Alltag: Streu 7.1 % |Fehler|>15 %: 4.7 %  Wdh90 12.4 %
+0.06   k m 1.027 f 0.998 | gut: Streu 4.8 % |Fehler|>15 %: 3.2 %  Wdh90 4.8 % | Alltag: Streu 7.3 % |Fehler|>15 %: 4.7 %  Wdh90 13.4 %
+
+ #  Person                 | ich (Auge) | Modell mit wahrer Taille | App alt (Taille) | App neu (Taille)
+ 1  Mann 184 cm   67 kg     |     12     |    19.7 ( 80.4 cm)      |  12.5 ( 72.8 cm) |  17.8 ( 77.1 cm)
+ 2  Mann 180 cm   74 kg     |     17     |    24.4 ( 90.0 cm)      |  18.9 ( 89.0 cm) |  25.2 ( 92.0 cm)
+ 3  Mann 170 cm   73 kg     |     21     |    23.0 ( 84.5 cm)      |  19.8 ( 80.7 cm) |  23.1 ( 84.6 cm)
+ 4  Mann 186 cm   97 kg     |     26     |    25.9 ( 97.4 cm)      |  25.6 (114.4 cm) |  31.1 (114.4 cm)
+ 5  Mann 176 cm  104 kg     |     32     |    31.3 (111.1 cm)      |  31.6 (108.6 cm) |  30.6 (108.4 cm)
+ 6  Frau 156 cm   44 kg     |     21     |    28.7 ( 67.3 cm)      |  25.2 ( 70.5 cm) |  29.0 ( 68.1 cm)
+ 7  Frau 175 cm   69 kg     |     28     |    33.5 ( 83.4 cm)      |  30.1 ( 73.8 cm) |  33.3 ( 82.4 cm)
+ 8  Frau 172 cm  111 kg     |     45     |    44.0 (118.4 cm)      |  49.0 (111.9 cm) |  44.1 (124.6 cm)

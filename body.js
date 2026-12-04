@@ -66,7 +66,12 @@ function bodyFatSheet(d = today(), method = null) {
   const calc = sh => {
     const v = id => num($('#' + id, sh)?.value || '', 0, 500) || null;
     let extra = '';
-    if (m === 'tape') { const x = { neck: v('bfNeck'), waist: v('bfWaist'), hip: v('bfHip') }; res = bfNavy(p, x); const r = bfRFM(p, x.waist); if (res != null && r != null) extra = t('Zweite Formel (RFM, nur Taille): {v} %', { v: de(r, 1) }); }
+    if (m === 'tape') {
+      const x = { neck: v('bfNeck'), waist: v('bfWaist'), hip: v('bfHip') }; res = bfNavy(p, x); const r = bfRFM(p, x.waist);
+      // the DEXA-fitted model of the camera scan, from the tape waist (needs weight and age)
+      const dx = x.waist && w ? BS.fromWaist(p, w, x.waist, { sport: !!S.settings.bsSport }) : null;
+      extra = [res != null && r != null ? t('Zweite Formel (RFM, nur Taille): {v} %', { v: de(r, 1) }) : '', dx ? t('DEXA-Modell (Taille, Gewicht, Größe, Alter): {v} %', { v: de(dx.bf, 1) }) : ''].filter(Boolean).join('<br>');
+    }
     else if (m === 'skin') { const vals = skins.map(([k]) => v('bfS_' + k)); res = vals.every(x => x > 0) ? bfSkin(p, vals.reduce((a, b) => a + b, 0)) : null; }
     else if (m === 'look') res = look;
     else { const x = v('bfScale'); res = x >= 3 && x <= 70 ? x : null; }

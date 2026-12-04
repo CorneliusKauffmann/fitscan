@@ -411,6 +411,7 @@ details.explain { margin-top: 14px; font-size: 13px; color: var(--mut); line-hei
 details.explain summary { color: var(--acc); font-weight: 600; cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 4px; }
 details.explain summary::-webkit-details-marker { display: none; }
 details.explain p { margin: 8px 0 0; }
+details.explain .field, details.explain .btn { margin-top: 10px; }
 .mini-ring-row { display: flex; align-items: center; gap: 16px; }
 
 .profile-card-wrap { display: flex; flex-direction: column; gap: 14px; padding: 18px; }
@@ -670,6 +671,9 @@ a.btn { text-decoration: none; }
 .bs-sil img { display: block; height: 100%; width: 100%; object-fit: contain; animation: rise .6s var(--ease) both; }
 .bs-tag { position: absolute; left: -6px; right: -6px; height: 0; border-top: 1.5px dashed rgba(255, 255, 255, .95); filter: drop-shadow(0 0 1px rgba(29, 78, 216, .6)); animation: fade .4s .5s both; }
 .bs-tag b { position: absolute; left: 50%; top: 0; transform: translate(-50%, -50%); padding: 2px 7px; border-radius: 8px; background: var(--card); color: var(--acc); box-shadow: var(--shadow); font-size: 11px; font-weight: 750; white-space: nowrap; }
+.bs-band { position: absolute; left: 0; right: 0; background: rgba(255, 255, 255, .28); border-top: 1px solid rgba(255, 255, 255, .7); border-bottom: 1px solid rgba(255, 255, 255, .7); animation: fade .4s .4s both; }
+.bs-warn { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0 4px; padding: 12px 14px; border-radius: 14px; background: rgba(240, 115, 50, .1); color: var(--txt); font-size: 13px; line-height: 1.4; }
+.bs-warn svg { flex: none; width: 18px; height: 18px; color: var(--c); margin-top: 1px; }
 .bs-num { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .ci.big { height: 40px; }
 .bs-tips .sub { white-space: normal; overflow: visible; text-overflow: clip; }

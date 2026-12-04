@@ -1,10 +1,10 @@
 'use strict';
 /* FitScan – body scan: body-fat estimate from four camera photos (front, side, back, side), fully on the device.
    MediaPipe Pose (vendored, loaded only when the scan opens) finds the body and its outline. From the outline,
-   scaled by the body height in the profile, come the widths (front/back) and depths (sides) of neck, waist and
-   hip; ellipse circumferences of those feed the U.S. Navy formula, Relative Fat Mass and the BMI formula.
-   A Monte-Carlo run over the measurement errors plus each formula's known error gives the confidence range.
-   No photo is stored or sent anywhere. */
+   scaled by the body height in the profile, come the width (front/back) and depth (sides) of the waist band; their
+   ellipse circumference, weight, height and age feed a model fitted directly to DEXA (NHANES). The range comes from
+   the model's validated error plus how much this scan's photos disagree. A tape check can calibrate the camera to the
+   person. No photo is stored or sent anywhere. */
 const BS = (() => {
   const BASE = 'vendor/mediapipe/', MODEL = 'pose_landmarker_full.task';
   let lmk = null, loading = null;
@@ -168,6 +168,23 @@ const BS = (() => {
     return true;
   }
   const scan = (f, g, t0, t1, pick) => { let best = null; for (let t = t0; t <= t1 + 1e-9; t += 0.02) { const w = at(f, g, t); if (w != null && (!best || pick(w, best.w))) best = { w, t }; } return best; };
+  // Waist band: the MEDIAN width (front/back) or depth (side) over the whole stretch between ribs and pelvis, not the
+  // value at one height. On 503 BodyM photo pairs (true waist from a 3D scan) the single narrowest row jumped with pose
+  // and breathing: two everyday photo pairs of the same person differed by up to 17.5 % in waist (90th percentile),
+  // with the band 12.9 % (good photos 4.3 → 3.5 %). A real change of the waist still shows in full (factor only).
+  const BAND = { front: [0.45, 0.85], side: [0.45, 0.95] };
+  const band = (f, g, kind) => { const [a, b] = BAND[kind], ws = []; for (let t = a; t <= b + 1e-9; t += 0.025) ws.push(at(f, g, t)); return ws.filter(w => w != null).length >= 8 ? median(ws) : null; };
+  // Feet hidden behind a mirror frame, furniture or the picture's edge: the outline then ends at or above the heels and
+  // the body looks shorter, which makes every width too large (5 % of the height missing ≈ +5 % waist). On clean BodyM
+  // outlines the outline reaches 2.6 % of the body length below the heel points even in the worst 1 %.
+  function feetHidden(f) {
+    if (!f?.mask) return false;
+    const g = geometry(f), len = g.bottom - g.top; if (g.top < 0 || len <= 0) return false;
+    return (g.bottom - Math.max(g.P[L.heelL].y, g.P[L.heelR].y)) / len < 0.012;
+  }
+  // Second scale from the top of the head to the hip joints: if it disagrees strongly with the full-body scale, part of
+  // the body is missing or something below the feet was taken for the body (BodyM: 0.91–1.13 in 98 % of photos).
+  function scaleOk(f, g) { const len = g.bottom - g.top, up = g.hip.y - g.top; if (len <= 0 || up <= 0) return false; const r = up / (len * HIP_AT); return r > 0.86 && r < 1.18; }
 
   // Without the feet in the picture, the scale comes from the top of the head to the hip joints: on full-body
   // photos of three different people MediaPipe put the hip joints at 50.5 % of the body height (spread ±1.5 points).
@@ -184,30 +201,39 @@ const BS = (() => {
         if (!f?.mask) continue;
         const g = geometry(f, upper), len = upper ? g.hip.y - g.top : g.bottom - g.top;
         if (g.cut || g.top < 0 || len < f.h * (upper ? 0.2 : 0.35)) continue;
+        // full body: the feet must really be the end of the outline, and both scales must roughly agree
+        if (!upper && (feetHidden(f) || !scaleOk(f, g))) { out.dropped = (out.dropped || 0) + 1; continue; }
         const cm = upper ? p.height * HIP_AT / len : p.height / len, n = neckAt(f, g);
-        // waist: the narrowest point between ribs and pelvis, for men too (at navel height the camera read 4–5 % more
-        // than the tape waist the DEXA model is calibrated with, at the narrowest point about 1 %); hip: the widest point
-        frames.push({ f, g, cm, neck: n ? n.w * cm : null, neckY: n?.y,
-          waistT: kind === 'front' ? scan(f, g, 0.5, 0.8, (a, b) => a < b)?.t ?? 0.65 : null,
+        // band: the waist band median in px (what the model uses); hip: the widest point (only stored, not used)
+        frames.push({ f, g, cm, neckPx: n?.w, neckY: n?.y, bandPx: band(f, g, kind),
           hipT: kind === 'front' ? scan(f, g, 0.92, 1.3, (a, b) => a > b)?.t ?? 1.1 : null });
       }
       if (!frames.length) { out.issues.push(k + ':cut'); continue; }
-      dims[kind].push({ view: k, frames, g: frames[0].g, neckY: frames[0].neckY, neck: med(frames.map(x => x.neck)), waistT: med(frames.map(x => x.waistT)), hipT: med(frames.map(x => x.hipT)) });
+      dims[kind].push({ view: k, frames, g: frames[0].g, neckY: frames[0].neckY, scale: med(frames.map(x => x.cm)), hipT: med(frames.map(x => x.hipT)) });
     }
     const F = dims.front, Sd = dims.side;
     if (!F.length || !Sd.length) { out.error = 'views'; return out; }
-    // the side views use the heights found in the front views
-    const waistT = avg(F.map(d => d.waistT)), hipT = avg(F.map(d => d.hipT));
+    // One scale for all views: the person turns on the spot, so the body is about equally long in every photo. A view
+    // whose outline is cut short (feet or legs missing in the mask) would get a scale that is far too large – on BodyM
+    // that made single side depths up to 50 % too large. Such a view (more than 15 % off) takes the common scale.
+    const all = [...F, ...Sd], ref = median((all.length >= 3 ? all : F).map(d => d.scale));
+    out.rescaled = 0;
+    for (const d of all) {
+      if (Math.abs(d.scale / ref - 1) > 0.15) { d.frames.forEach(x => x.cm = ref); d.scale = ref; out.rescaled++; }
+      d.neck = med(d.frames.map(x => x.neckPx ? x.neckPx * x.cm : null)); d.waist = med(d.frames.map(x => x.bandPx == null ? null : x.bandPx * x.cm));
+    }
+    // the side views use the hip height found in the front views
+    const hipT = avg(F.map(d => d.hipT));
     // one view's width (or depth) at fraction t, in cm: median over its frames
     const val = (d, t) => med(d.frames.map(x => { const w = at(x.f, x.g, t); return w == null ? null : w * x.cm; }));
     const mean = arr => { const a = arr.filter(x => x != null && Number.isFinite(x)); return a.length ? avg(a) : null; };
     out.neckW = mean(F.map(d => d.neck)); out.neckD = mean(Sd.map(d => d.neck)) * 0.95; // the neck leans forward: the horizontal cut is a bit longer than its true depth
-    out.waistW = mean(F.map(d => val(d, waistT))); out.waistD = mean(Sd.map(d => val(d, waistT)));
+    out.waistW = mean(F.map(d => d.waist)); out.waistD = mean(Sd.map(d => d.waist));
     out.hipW = mean(F.map(d => val(d, hipT))); out.hipD = mean(Sd.map(d => val(d, hipT)));
-    out.waistT = waistT; out.hipT = hipT; out.frames = Object.values(dims).flat().reduce((s, d) => s + d.frames.length, 0);
+    out.band = BAND.front; out.hipT = hipT; out.frames = Object.values(dims).flat().reduce((s, d) => s + d.frames.length, 0);
     // spread between the two views of each kind = how consistent the photos were
     const spread = (arr, f) => { const a = arr.map(f).filter(x => x != null && Number.isFinite(x)); return a.length > 1 ? Math.abs(a[0] - a[1]) / avg(a) : null; };
-    out.consistency = Math.max(spread(F, d => val(d, waistT)) || 0, spread(Sd, d => val(d, waistT)) || 0);
+    out.consistency = Math.max(spread(F, d => d.waist) || 0, spread(Sd, d => d.waist) || 0);
     const okRange = (x, a, b) => x != null && x >= a && x <= b;
     // the neck is only shown, not used: a missing neck no longer stops the scan; without a hip the model works without it
     if (!okRange(out.neckW, 7, 22) || !okRange(out.neckD, 7, 22)) out.issues.push('neck');
@@ -231,34 +257,49 @@ const BS = (() => {
   // photos). rep: spread of one scan against the next for the same person (BodyM photo pairs, robust).
   // Neck and hip no longer enter: the Navy formula could only be tied to DXA indirectly, and with camera errors the hip
   // made the estimate worse, not better.
+  // rep: spread of one scan against the next for the same person, everyday photos (BodyM photo pairs with the waist
+  // band, robust): men 1.3, women 0.65 points (good photos 0.7 / 0.15). sdTape: the model's spread with a tape waist.
+  // kw: tape waist ≈ ellipse of the band medians × kw (BodyM, median per sex).
+  // sport: people doing vigorous sport on 3 or more days a week read too high with the same measurements (NHANES
+  // 2011–16, physical-activity questionnaire: men +0.73, women +0.94 points above the average error; on 2017–18 this
+  // took the bias of these people from +0.45 to −0.28 for men and from +1.12 to +0.19 for women).
   const CAL = {
-    m: { b: [-138.578251, -0.044194, 68.917082, -21.15486, -14.640185, -26.465089, 0.720688], sd: 3.97, rep: 0.98 },
-    f: { b: [190.351493, 0.02805, -14.396075, 17.992803, -26.066661, -19.923012, -0.122284], sd: 3.74, rep: 0.5 } };
+    m: { b: [-138.578251, -0.044194, 68.917082, -21.15486, -14.640185, -26.465089, 0.720688], sd: 3.97, sdTape: 3.3, rep: 1.3, kw: 1.038, sport: 0.73 },
+    f: { b: [190.351493, 0.02805, -14.396075, 17.992803, -26.066661, -19.923012, -0.122284], sd: 3.74, sdTape: 3.7, rep: 0.65, kw: 1.009, sport: 0.94 } };
   const model = (c, p, weight, waist) => {
     const h = p.height, x = [1, p.age, Math.log(h), Math.log(weight), Math.log(waist), h / waist, weight / (h / 100) ** 2];
     return x.reduce((s, v, i) => s + v * c.b[i], 0);
   };
+  const result = (c, p, bf, se, extra) => ({ bf: clampBf(bf), lo: clampBf(bf - 1.96 * se), hi: clampBf(bf + 1.96 * se), se, v: 4, outsideAge: p.age < 18 || p.age > 59, ...extra });
   // Raw dimensions → circumferences and body-fat estimate with a 95 % range (null without weight, age or waist).
-  function estimate(m, p, weight) {
-    const c = CAL[p.sex === 'f' ? 'f' : 'm'];
-    const circ = { neck: m.neckW && m.neckD ? ellipse(m.neckW, m.neckD) * K.neck : null, waist: ellipse(m.waistW, m.waistD) * K.waist, hip: m.hipW && m.hipD ? ellipse(m.hipW, m.hipD) * K.hip : null };
+  // opt.cal: the person's own factor tape waist / camera waist (from a tape check), opt.sport: vigorous sport ≥ 3×/week.
+  function estimate(m, p, weight, opt = {}) {
+    const c = CAL[p.sex === 'f' ? 'f' : 'm'], cal = opt.cal > 0.8 && opt.cal < 1.25 ? opt.cal : 1;
+    const raw = m.waistW && m.waistD ? ellipse(m.waistW, m.waistD) * c.kw : null;
+    const circ = { neck: m.neckW && m.neckD ? ellipse(m.neckW, m.neckD) * K.neck : null, waist: raw * cal, raw, hip: m.hipW && m.hipD ? ellipse(m.hipW, m.hipD) * K.hip : null };
     if (!(weight > 0) || !p.age || !p.height || !(circ.waist > 0)) return null;
-    const bf = model(c, p, weight, circ.waist);
+    const off = opt.sport ? c.sport : 0, bf = model(c, p, weight, circ.waist) - off;
     if (!Number.isFinite(bf)) return null;
     // The validated spread already contains a typical camera error. Monte Carlo adds only what this scan has beyond
     // that: photos that disagree with each other, and in upper-body mode the head-to-hip scale (±3 %).
     const extra = Math.min(0.05, (m.consistency || 0) * 0.5), sc0 = m.upper ? HIP_SD : 0, N = 400, sim = [];
     if (extra || sc0) for (let i = 0; i < N; i++) {
       const sc = 1 + sc0 * gauss(), e = () => 1 + extra * gauss();
-      sim.push(model(c, p, weight, ellipse(m.waistW * e(), m.waistD * e()) * K.waist * sc));
+      sim.push(model(c, p, weight, ellipse(m.waistW * e(), m.waistD * e()) * c.kw * cal * sc));
     }
     const mu = avg(sim), sdSim = sim.length ? Math.sqrt(avg(sim.map(x => (x - mu) ** 2))) : 0;
-    const se = Math.hypot(c.sd, sdSim);
-    return { bf: clampBf(bf), lo: clampBf(bf - 1.96 * se), hi: clampBf(bf + 1.96 * se), se, circ, weight, v: 3, outsideAge: p.age < 18 || p.age > 59 };
+    return result(c, p, bf, Math.hypot(c.sd, sdSim), { circ, weight, cal, sport: !!opt.sport });
+  }
+  // The same model from a tape-measured waist (at the top of the hip bone, after breathing out – as in NHANES).
+  function fromWaist(p, weight, waist, opt = {}) {
+    const c = CAL[p.sex === 'f' ? 'f' : 'm'];
+    if (!(weight > 0) || !p.age || !p.height || !(waist >= 40 && waist <= 200)) return null;
+    const bf = model(c, p, weight, waist) - (opt.sport ? c.sport : 0);
+    return Number.isFinite(bf) ? result(c, p, bf, c.sdTape, { circ: { waist }, weight, tape: true, sport: !!opt.sport }) : null;
   }
   // Spread of one scan against the next for the same person (body-fat points), before the person's own scans are known.
-  const scanSd = sex => CAL[sex === 'f' ? 'f' : 'm'].rep;
-  return { load, detect, check, facing, armsFree, motion, measure, estimate, scanSd, ellipse, geometry, get ready() { return !!lmk; } };
+  const scanSd = sex => CAL[sex === 'f' ? 'f' : 'm'].rep, sportOffset = sex => CAL[sex === 'f' ? 'f' : 'm'].sport;
+  return { load, detect, check, facing, armsFree, feetHidden, motion, measure, estimate, fromWaist, scanSd, sportOffset, ellipse, geometry, get ready() { return !!lmk; } };
 })();
 
 // ---------- Guided capture ----------
@@ -270,7 +311,7 @@ const BS_STEPS = [
 ];
 // In front of a mirror there is no back photo (the camera would face away from the mirror): front and both sides.
 const BS_STEPS_MIRROR = [
-  { k: 'front', view: 'front', title: 'Von vorne', say: 'Stell dich frontal zum Spiegel und halte das Handy neben dem Kopf. Den freien Arm leicht abspreizen, eine Handbreit Luft zur Taille. Normal ausatmen, Bauch nicht einziehen.', hint: 'Frontal · freier Arm eine Handbreit von der Taille' },
+  { k: 'front', view: 'front', title: 'Von vorne', say: 'Stell dich frontal zum Spiegel und halte das Handy senkrecht neben dem Kopf. Den freien Arm leicht abspreizen, eine Handbreit Luft zur Taille. Normal ausatmen, Bauch nicht einziehen.', hint: 'Frontal · freier Arm eine Handbreit von der Taille' },
   { k: 'side', view: 'side', title: 'Von der Seite', say: 'Super. Jetzt eine Vierteldrehung, sodass deine Seite zum Spiegel zeigt. Handy auf Brusthöhe halten, den freien Arm gerade nach unten hängen lassen.', hint: 'Seite zum Spiegel · Handy auf Brusthöhe' },
   { k: 'side2', view: 'side', title: 'Andere Seite', say: 'Jetzt dreh dich einmal ganz um, bis deine andere Seite zum Spiegel zeigt. Handy wieder auf Brusthöhe.', hint: 'Ganz umdrehen · andere Seite zum Spiegel' },
 ];
@@ -283,6 +324,7 @@ const BS_MSG = {
   armsOut: 'Arme etwas weiter vom Körper weg – wie ein A.', armsDown: 'Lass die Arme locker hängen.',
   armsGap: 'Arme nicht an den Körper drücken – eine Handbreit Luft zwischen Arm und Taille.', armsSide: 'Arme gerade nach unten hängen lassen, nah am Körper – nicht nach vorne oder hinten.',
   turnFrontMirror: 'Dreh dich mit der Brust zum Spiegel.', turnSideMirror: 'Dreh dich mit der Seite zum Spiegel.',
+  feetHidden: 'Deine Füße sind verdeckt – stell dich so, dass sie ganz zu sehen sind.', tilt: 'Halte das Handy senkrecht – nicht nach unten oder oben kippen.',
   turnOther: 'Dreh dich ganz um, bis deine andere Seite zur Kamera zeigt.', turnOtherMirror: 'Dreh dich ganz um, bis deine andere Seite zum Spiegel zeigt.', hold: 'Gut so – kurz stillhalten.', ok: 'Perfekt – stillhalten!',
 };
 const BS_FIG = {
@@ -306,10 +348,12 @@ function bfCamera() {
     ${seg('bsFrame', [['full', t('Ganzer Körper')], ['upper', t('Oberkörper')]], frame)}
     <div class="bs-figs" id="bsFigs">${figs()}</div>
     <div class="card list bs-tips" id="bsTips">${bsTips(cam, frame === 'upper')}</div>
+    <div class="card list">${switchRow('bsSport', t('Ich trainiere intensiv, 3× pro Woche oder öfter'), !!S.settings.bsSport, t('Kraft- oder Ausdauersport, bei dem du ins Schwitzen kommst. Bei gleichen Maßen haben solche Menschen im Schnitt etwas weniger Fett.'))}</div>
     <button class="btn block big" id="bsGo">${I('camera')}${t('Kamera starten')}</button>`, sh => {
     const redraw = () => { $('#bsFigs', sh).innerHTML = figs(); $('#bsTips', sh).innerHTML = bsTips(cam, frame === 'upper'); };
     bindSeg(sh, 'bsCam', v => { cam = v; S.settings.bsCam = v; save(); redraw(); });
     bindSeg(sh, 'bsFrame', v => { frame = v; S.settings.bsFrame = v; save(); redraw(); });
+    $('#bsSport', sh).onchange = e => { S.settings.bsSport = e.target.checked; save(); };
     $('#bsGo', sh).onclick = () => { closeSheet(); bsStart(cam, frame === 'upper'); };
   });
 }
@@ -318,10 +362,12 @@ function bsTips(cam, upper) {
   const frameTip = upper ? 'Vom Kopf bis zur Mitte der Oberschenkel im Bild.' : 'Der ganze Körper muss ins Bild – vom Kopf bis zu den Füßen.';
   const rows = [['👕', 'Enge Kleidung oder Unterwäsche', 'Lockere Shirts verfälschen die Taille. Lange Haare zusammenbinden.']];
   if (cam === 'mirror') rows.push(['🪞', 'Rückkamera zum Spiegel', 'Halte das Handy neben dem Kopf, nicht vor Hals oder Bauch – die müssen frei bleiben.'],
-    ['🚶', upper ? 'Etwa eine Armlänge vor den Spiegel' : 'Etwa 1–1,5 m vor einen großen Spiegel', frameTip]);
+    ['🚶', upper ? 'Etwa eine Armlänge vor den Spiegel' : 'Etwa 1,5 m vor einen großen Spiegel', frameTip],
+    ['📐', 'Handy senkrecht halten', 'Nicht nach unten kippen, um die Füße ins Bild zu bekommen – lieber einen Schritt zurück. Ein gekipptes Handy lässt die Taille breiter wirken. FitScan prüft das.']);
   else if (cam === 'environment') rows.push(['🤳', 'Die andere Person hält das Handy', upper ? 'Aufrecht auf Brusthöhe, etwa 1–1,5 m entfernt.' : 'Aufrecht auf Hüfthöhe, etwa 2–3 m entfernt.']);
   else rows.push(['📱', 'Handy aufrecht hinstellen', upper ? 'Etwa auf Brusthöhe, z. B. auf ein Regal gelehnt.' : 'Etwa auf Hüfthöhe, z. B. an eine Wand oder Flasche gelehnt.'],
     ['🚶', upper ? '1–2 Schritte zurück' : '2–3 Schritte zurück', frameTip]);
+  if (!upper) rows.push(['🦶', 'Füße frei', 'Nichts darf die Füße verdecken – kein Spiegelrahmen, keine Möbel. Fehlen die Füße, wirkt alles breiter.']);
   rows.push(['🙆', 'Arme richtig halten', 'Von vorne: eine Handbreit Luft zwischen Arm und Taille – angelegte Arme lassen die Taille breiter wirken. Von der Seite: Arme gerade nach unten.'],
     ['😮‍💨', 'Locker stehen, normal ausatmen', 'Bauch nicht einziehen und nicht rausdrücken. Für den Verlauf: immer zur selben Tageszeit, am besten morgens vor dem Essen.'],
     ['🔊', 'Ton an', 'FitScan sagt dir an, was zu tun ist, und löst automatisch aus.']);
@@ -352,7 +398,7 @@ function bsStart(cam, upper = false) {
   const facing = cam === 'user' ? 'user' : 'environment';
   const s = bsSession = { cam, facing, upper, mirror: cam === 'mirror', step: 0, views: {}, stream: null, raf: 0, last: null, still: 0, countdown: null, lastCode: '', codeSince: 0, lastSpoken: 0, spoken: '',
     audio, voice: S.settings.bsVoice !== false, closed: false, t0: 0, lastRun: 0, frame: document.createElement('canvas') };
-  s.steps = bsSteps(s);
+  s.steps = bsSteps(s); bsTiltStart(s);
   // the front camera is shown mirrored like a mirror; in front of a real mirror the picture already is one
   const el = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'bscan', className: 'bscan' + (facing === 'user' ? ' mirror' : '') }));
   el.innerHTML = `<video id="bsVideo" playsinline muted autoplay></video><canvas id="bsCanvas"></canvas>
@@ -386,8 +432,23 @@ function bsStart(cam, upper = false) {
     }
   })();
 }
+// Phone tilt (DeviceOrientation; iOS asks once, inside the start tap). A camera tilted down sees the feet smaller than
+// the waist, and the scale comes from head to feet: in front of a mirror with the phone at head height 5° made the waist
+// 3 % too large, 10° about 5 % (≈ +1 to +2 body-fat points). A phone standing at hip height hardly matters below 15°.
+function bsTiltStart(s) {
+  const on = e => { if (e.beta != null) s.tilt = { beta: e.beta, gamma: e.gamma || 0, t: performance.now() }; };
+  const listen = () => { addEventListener('deviceorientation', on); s.untilt = () => removeEventListener('deviceorientation', on); };
+  try {
+    const ask = window.DeviceOrientationEvent?.requestPermission;
+    if (ask) ask.call(DeviceOrientationEvent).then(r => { if (r === 'granted' && !s.closed) listen(); }).catch(() => {}); else listen();
+  } catch {}
+}
+function bsTilted(s) {
+  const o = s.tilt; if (!o || performance.now() - o.t > 1500 || Math.abs(o.gamma) > 35) return false;   // no sensor, or held sideways
+  return Math.abs(o.beta - 90) > (s.mirror ? 7 : 16);
+}
 function bsStop() {
-  const s = bsSession; if (!s) return; s.closed = true; bsSession = null;
+  const s = bsSession; if (!s) return; s.closed = true; bsSession = null; s.untilt?.();
   cancelAnimationFrame(s.raf); if (s.countdown) clearInterval(s.countdown);
   s.stream?.getTracks().forEach(x => x.stop()); s.wake?.release?.().catch(() => {});
   try { speechSynthesis.cancel(); } catch {} s.audio?.close?.().catch(() => {});
@@ -427,10 +488,12 @@ function bsTick(s) {
   if (!v || v.readyState < 2 || !v.videoWidth || s.captured || s.busy || now - s.lastRun < 220) return;
   s.lastRun = now;
   try {
-    const st = s.steps[s.step], aspect = v.videoWidth / v.videoHeight, f = BS.detect(bsGrab(s, v), st.view === 'front');
+    const st = s.steps[s.step], aspect = v.videoWidth / v.videoHeight, f = BS.detect(bsGrab(s, v), true);
     let chk = BS.check(f, st.view, aspect, s);
     // front/back: the outline shows whether an arm touches the waist (the landmarks alone can't tell)
     if (chk.ok && st.view === 'front' && !BS.armsFree(f, s.upper)) chk = { ok: false, code: 'armsGap' };
+    if (chk.ok && !s.upper && BS.feetHidden(f)) chk = { ok: false, code: 'feetHidden' };
+    if (chk.ok && bsTilted(s)) chk = { ok: false, code: 'tilt' };
     if (st.view === 'side' && f) {
       const p = f.lm, torso = Math.max(0.01, (p[23].y + p[24].y - p[11].y - p[12].y) / 2), wide = Math.abs(p[11].x - p[12].x) * aspect / torso;
       if (s.needTurn && wide > 0.45) s.needTurn = false;   // seen from the front or back while turning
@@ -472,7 +535,7 @@ async function bsCapture(s) {
   for (let i = 0; i < BS_BURST && !s.closed; i++) {
     if (i) await new Promise(r => setTimeout(r, 150));
     const f = BS.detect(bsGrab(s, v), true), chk = BS.check(f, st.view, v.videoWidth / v.videoHeight, s), g = f?.mask ? BS.geometry(f, s.upper) : null;
-    if (chk.ok && g && !g.cut && g.top >= 0 && (st.view !== 'front' || BS.armsFree(f, s.upper))) frames.push(f);
+    if (chk.ok && g && !g.cut && g.top >= 0 && (st.view !== 'front' || BS.armsFree(f, s.upper)) && (s.upper || !BS.feetHidden(f)) && !bsTilted(s)) frames.push(f);
   }
   s.busy = false;
   if (s.closed) return;
@@ -500,14 +563,16 @@ function bsDraw(f, ok, upper = false) {
   for (const i of [0, 11, 12, 13, 14, 15, 16, 23, 24, ...(upper ? [] : [25, 26, 27, 28])]) { x.beginPath(); x.arc(...P(i), 5 * dpr, 0, 7); x.fill(); }
 }
 
+// The person's own camera factor from tape checks (geometric mean of up to 5), or null.
+const bsCal = () => { const c = S.settings.bsCal; return c?.f > 0.8 && c.f < 1.25 ? c : null; };
 function bsFinish(s) {
   const p = S.profile, m = BS.measure(s.views, p, s.upper);
-  const e = m.error || m.issues.includes('waist') ? null : BS.estimate(m, p, currentWeight());
+  const e = m.error || m.issues.includes('waist') ? null : BS.estimate(m, p, currentWeight(), { cal: bsCal()?.f, sport: !!S.settings.bsSport });
   const front = m.dims?.front?.[0], sil = e && front ? bsSilhouette(front.frames[0].f, front, m) : null;
   bsSay(s, e ? t('Fertig! Hier ist dein Ergebnis.') : t('Das hat leider nicht geklappt.'), true);
   bsStop();
   if (!e) return bsFailed(s.upper);
-  bsResult(e, sil, Object.keys(s.views).length, s.upper);
+  bsResult(e, sil, Object.keys(s.views).length, s.upper, m.consistency || 0);
 }
 function bsFailed(upper = false) {
   openSheet(`${sheetHead(t('Das hat nicht geklappt'), t('FitScan konnte deinen Umriss nicht sicher genug vermessen.'))}
@@ -518,7 +583,7 @@ function bsFailed(upper = false) {
     $('#bsTape', sh).onclick = () => bodyFatSheet(today(), 'tape');
   });
 }
-// The front outline as a blue silhouette (no photo pixels) plus where neck, waist and hip were measured.
+// The front outline as a blue silhouette (no photo pixels) plus the band in which the waist was measured.
 function bsSilhouette(f, d, m) {
   const g = d.g, top = Math.max(0, g.top - 8), bottom = Math.min(f.h - 1, g.bottom + 8);
   let x0 = f.w, x1 = 0;
@@ -534,41 +599,92 @@ function bsSilhouette(f, d, m) {
   }
   cx.putImageData(id, 0, 0);
   const row = y => (y - top) / H;
-  return { url: c.toDataURL('image/png'), ratio: W / H, rows: { neck: d.neckY ? row(d.neckY) : null, waist: row(g.sh.y + m.waistT * g.torso), hip: row(g.sh.y + m.hipT * g.torso) } };
+  return { url: c.toDataURL('image/png'), ratio: W / H, band: m.band.map(t => row(g.sh.y + t * g.torso)) };
 }
-function bsResult(e, sil, n = 4, upper = false) {
-  const p = S.profile, before = bfHistory().filter(x => x.d < today()), prev = before.at(-1), circ = e.circ;
+// Camera scans of the current model saved before today (newest last), with what went in.
+const bsPrevScans = () => bfCamScans(bfHistory().filter(x => x.d < today())).map(x => ({ ...x, cam: S.measures[x.d].bfcam || {} }));
+// A tape check: the person's own factor tape / camera, averaged (geometrically) over up to 5 checks. Earlier camera
+// scans of this model are recomputed with the new factor, so the history stays comparable.
+function bsApplyTape(raw, tape) {
+  const old = bsCal(), n = Math.min(4, old?.n || 0), f = Math.exp(((old ? Math.log(old.f) * n : 0) + Math.log(tape / raw)) / (n + 1));
+  if (!(f > 0.8 && f < 1.25)) return null;
+  S.settings.bsCal = { f: Math.round(f * 1e4) / 1e4, n: n + 1, d: today() };
+  for (const x of bsPrevScans()) {
+    const c = x.cam; if (!c.raw || !c.wt || c.tape) continue;
+    const e = BS.fromWaist(S.profile, c.wt, c.raw * f, { sport: c.sport }); if (!e) continue;
+    const o = S.measures[x.d], dv = r1(e.bf) - o.bf;
+    Object.assign(o, { bf: r1(e.bf), bfci: o.bfci ? o.bfci.map(v => r1(v + dv)) : o.bfci, bfcam: { ...c, waist: r1(c.raw * f) } });
+  }
+  save(); return f;
+}
+function bsResult(e, sil, n = 4, upper = false, consistency = 0) {
+  const p = S.profile, before = bfHistory().filter(x => x.d < today()), prev = before.at(-1), circ = e.circ, cams = bsPrevScans();
   // the change since the first camera scans, as if this result were saved
   const ch = bfCamChange([...before, { d: today(), v: r1(e.bf), m: 'cam', ver: e.v }]);
   const pos = x => Math.max(0, Math.min(100, (x - 3) / (45 - 3) * 100));
-  const tags = sil ? [['neck', 'Hals'], ['waist', 'Taille'], ['hip', 'Hüfte']].filter(([k]) => circ[k] && sil.rows[k] > 0 && sil.rows[k] < 1)
-    .map(([k, l]) => `<span class="bs-tag" style="top:${(sil.rows[k] * 100).toFixed(1)}%"><b>${t(l)} ${de(circ[k])} cm</b></span>`).join('') : '';
-  openSheet(`${sheetHead(t('Dein Ergebnis'), t('Geschätzt aus {n} Fotos · {d}', { n, d: fmtDate(today()) }))}
+  const bnd = sil?.band, okBand = bnd && bnd[0] > 0 && bnd[1] < 1;
+  const tags = okBand ? `<span class="bs-band" style="top:${(bnd[0] * 100).toFixed(1)}%;height:${((bnd[1] - bnd[0]) * 100).toFixed(1)}%"></span>
+    <span class="bs-tag" style="top:${((bnd[0] + bnd[1]) * 50).toFixed(1)}%"><b>${t('Taille')} ${de(circ.waist)} cm</b></span>` : '';
+  // What looks wrong with this scan. A real change of the waist by more than 10 % with the weight nearly the same is
+  // rare; between two everyday photo sets of the same person it happened in about 1 of 7 (BodyM) – a measuring error.
+  const warn = [], last = cams.filter(x => daysBetween(x.d, today()) <= 60).at(-1);
+  if (!e.tape && last?.cam.waist && last.cam.wt) {
+    const a = circ.raw && last.cam.raw ? circ.raw / last.cam.raw : circ.waist / last.cam.waist, dw = Math.abs(e.weight / last.cam.wt - 1);
+    if (Math.abs(a - 1) > 0.1 && dw < 0.03) warn.push(t('Deine Taille weicht um {x} % vom Scan am {d} ab, dein Gewicht kaum. Das ist eher ein Messfehler als eine echte Veränderung – nimm am besten nochmal auf, genauso wie beim letzten Mal.', { x: signed((a - 1) * 100, 0), d: fmtShort(last.d) }));
+  }
+  if (!e.tape && consistency > 0.08) warn.push(t('Deine Fotos passen nicht gut zusammen (die Taille unterscheidet sich zwischen zwei Ansichten um {x} %). Prüfe Kleidung, Haltung und Arme und nimm nochmal auf.', { x: de(consistency * 100, 0) }));
+  // the mean with the other scans of the last 14 days evens out the scan-to-scan noise
+  const recent = e.tape ? [] : cams.filter(x => daysBetween(x.d, today()) < 14), mean = recent.length ? (recent.reduce((s, x) => s + x.v, 0) + e.bf) / (recent.length + 1) : null;
+  const cal = bsCal();
+  openSheet(`${sheetHead(t('Dein Ergebnis'), e.tape ? t('Aus deiner Maßband-Taille · {d}', { d: fmtDate(today()) }) : t('Geschätzt aus {n} Fotos · {d}', { n, d: fmtDate(today()) }))}
     <div class="bs-res">
       ${sil ? `<div class="bs-sil" style="aspect-ratio:${sil.ratio.toFixed(3)}"><img src="${sil.url}" alt="">${tags}</div>` : ''}
       <div class="bs-num"><span class="metric-l">${t('Körperfett')}</span>
         <div class="metric-v"><span data-count="${r1(e.bf)}" data-dec="1">${de(e.bf, 1)}</span><small>%</small></div>
         <span class="pill acc">${bfClass(e.bf, p.sex)}</span>
         <p class="hint flush">${t('Mit 95 % Sicherheit zwischen')}<br><b>${de(e.lo, 1)} ${t('und')} ${de(e.hi, 1)} %</b></p>
+        ${mean != null ? `<p class="hint flush">${t('Mittel mit deinen {n} Scans der letzten 14 Tage: {v} %', { n: recent.length, v: de(mean, 1) })}</p>` : ''}
         ${ch ? `<p class="hint flush">${bfChangeText(ch)}</p>` : prev ? `<p class="hint flush">${t('Zuletzt {v} % ({d})', { v: de(prev.v, 1), d: fmtShort(prev.d) })}</p>` : ''}</div>
     </div>
+    ${warn.map(w => `<div class="bs-warn">${I('zap')}<span>${w}</span></div>`).join('')}
     <div class="ci big"><div class="ci-track"></div><div class="ci-band" style="left:${pos(e.lo).toFixed(1)}%;width:${(pos(e.hi) - pos(e.lo)).toFixed(1)}%"></div><div class="ci-dot" style="left:${pos(e.bf).toFixed(1)}%"></div></div>
     <div class="ci-l"><span>3 %</span><span>${t('Spanne der Schätzung')}</span><span>45 %</span></div>
+    ${e.tape ? '' : `<details class="explain" id="bsTapeBox"><summary>${t('Mit Maßband genauer machen')}</summary>
+      <p>${t('Miss deine Taille mit einem Maßband: waagerecht direkt über dem oberen Rand des Hüftknochens, nach normalem Ausatmen, Bauch locker. So wurde sie auch in der Studie gemessen, an der das Modell geeicht ist.')}</p>
+      ${field('bsTapeW', t('Taille mit Maßband'), '', { unit: 'cm' })}
+      <button class="btn block secondary" id="bsTapeGo">${t('Übernehmen')}</button>
+      <p class="hint">${t('FitScan rechnet dein Ergebnis dann mit dem Maßband-Wert und merkt sich, wie stark die Kamera bei dir abweicht. Spätere Scans werden damit korrigiert – am besten, wenn du immer gleich aufnimmst.')}</p></details>`}
     <details class="explain"><summary>${t('Wie genau ist das?')}</summary>
-      <p>${t('Aus deinem Umriss misst FitScan Breite und Tiefe deiner Taille an der schmalsten Stelle, aus mehreren Bildern pro Ansicht, und rechnet sie mit deiner Körpergröße ({h} cm) in Zentimeter um.', { h: de(p.height, p.height % 1 ? 1 : 0) })}</p>
-      ${upper ? `<p>${t('Ohne Füße im Bild leitet FitScan den Maßstab aus dem Abstand vom Scheitel bis zur Hüfte ab. Das ist etwas ungenauer, deshalb ist die Spanne breiter.')}</p>` : ''}
+      ${e.tape ? `<p>${t('Mit einer Maßband-Taille liegt das Modell im Mittel etwa 2,6 Prozentpunkte (Männer) bzw. 2,9 (Frauen) neben der DEXA-Messung.')}</p>`
+        : `<p>${t('Aus deinem Umriss misst FitScan Breite und Tiefe deines Bauchs über den ganzen Bereich zwischen Rippen und Becken (der helle Streifen) und nimmt jeweils den mittleren Wert, aus mehreren Bildern pro Ansicht. Mit deiner Körpergröße ({h} cm) wird das in Zentimeter umgerechnet.', { h: de(p.height, p.height % 1 ? 1 : 0) })}</p>`}
+      ${upper && !e.tape ? `<p>${t('Ohne Füße im Bild leitet FitScan den Maßstab aus dem Abstand vom Scheitel bis zur Hüfte ab. Das ist etwas ungenauer, deshalb ist die Spanne breiter.')}</p>` : ''}
       <p>${t('Daraus schätzt ein Modell deinen Körperfettanteil, zusammen mit Gewicht, Größe und Alter: Taille {w} cm · Gewicht {kg} kg · Alter {a}.', { w: de(circ.waist), kg: de(e.weight, 1), a: p.age })}</p>
+      ${!e.tape && e.cal !== 1 ? `<p>${t('Die Kamera-Taille ist mit deinem Maßband-Abgleich korrigiert (× {f}).', { f: de(e.cal, 3) })}</p>` : ''}
+      ${e.sport ? `<p>${t('Weil du intensiv trainierst, ist das Ergebnis um {x} Punkte niedriger: Bei gleichen Maßen hatten solche Menschen in der Studie im Schnitt so viel weniger Fett.', { x: de(BS.sportOffset(p.sex), 1) })}</p>` : ''}
       <p>${t('Das Modell ist direkt an DEXA-Messungen von rund 9.300 Erwachsenen geeicht (US-Gesundheitsstudie NHANES) und wurde an 2.426 weiteren Personen mit echten Kamerafehlern geprüft. Die Spanne enthält in rund 95 von 100 Fällen den DEXA-Wert.')}</p>
       ${e.outsideAge ? `<p>${t('Geeicht ist das Modell an Erwachsenen von 18 bis 59 Jahren. Für dein Alter ist es weniger geprüft.')}</p>` : ''}
-      <p>${t('Liegt die Schätzung bei dir daneben, dann meist jedes Mal in dieselbe Richtung. Deshalb ist die Veränderung zwischen deinen Scans viel genauer als der einzelne Wert.')}</p>
+      ${e.tape ? '' : `<p>${t('Zwei Scans derselben Person können bei Alltagsfotos einige Punkte auseinanderliegen. Das Mittel aus mehreren Scans und ein Maßband-Abgleich machen das Ergebnis deutlich stabiler.')}</p>`}
       <p>${t('Kleidung, Haltung, Licht und Haare verändern das Ergebnis. Am aussagekräftigsten ist der Verlauf: gleiche Tageszeit, gleiche Kleidung, gleicher Ort. Eine DEXA-Messung ist genauer.')}</p></details>
     <div class="stack"><button class="btn block" id="bsSave">${t('Ergebnis speichern')}</button><button class="btn block secondary" id="bsAgain">${t('Nochmal aufnehmen')}</button></div>`, sh => {
     countUp(sh);
     $('#bsAgain', sh).onclick = () => { closeSheet(); setTimeout(bfCamera, 250); };
+    if ($('#bsTapeGo', sh)) $('#bsTapeGo', sh).onclick = () => {
+      const w = num($('#bsTapeW', sh).value, 0, 300), e2 = BS.fromWaist(p, e.weight, w, { sport: e.sport });
+      if (!e2) return toast(t('Bitte Taille in cm eingeben'));
+      // a tape waist far from the camera's is more likely a typo or a different spot than a camera error worth learning
+      const f = circ.raw ? w / circ.raw : 0;
+      if (!(f > 0.8 && f < 1.25)) return toast(t('Das weicht über 20 % von der Kamera ab – bitte Messstelle und Wert prüfen'));
+      bsApplyTape(circ.raw, w);
+      e2.circ.raw = circ.raw; e2.tapeOf = r1(circ.waist);
+      bsResult(e2, sil, n, upper);
+      toast(t('Kamera auf dein Maßband abgeglichen'));
+    };
     $('#bsSave', sh).onclick = () => {
-      // bfv: model version (only scans of the same version are compared); bfcam: what went in, for a later recalibration
+      // bfv: model version (only scans of the same version are compared); bfcam: what went in (raw = camera waist before
+      // the person's tape factor, so later checks can recompute it)
       const d = today(), o = { ...(S.measures[d] || {}), bf: r1(e.bf), bfm: 'cam', bfci: [r1(e.lo), r1(e.hi)], bfv: e.v,
-        bfcam: { waist: r1(circ.waist), ...(circ.hip ? { hip: r1(circ.hip) } : {}), wt: r1(e.weight) } };
+        bfcam: { waist: r1(circ.waist), ...(circ.raw ? { raw: r1(circ.raw) } : {}), ...(circ.hip ? { hip: r1(circ.hip) } : {}), wt: r1(e.weight), ...(e.sport ? { sport: 1 } : {}), ...(e.tape ? { tape: 1 } : {}) } };
+      if (e.tape) o.waist = r1(circ.waist);
       S.measures[d] = o; save(); closeSheet();
       if (ui.tab === 'progress') rerender(); else go('progress');
       toast(t('Körperfett {v} % gespeichert', { v: de(o.bf, 1) }));

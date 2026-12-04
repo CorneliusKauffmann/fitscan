@@ -1,0 +1,39 @@
+503 pairs with a waist
+   A jetzt (schmalste Stelle)         kontrolliert m: n= 64  mittel  +3.3 %  Streuung  4.6 %  |Fehler|  3.9 %
+   A jetzt (schmalste Stelle)         kontrolliert f: n= 61  mittel  +0.2 %  Streuung  5.2 %  |Fehler|  4.1 %
+   A jetzt (schmalste Stelle)         Alltag      m: n=139  mittel  -0.1 %  Streuung  7.6 %  |Fehler|  5.7 %
+   A jetzt (schmalste Stelle)         Alltag      f: n=239  mittel  -1.0 %  Streuung  8.8 %  |Fehler|  6.5 %
+   B gemittelt ±0,05                  kontrolliert m: n= 64  mittel  +3.9 %  Streuung  4.7 %  |Fehler|  4.3 %
+   B gemittelt ±0,05                  kontrolliert f: n= 61  mittel  +1.1 %  Streuung  6.0 %  |Fehler|  4.5 %
+   B gemittelt ±0,05                  Alltag      m: n=139  mittel  +0.3 %  Streuung  7.5 %  |Fehler|  5.6 %
+   B gemittelt ±0,05                  Alltag      f: n=239  mittel  -0.5 %  Streuung  8.7 %  |Fehler|  6.4 %
+   C gelernt, ohne Gewicht (λ=3)      kontrolliert m: n= 64  mittel  +2.7 %  Streuung  3.7 %  |Fehler|  3.5 %
+   C gelernt, ohne Gewicht (λ=3)      kontrolliert f: n= 61  mittel  +0.1 %  Streuung  3.7 %  |Fehler|  2.9 %
+   C gelernt, ohne Gewicht (λ=3)      Alltag      m: n=139  mittel  -0.9 %  Streuung  6.3 %  |Fehler|  4.7 %
+   C gelernt, ohne Gewicht (λ=3)      Alltag      f: n=239  mittel  +0.3 %  Streuung  6.9 %  |Fehler|  4.8 %
+   C gelernt, ohne Gewicht (λ=30)     kontrolliert m: n= 64  mittel  +2.8 %  Streuung  3.5 %  |Fehler|  3.5 %
+   C gelernt, ohne Gewicht (λ=30)     kontrolliert f: n= 61  mittel  +0.4 %  Streuung  3.9 %  |Fehler|  2.9 %
+   C gelernt, ohne Gewicht (λ=30)     Alltag      m: n=139  mittel  -1.2 %  Streuung  6.1 %  |Fehler|  4.7 %
+   C gelernt, ohne Gewicht (λ=30)     Alltag      f: n=239  mittel  +0.3 %  Streuung  6.6 %  |Fehler|  4.6 %
+   C gelernt, ohne Gewicht (λ=300)    kontrolliert m: n= 64  mittel  +2.3 %  Streuung  3.6 %  |Fehler|  3.3 %
+   C gelernt, ohne Gewicht (λ=300)    kontrolliert f: n= 61  mittel  +1.7 %  Streuung  4.5 %  |Fehler|  3.6 %
+   C gelernt, ohne Gewicht (λ=300)    Alltag      m: n=139  mittel  -2.2 %  Streuung  6.3 %  |Fehler|  5.3 %
+   C gelernt, ohne Gewicht (λ=300)    Alltag      f: n=239  mittel  +0.6 %  Streuung  6.4 %  |Fehler|  4.7 %
+   D gelernt, mit Gewicht (λ=30)      kontrolliert m: n= 64  mittel  +2.5 %  Streuung  2.7 %  |Fehler|  3.0 %
+   D gelernt, mit Gewicht (λ=30)      kontrolliert f: n= 61  mittel  +0.4 %  Streuung  2.5 %  |Fehler|  2.0 %
+   D gelernt, mit Gewicht (λ=30)      Alltag      m: n=139  mittel  -1.1 %  Streuung  4.5 %  |Fehler|  3.7 %
+   D gelernt, mit Gewicht (λ=30)      Alltag      f: n=239  mittel  +0.2 %  Streuung  5.0 %  |Fehler|  3.7 %
+   E ohne Kamera (Größe+Gewicht)      kontrolliert m: n= 64  mittel  +2.3 %  Streuung  4.0 %  |Fehler|  4.1 %
+   E ohne Kamera (Größe+Gewicht)      kontrolliert f: n= 61  mittel  +0.4 %  Streuung  3.7 %  |Fehler|  3.0 %
+   E ohne Kamera (Größe+Gewicht)      Alltag      m: n=139  mittel  -0.8 %  Streuung  5.0 %  |Fehler|  4.2 %
+   E ohne Kamera (Größe+Gewicht)      Alltag      f: n=239  mittel  +0.0 %  Streuung  5.3 %  |Fehler|  4.0 %
+
+Maßstab Ganzkörper / Kopf-bis-Hüfte (1 = passt):
+   Median 0.988  1.–99. Perzentil 0.911–1.133  Streuung 0.052
+   Maskenende unter der Ferse (Anteil Körperlänge): Median 0.071, 1.–99. Perzentil 0.026–0.103
+   Füße 3 % abgeschnitten → Taille +3.1 %, Maßstab-Verhältnis 1.019 (Prüfung schlägt an ab 1.133)
+   Füße 6 % abgeschnitten → Taille +6.4 %, Maßstab-Verhältnis 1.051 (Prüfung schlägt an ab 1.133)
+   Füße 10 % abgeschnitten → Taille +11.1 %, Maßstab-Verhältnis 1.098 (Prüfung schlägt an ab 1.133)
+   Füße 15 % abgeschnitten → Taille +17.6 %, Maßstab-Verhältnis 1.163 (Prüfung schlägt an ab 1.133)
+
+armsFree auf den BodyM-Frontbildern: 476 von 503

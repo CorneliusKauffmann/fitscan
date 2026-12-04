@@ -23,3 +23,26 @@ Die Skripte der Version v2 (`analysis.py`, `figures.py`, `make_report.py`, `veri
 `athletic.py`) bleiben für den Vergleich erhalten; `make_report3.py` übernimmt das Layout aus `make_report.py`.
 
 Alle Zufallsstartwerte sind fest; ein neuer Lauf ergibt dieselben Zahlen.
+
+## Modell v4 (fitscan-v18): Taillenband, gemeinsamer Maßstab, Prüfungen
+
+Anlass: zwei Scans derselben Person lagen im Alltag bis zu 9 Punkte auseinander. Ursache war nicht das DEXA-Modell,
+sondern die Kamera-Taille. Das DEXA-Modell (Koeffizienten v3) bleibt unverändert. Neu ist, wie die Taille gemessen wird:
+
+- `extract_profiles.py` – Breiten-/Tiefenprofile aller BodyM-Fotopaare mit dem App-Code (→ `profiles.json`).
+- `improve.py`, `compact.py`, `fixed.py`, `endtoend.py` – Vergleich der Taillen-Schätzer (schmalste Zeile,
+  gemittelt, gelernt, Median über ein Band, ohne Kamera) mit Kreuzvalidierung nach Person; `improve.log`.
+  Gewählt wurde der Median über das Band t 0,45–0,85 (vorne) bzw. 0,45–0,95 (Seite) mit nur einem Faktor je
+  Geschlecht: Er folgt einer echten Taillenänderung voll und braucht kein gelerntes Modell.
+- `scale_check.py`, `diag_v4.py` – Seitenansichten mit abgeschnittenem Umriss bekamen einen viel zu großen Maßstab;
+  jetzt gilt ein gemeinsamer Maßstab, wenn eine Ansicht mehr als 15 % abweicht.
+- `app_consts.py` – Faktoren, Streuung von Scan zu Scan; `tilt_sim.py` – Fehler durch ein gekipptes Handy;
+  `lean_active.py` – Abweichung bei schlanken und sportlichen Menschen und der Sport-Ausgleich (NHANES `PAQ_*.XPT`
+  zusätzlich laden); `nn_check.py` – ein neuronales Netz bringt gegenüber dem linearen Modell kaum etwas.
+- `run_bodym4.py` (→ `res_bodym_v4.json`), `check_v4.py`, `check_v4b.py` – der neue App-Code auf allen BodyM-Paaren,
+  alt gegen neu; `smoke4.py` – Ende-zu-Ende in Edge (Band, Warnung, Maßband-Abgleich, Sport, Neigung, Füße).
+- `grid.py`, `my_guess.json`, `grid_compare.py` – Plausibilitätsprüfung per Augenmaß an acht Umrissen (vorher
+  geschätzt, dann verglichen). Ergebnisse aller Läufe: `v4_results.log`.
+
+BodyM steht unter CC BY-NC 4.0: Daraus abgeleitet sind hier nur die Prüfungen und zwei Faktoren (Taille ≈ Ellipse × k),
+kein trainiertes Modell.

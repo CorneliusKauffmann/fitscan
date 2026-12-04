@@ -9,11 +9,13 @@ const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).
 
 // Body-fat history: every day with a value, oldest first.
 const bfHistory = () => Object.keys(S.measures).filter(d => S.measures[d].bf != null).sort().map(d => ({ d, v: S.measures[d].bf, m: S.measures[d].bfm || '', ci: S.measures[d].bfci || null, ver: S.measures[d].bfv || 0 }));
-// Camera scans of the current model only (older scans used other formulas and, for men, a different waist height).
-const bfCamScans = (hist = bfHistory()) => hist.filter(x => x.m === 'cam' && x.ver >= 3);
+// Camera scans of the current model only (older scans used other formulas or measured the waist at a single height,
+// which jumped much more from scan to scan).
+const bfCamScans = (hist = bfHistory()) => hist.filter(x => x.m === 'cam' && x.ver >= 4);
 // How much the camera estimate changed, with a 95 % range for that change. A single scan can be several points off,
-// but for the same person it is off in about the same way every time; what varies from scan to scan is much smaller
-// (BodyM photo pairs: about 1 point for men, 0.5 for women). If the person's own scans scatter more, that is used.
+// but under the same conditions it is off in about the same way every time; what varies from scan to scan is smaller
+// (BodyM photo pairs, everyday photos: about 1.3 points for men, 0.65 for women). If the person's own scans scatter
+// more, that is used.
 // Compares the first scans (up to 3 within 14 days) with the latest ones (up to 3 within 14 days).
 function bfCamChange(hist = bfHistory()) {
   const cam = bfCamScans(hist); if (cam.length < 2) return null;
