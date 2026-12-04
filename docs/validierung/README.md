@@ -46,3 +46,27 @@ sondern die Kamera-Taille. Das DEXA-Modell (Koeffizienten v3) bleibt unveränder
 
 BodyM steht unter CC BY-NC 4.0: Daraus abgeleitet sind hier nur die Prüfungen und zwei Faktoren (Taille ≈ Ellipse × k),
 kein trainiertes Modell.
+
+## Neigungsausgleich (fitscan-v19)
+
+Jedes Foto speichert beim Auslösen die Richtung „oben“ aus dem Bewegungssensor. Vor dem Messen dreht `BS.rectify()`
+Umriss und Körperpunkte zurück in das Bild, das ein senkrecht gehaltenes Handy an derselben Stelle gemacht hätte
+(Drehung um das Kamerazentrum, Brennweite angenommen 0,75 × lange Bildseite). Die Live-Prüfung lässt deshalb
+15° (Spiegel) bzw. 20° (hingestellt) statt 7° bzw. 16° zu.
+
+- `tilt_rect_sim.py`: Lochkamera-Rechnung. Oberkörper vor dem Spiegel, 15° gekippt: Taille ohne Ausgleich −4 bis −10 %,
+  mit Ausgleich 0 %. Brennweite 20 % daneben: ±1,6 % bei 15°; Sensor 3° daneben: etwa ±1 %.
+- `tilt_e2e.py`: mit dem App-Code. 40 BodyM-Umrisse, mit einer gekippten virtuellen Kamera aufgenommen, MediaPipe auf dem
+  gekippten Bild. Taillenbreite gegenüber dem ungekippten Handy (Median):
+
+  | Neigung | ohne Ausgleich | mit Ausgleich | Brennweite 20 % zu kurz / zu lang |
+  |---|---|---|---|
+  | Spiegel, Oberkörper, 15° | −1,6 % | +0,2 % | +1,8 % / −0,2 % |
+  | Spiegel, Oberkörper, 25° | −6,8 % | +1,3 % | +5,3 % / −1,7 % |
+  | Ganzer Körper, 20° | −3,0 % | 0,0 % | +3,6 % / −1,4 % |
+
+  Ein nach unten gekipptes Handy lässt die Taille im Oberkörper-Modus also eher kleiner wirken, nicht größer.
+
+- `crop_check.py`: Abgeschnittene Beine verschieben die erkannte Hüfte kaum: auf 240 Umrissen +3 % beim Abstand
+  Scheitel–Hüfte. Die Taille wird dadurch eher etwas kleiner gemessen.
+- `arm_check.py`: Der Oberarmumfang verbessert das DEXA-Modell nicht (NHANES-Männer, Test-MAE 2,50 → 2,50).

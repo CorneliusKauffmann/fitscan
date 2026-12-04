@@ -186,6 +186,46 @@ const BS = (() => {
   // the body is missing or something below the feet was taken for the body (BodyM: 0.91–1.13 in 98 % of photos).
   function scaleOk(f, g) { const len = g.bottom - g.top, up = g.hip.y - g.top; if (len <= 0 || up <= 0) return false; const r = up / (len * HIP_AT); return r > 0.86 && r < 1.18; }
 
+  // ---------- Tilt compensation ----------
+  // A tilted phone sees the body at a slant: what is farther from the camera looks smaller, so the scale taken from head
+  // to hip (or feet) no longer fits the waist. Before measuring, every frame is turned back into the picture an upright
+  // camera at the same spot would have taken (a rotation about the camera centre: exact for any tilt, the body standing
+  // upright). Needs 'up' in the camera's axes (x right, y down, z forward, from the motion sensor at the moment of the
+  // photo) and the focal length, which browsers don't report: 0.75 × the long side (main camera, ≈ 26 mm). Simulated for
+  // an upper-body mirror scan (docs/validierung/tilt_rect_sim.py): the waist error of 15° tilt drops from −4 … −10 % to
+  // 0 %; a focal length 20 % off leaves ±1.6 % at 15°, a sensor 3° off about ±1 %.
+  const FOCAL = 0.75;
+  function rectify(f) {
+    const u = f?.up; if (!u || !f.mask) return f;
+    const n = Math.hypot(u[0], u[1], u[2]); if (!(n > 0.5)) return f;
+    const Y = [-u[0] / n, -u[1] / n, -u[2] / n];                       // new 'down' axis
+    if (Math.hypot(Y[0], Y[2]) < 0.003) return f;                        // already upright (< 0.2°)
+    const zn = Math.hypot(Y[2] * Y[0], Y[2] * Y[1], 1 - Y[2] * Y[2]), Z = [-Y[2] * Y[0] / zn, -Y[2] * Y[1] / zn, (1 - Y[2] * Y[2]) / zn];   // forward, levelled
+    const X = [Y[1] * Z[2] - Y[2] * Z[1], Y[2] * Z[0] - Y[0] * Z[2], Y[0] * Z[1] - Y[1] * Z[0]];
+    const w = f.w, h = f.h, F = (f.fk || FOCAL) * Math.max(w, h), cx = w / 2, cy = h / 2;
+    const dot = (A, r) => A[0] * r[0] + A[1] * r[1] + A[2] * r[2];
+    // original pixel → levelled picture plane (units of F)
+    const fwd = (px, py) => { const r = [(px - cx) / F, (py - cy) / F, 1], c = dot(Z, r); return c > 0.05 ? [dot(X, r) / c, dot(Y, r) / c] : null; };
+    const cs = [[0, 0], [w, 0], [0, h], [w, h], [cx, 0], [cx, h], [0, cy], [w, cy]].map(([a, b]) => fwd(a, b));
+    if (cs.some(c => !c)) return f;
+    let x0 = Math.min(...cs.map(c => c[0])), x1 = Math.max(...cs.map(c => c[0])), y0 = Math.min(...cs.map(c => c[1])), y1 = Math.max(...cs.map(c => c[1]));
+    // at most twice the original size (only for extreme tilts, which the live check doesn't let through anyway)
+    const cap = (a, b, lim) => { const m = (a + b) / 2, r = Math.min((b - a) / 2, lim / 2); return [m - r, m + r]; };
+    [x0, x1] = cap(x0, x1, 2 * w / F); [y0, y1] = cap(y0, y1, 2 * h / F);
+    const W = Math.ceil((x1 - x0) * F), H = Math.ceil((y1 - y0) * F), out = new Uint8Array(W * H), src = f.mask;
+    for (let V = 0; V < H; V++) {
+      const b = y0 + (V + 0.5) / F;
+      for (let U = 0; U < W; U++) {
+        const a = x0 + (U + 0.5) / F, rx = X[0] * a + Y[0] * b + Z[0], ry = X[1] * a + Y[1] * b + Z[1], rz = X[2] * a + Y[2] * b + Z[2];
+        if (rz <= 0) continue;
+        const px = Math.floor(cx + F * rx / rz), py = Math.floor(cy + F * ry / rz);
+        if (px >= 0 && py >= 0 && px < w && py < h) out[V * W + U] = src[py * w + px];
+      }
+    }
+    const lm = f.lm.map(q => { const r = fwd(q.x * w, q.y * h); return r ? { x: (r[0] - x0) * F / W, y: (r[1] - y0) * F / H, v: q.v } : { ...q, v: 0 }; });
+    const pitch = Math.asin(Math.max(-1, Math.min(1, u[2] / n))) * -180 / Math.PI;
+    return { ...f, lm, mask: out, w: W, h: H, rect: { pitch, roll: Math.atan2(u[0], -u[1]) * 180 / Math.PI } };
+  }
   // Without the feet in the picture, the scale comes from the top of the head to the hip joints: on full-body
   // photos of three different people MediaPipe put the hip joints at 50.5 % of the body height (spread ±1.5 points).
   const HIP_AT = 0.505, HIP_SD = 0.03;
@@ -197,8 +237,9 @@ const BS = (() => {
     const out = { issues: [], upper }, dims = { front: [], side: [] };
     for (const [k, v] of Object.entries(views)) {
       const kind = k.startsWith('side') ? 'side' : 'front', frames = [];
-      for (const f of Array.isArray(v) ? v : [v]) {
-        if (!f?.mask) continue;
+      for (const f0 of Array.isArray(v) ? v : [v]) {
+        if (!f0?.mask) continue;
+        const f = rectify(f0); if (f.rect) out.rectified = (out.rectified || 0) + 1;
         const g = geometry(f, upper), len = upper ? g.hip.y - g.top : g.bottom - g.top;
         if (g.cut || g.top < 0 || len < f.h * (upper ? 0.2 : 0.35)) continue;
         // full body: the feet must really be the end of the outline, and both scales must roughly agree
@@ -274,7 +315,7 @@ const BS = (() => {
   // Raw dimensions → circumferences and body-fat estimate with a 95 % range (null without weight, age or waist).
   // opt.cal: the person's own factor tape waist / camera waist (from a tape check), opt.sport: vigorous sport ≥ 3×/week.
   function estimate(m, p, weight, opt = {}) {
-    const c = CAL[p.sex === 'f' ? 'f' : 'm'], cal = opt.cal > 0.8 && opt.cal < 1.25 ? opt.cal : 1;
+    const c = CAL[p.sex === 'f' ? 'f' : 'm'], cal = opt.cal > 0.7 && opt.cal < 1.3 ? opt.cal : 1;
     const raw = m.waistW && m.waistD ? ellipse(m.waistW, m.waistD) * c.kw : null;
     const circ = { neck: m.neckW && m.neckD ? ellipse(m.neckW, m.neckD) * K.neck : null, waist: raw * cal, raw, hip: m.hipW && m.hipD ? ellipse(m.hipW, m.hipD) * K.hip : null };
     if (!(weight > 0) || !p.age || !p.height || !(circ.waist > 0)) return null;
@@ -299,7 +340,7 @@ const BS = (() => {
   }
   // Spread of one scan against the next for the same person (body-fat points), before the person's own scans are known.
   const scanSd = sex => CAL[sex === 'f' ? 'f' : 'm'].rep, sportOffset = sex => CAL[sex === 'f' ? 'f' : 'm'].sport;
-  return { load, detect, check, facing, armsFree, feetHidden, motion, measure, estimate, fromWaist, scanSd, sportOffset, ellipse, geometry, get ready() { return !!lmk; } };
+  return { load, detect, check, facing, armsFree, feetHidden, motion, rectify, measure, estimate, fromWaist, scanSd, sportOffset, ellipse, geometry, get ready() { return !!lmk; } };
 })();
 
 // ---------- Guided capture ----------
@@ -363,7 +404,7 @@ function bsTips(cam, upper) {
   const rows = [['👕', 'Enge Kleidung oder Unterwäsche', 'Lockere Shirts verfälschen die Taille. Lange Haare zusammenbinden.']];
   if (cam === 'mirror') rows.push(['🪞', 'Rückkamera zum Spiegel', 'Halte das Handy neben dem Kopf, nicht vor Hals oder Bauch – die müssen frei bleiben.'],
     ['🚶', upper ? 'Etwa eine Armlänge vor den Spiegel' : 'Etwa 1,5 m vor einen großen Spiegel', frameTip],
-    ['📐', 'Handy senkrecht halten', 'Nicht nach unten kippen, um die Füße ins Bild zu bekommen – lieber einen Schritt zurück. Ein gekipptes Handy lässt die Taille breiter wirken. FitScan prüft das.']);
+    ['📐', 'Handy möglichst senkrecht', 'Leichtes Kippen rechnet FitScan mit dem Bewegungssensor heraus. Bei mehr als 15° sagt es dir, dass du gerader halten sollst.']);
   else if (cam === 'environment') rows.push(['🤳', 'Die andere Person hält das Handy', upper ? 'Aufrecht auf Brusthöhe, etwa 1–1,5 m entfernt.' : 'Aufrecht auf Hüfthöhe, etwa 2–3 m entfernt.']);
   else rows.push(['📱', 'Handy aufrecht hinstellen', upper ? 'Etwa auf Brusthöhe, z. B. auf ein Regal gelehnt.' : 'Etwa auf Hüfthöhe, z. B. an eine Wand oder Flasche gelehnt.'],
     ['🚶', upper ? '1–2 Schritte zurück' : '2–3 Schritte zurück', frameTip]);
@@ -419,6 +460,8 @@ function bsStart(cam, upper = false) {
       ]);
       if (s.closed) return stream.getTracks().forEach(x => x.stop());
       s.stream = stream; const v = $('#bsVideo', el); v.srcObject = stream; await v.play().catch(() => {});
+      // a zoom below 1 means a wider lens than the main camera: the focal length for the tilt correction shrinks with it
+      try { const z = stream.getVideoTracks()[0]?.getSettings().zoom; if (z > 0.3 && z < 0.95) s.fk = z * 0.75; } catch {}
       try { s.wake = await navigator.wakeLock?.request('screen'); } catch {}
       bsNextStep(s, 0);
       const loop = () => { if (s.closed) return; s.raf = requestAnimationFrame(loop); bsTick(s); };
@@ -432,9 +475,11 @@ function bsStart(cam, upper = false) {
     }
   })();
 }
-// Phone tilt (DeviceOrientation; iOS asks once, inside the start tap). A camera tilted down sees the feet smaller than
-// the waist, and the scale comes from head to feet: in front of a mirror with the phone at head height 5° made the waist
-// 3 % too large, 10° about 5 % (≈ +1 to +2 body-fat points). A phone standing at hip height hardly matters below 15°.
+// Phone tilt (DeviceOrientation; iOS asks once, inside the start tap). A tilted camera sees the body at a slant: without
+// correction 10° changed the waist by about 2–6 % (upper body in front of a mirror, docs/validierung/tilt_rect_sim.py).
+// Every photo keeps the sensor's 'up' and BS.rectify() turns it upright before measuring, so moderate tilts are fine;
+// beyond 15° (mirror) or 20° (standing phone) the live check still asks to hold it straighter, because the focal length
+// is only assumed and its error grows with the tilt.
 function bsTiltStart(s) {
   const on = e => { if (e.beta != null) s.tilt = { beta: e.beta, gamma: e.gamma || 0, t: performance.now() }; };
   const listen = () => { addEventListener('deviceorientation', on); s.untilt = () => removeEventListener('deviceorientation', on); };
@@ -443,9 +488,20 @@ function bsTiltStart(s) {
     if (ask) ask.call(DeviceOrientationEvent).then(r => { if (r === 'granted' && !s.closed) listen(); }).catch(() => {}); else listen();
   } catch {}
 }
+// 'Up' in the camera's axes (x right, y down, z forward in the picture) from the device orientation (W3C: up in device
+// axes = (−sin γ cos β, sin β, cos γ cos β)); the back camera looks along −z of the device, the front camera along +z
+// with x turned round. null without a fresh reading or with a landscape picture.
+function bsUp(s, v) {
+  const o = s.tilt; if (!o || performance.now() - o.t > 1500 || (v && v.videoWidth > v.videoHeight)) return null;
+  const b = o.beta * Math.PI / 180, g = o.gamma * Math.PI / 180, d = [-Math.sin(g) * Math.cos(b), Math.sin(b), Math.cos(g) * Math.cos(b)];
+  return s.facing === 'user' ? [-d[0], -d[1], d[2]] : [d[0], -d[1], -d[2]];
+}
+// pitch: + = camera looks down; roll: + = picture turned clockwise
+const bsAngles = u => u && { pitch: -Math.asin(Math.max(-1, Math.min(1, u[2] / Math.hypot(...u)))) * 180 / Math.PI, roll: Math.atan2(u[0], -u[1]) * 180 / Math.PI };
 function bsTilted(s) {
-  const o = s.tilt; if (!o || performance.now() - o.t > 1500 || Math.abs(o.gamma) > 35) return false;   // no sensor, or held sideways
-  return Math.abs(o.beta - 90) > (s.mirror ? 7 : 16);
+  const a = bsAngles(bsUp(s)); if (!a || Math.abs(a.roll) > 45) return false;   // no sensor, or held sideways
+  const lim = s.mirror ? 15 : 20;
+  return Math.abs(a.pitch) > lim || Math.abs(a.roll) > lim;
 }
 function bsStop() {
   const s = bsSession; if (!s) return; s.closed = true; bsSession = null; s.untilt?.();
@@ -494,6 +550,8 @@ function bsTick(s) {
     if (chk.ok && st.view === 'front' && !BS.armsFree(f, s.upper)) chk = { ok: false, code: 'armsGap' };
     if (chk.ok && !s.upper && BS.feetHidden(f)) chk = { ok: false, code: 'feetHidden' };
     if (chk.ok && bsTilted(s)) chk = { ok: false, code: 'tilt' };
+    // no motion sensor (iOS: not allowed) – the tilt can then neither be checked nor corrected: say so once
+    if (!s.tilt && !s.noSensor && s.t0 && now - s.t0 > 3000 && /iPhone|iPad|Android/i.test(navigator.userAgent)) { s.noSensor = true; toast(t('Ohne Bewegungssensor kann FitScan die Neigung nicht ausgleichen – halte das Handy möglichst senkrecht.')); }
     if (st.view === 'side' && f) {
       const p = f.lm, torso = Math.max(0.01, (p[23].y + p[24].y - p[11].y - p[12].y) / 2), wide = Math.abs(p[11].x - p[12].x) * aspect / torso;
       if (s.needTurn && wide > 0.45) s.needTurn = false;   // seen from the front or back while turning
@@ -535,6 +593,7 @@ async function bsCapture(s) {
   for (let i = 0; i < BS_BURST && !s.closed; i++) {
     if (i) await new Promise(r => setTimeout(r, 150));
     const f = BS.detect(bsGrab(s, v), true), chk = BS.check(f, st.view, v.videoWidth / v.videoHeight, s), g = f?.mask ? BS.geometry(f, s.upper) : null;
+    if (f) { f.up = bsUp(s, v); if (s.fk) f.fk = s.fk; }
     if (chk.ok && g && !g.cut && g.top >= 0 && (st.view !== 'front' || BS.armsFree(f, s.upper)) && (s.upper || !BS.feetHidden(f)) && !bsTilted(s)) frames.push(f);
   }
   s.busy = false;
@@ -564,7 +623,7 @@ function bsDraw(f, ok, upper = false) {
 }
 
 // The person's own camera factor from tape checks (geometric mean of up to 5), or null.
-const bsCal = () => { const c = S.settings.bsCal; return c?.f > 0.8 && c.f < 1.25 ? c : null; };
+const bsCal = () => { const c = S.settings.bsCal; return c?.f > 0.7 && c.f < 1.3 ? c : null; };
 function bsFinish(s) {
   const p = S.profile, m = BS.measure(s.views, p, s.upper);
   const e = m.error || m.issues.includes('waist') ? null : BS.estimate(m, p, currentWeight(), { cal: bsCal()?.f, sport: !!S.settings.bsSport });
@@ -607,7 +666,7 @@ const bsPrevScans = () => bfCamScans(bfHistory().filter(x => x.d < today())).map
 // scans of this model are recomputed with the new factor, so the history stays comparable.
 function bsApplyTape(raw, tape) {
   const old = bsCal(), n = Math.min(4, old?.n || 0), f = Math.exp(((old ? Math.log(old.f) * n : 0) + Math.log(tape / raw)) / (n + 1));
-  if (!(f > 0.8 && f < 1.25)) return null;
+  if (!(f > 0.7 && f < 1.3)) return null;
   S.settings.bsCal = { f: Math.round(f * 1e4) / 1e4, n: n + 1, d: today() };
   for (const x of bsPrevScans()) {
     const c = x.cam; if (!c.raw || !c.wt || c.tape) continue;
@@ -649,7 +708,8 @@ function bsResult(e, sil, n = 4, upper = false, consistency = 0) {
     ${warn.map(w => `<div class="bs-warn">${I('zap')}<span>${w}</span></div>`).join('')}
     <div class="ci big"><div class="ci-track"></div><div class="ci-band" style="left:${pos(e.lo).toFixed(1)}%;width:${(pos(e.hi) - pos(e.lo)).toFixed(1)}%"></div><div class="ci-dot" style="left:${pos(e.bf).toFixed(1)}%"></div></div>
     <div class="ci-l"><span>3 %</span><span>${t('Spanne der Schätzung')}</span><span>45 %</span></div>
-    ${e.tape ? '' : `<details class="explain" id="bsTapeBox"><summary>${t('Mit Maßband genauer machen')}</summary>
+    ${e.tape ? '' : `<details class="explain" id="bsTapeBox"${cal ? '' : ' open'}><summary>${t('Mit Maßband genauer machen')}</summary>
+      ${cal ? '' : `<p><b>${t('Noch nicht abgeglichen.')}</b> ${t('Die Kamera kann deine Taille um 10–20 % zu groß oder zu klein sehen, vor allem bei Spiegel-Selfies vom Oberkörper. Ein einziger Maßband-Wert gleicht das für alle weiteren Scans aus.')}</p>`}
       <p>${t('Miss deine Taille mit einem Maßband: waagerecht direkt über dem oberen Rand des Hüftknochens, nach normalem Ausatmen, Bauch locker. So wurde sie auch in der Studie gemessen, an der das Modell geeicht ist.')}</p>
       ${field('bsTapeW', t('Taille mit Maßband'), '', { unit: 'cm' })}
       <button class="btn block secondary" id="bsTapeGo">${t('Übernehmen')}</button>
@@ -671,9 +731,10 @@ function bsResult(e, sil, n = 4, upper = false, consistency = 0) {
     if ($('#bsTapeGo', sh)) $('#bsTapeGo', sh).onclick = () => {
       const w = num($('#bsTapeW', sh).value, 0, 300), e2 = BS.fromWaist(p, e.weight, w, { sport: e.sport });
       if (!e2) return toast(t('Bitte Taille in cm eingeben'));
-      // a tape waist far from the camera's is more likely a typo or a different spot than a camera error worth learning
+      // a tape waist far from the camera's is more likely a typo or a different spot than a camera error worth learning.
+      // Real mirror selfies (upper body) were off by up to 20 % (one person, 4 Dec 2026: camera 107 cm, tape 89 cm), so ±30 %.
       const f = circ.raw ? w / circ.raw : 0;
-      if (!(f > 0.8 && f < 1.25)) return toast(t('Das weicht über 20 % von der Kamera ab – bitte Messstelle und Wert prüfen'));
+      if (!(f > 0.7 && f < 1.3)) return toast(t('Das weicht über 30 % von der Kamera ab – bitte Messstelle und Wert prüfen'));
       bsApplyTape(circ.raw, w);
       e2.circ.raw = circ.raw; e2.tapeOf = r1(circ.waist);
       bsResult(e2, sil, n, upper);
