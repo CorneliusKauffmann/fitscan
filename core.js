@@ -335,9 +335,9 @@ const rank = (list, q) => list.map(f => [scoreFood(f, q), f]).sort((a, b) => b[0
 // Every query word must match (or a synonym of it). If nothing matches all, foods that match all but one word are shown,
 // so an extra word ("Nudeln ungekocht Hartweizen") does not empty the list.
 const searchPool = () => dedupe([...Object.values(S.recipes).map(recipeFood), ...Object.values(S.foods), ...Object.values(S.products), ...BASE_FOODS, ...CHAIN_FOODS].filter(Boolean));
-function localSearch(q) {
+function localSearch(q, pool = searchPool()) {
   const qw = queryWords(q); if (!qw.length) return [];
-  const hit = searchPool().map(f => [wordHits(norm(f.name + ' ' + (f.brand || '') + ' ' + (f.cat || '') + ' ' + (f.kw || '')), qw), f]);
+  const hit = pool.map(f => [wordHits(norm(f.name + ' ' + (f.brand || '') + ' ' + (f.cat || '') + ' ' + (f.kw || '')), qw), f]);
   const best = hit.reduce((m, x) => Math.max(m, x[0]), 0);
   const need = best === qw.length ? best : qw.length > 1 && best >= qw.length - 1 ? best : Infinity;
   return rank(hit.filter(x => x[0] >= need).map(x => x[1]), q).slice(0, 40);

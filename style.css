@@ -438,7 +438,26 @@ button.card.profile-card { padding: 18px; }
 .foot a { color: var(--acc); text-decoration: none; }
 
 /* Library */
-.context { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 14px; color: var(--mut); margin: 0 0 12px; }
+.title-pick { position: relative; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+.title-pick select { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; -webkit-appearance: none; appearance: none; cursor: pointer; }
+.title-chev { width: 22px; height: 22px; flex: none; margin-top: 4px; color: var(--acc); stroke-width: 2.5; transform: rotate(90deg); }
+.top-btn.icon { width: 38px; height: 38px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.top-btn.icon .ic { width: 22px; height: 22px; }
+.intake { padding: 16px 18px 15px; }
+.in-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; font-size: 15px; font-weight: 650; }
+.in-top span:last-child { font-size: 14px; font-weight: 500; color: var(--mut); white-space: nowrap; }
+.in-top b { color: var(--txt); font-weight: 650; }
+.intake .bar { height: 6px; }
+.in-macros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+.in-macros .l { display: block; margin-bottom: 6px; font-size: 12.5px; color: var(--mut); }
+.in-macros .bar { height: 4px; }
+.in-macros .v { display: block; margin-top: 6px; font-size: 13px; color: var(--mut); white-space: nowrap; }
+.in-macros .v b { color: var(--txt); font-weight: 600; }
+.seg.lib-tabs { margin: 4px 0 6px; background: var(--fill2); border-radius: 13px; }
+.seg.lib-tabs button { height: 34px; font-size: 14px; }
+.seg.lib-tabs button.on { color: var(--acc); }
+.cap { margin: 22px 6px 8px; font-size: 12.5px; font-weight: 650; letter-spacing: .07em; text-transform: uppercase; color: var(--mut); }
+#lList > .card:first-child, #lList > .empty:first-child { margin-top: 12px; }
 .searchbar { display: flex; gap: 8px; margin-bottom: 14px; }
 .search-field { flex: 1; display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 14px; border-radius: 16px; background: var(--card); color: var(--mut); min-width: 0; box-shadow: var(--shadow); transition: box-shadow .2s; }
 .search-field:focus-within { box-shadow: 0 0 0 2px var(--acc), var(--shadow); }

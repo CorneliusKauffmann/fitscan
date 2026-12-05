@@ -1,28 +1,54 @@
 'use strict';
 /* FitScan – foods: library & search, food sheet, custom foods, recipes, multi-select, barcode scanner. */
-const LIB_TABS = [['recent', 'Zuletzt'], ['fav', 'Favoriten'], ['scans', 'Scans'], ['custom', 'Eigene'], ['recipes', 'Gerichte'], ['chains', 'Restaurants'], ['base', 'Basis']];
+// Built like a meal screen: the meal is the title, the day's intake on top, then three tabs. Built-in foods and restaurant
+// dishes have no tab of their own – the search finds them.
+const LIB_TABS = [['recent', 'Zuletzt'], ['fav', 'Favoriten'], ['mine', 'Eigene']];
 let multi = false, searchCtl = null, searchTimer = null;
 const picked = new Map();
 
 // ---------- Library ----------
 function renderLibrary(v) {
-  if (!LIB_TABS.some(x => x[0] === ui.libTab)) ui.libTab = 'recent';
-  topAction(multi ? t('Fertig') : t('Auswählen'), () => { multi = !multi; picked.clear(); rerender(); });
-  const meal = ui.targetMeal || mealDefault();
-  v.innerHTML = `<div class="context">${t('Hinzufügen zu')} <select class="mini-select" id="ctxMeal" aria-label="${t('Mahlzeit')}">${MEALS.map(([k]) => `<option value="${k}" ${k === meal ? 'selected' : ''}>${mealName(k)}</option>`).join('')}</select><span>· ${dayLabel(ui.date)}</span></div>
-    <div class="searchbar"><label class="search-field">${I('search')}<input id="lq" type="search" enterkeyhint="search" placeholder="${t('Lebensmittel oder Barcode')}" value="${esc(ui.query)}" autocomplete="off"></label>
+  if (!LIB_TABS.some(x => x[0] === ui.libTab)) ui.libTab = ['scans', 'custom', 'recipes'].includes(ui.libTab) ? 'mine' : 'recent';
+  const meal = ui.targetMeal || mealDefault(), q = !!ui.query.trim();
+  // The title is the meal; an invisible select over it switches the meal.
+  $('#pageSub').textContent = dayLabel(ui.date);
+  $('#pageTitle').innerHTML = `<span class="title-pick">${esc(mealName(meal))}${I('chevR', 'title-chev')}<select id="ctxMeal" aria-label="${t('Mahlzeit')}">${MEALS.map(([k]) => `<option value="${k}" ${k === meal ? 'selected' : ''}>${mealName(k)}</option>`).join('')}</select></span>`;
+  if (multi) topAction(t('Fertig'), () => { multi = false; picked.clear(); rerender(); });
+  else moreBtn();
+  v.innerHTML = `<div class="searchbar"><label class="search-field">${I('search')}<input id="lq" type="search" enterkeyhint="search" placeholder="${t('Lebensmittel oder Barcode')}" value="${esc(ui.query)}" autocomplete="off"></label>
     <button class="icon-btn" id="lScan" aria-label="${t('Scannen')}">${I('scan')}</button></div>
-    <div class="chips${ui.query.trim() ? ' hidden' : ''}" id="lTabs">${LIB_TABS.map(([k, l]) => `<button class="chip${ui.libTab === k ? ' on' : ''}" data-lt="${k}">${t(l)}</button>`).join('')}</div>
+    <div id="lHead"${q ? ' class="hidden"' : ''}>${intakeCard(ui.date)}${seg('lTabs', LIB_TABS.map(([k, l]) => [k, t(l)]), ui.libTab, 'lib-tabs')}</div>
     <div id="lList"></div>`;
-  $('#ctxMeal').onchange = e => { ui.targetMeal = e.target.value; multiBar(); };
-  $$('[data-lt]', v).forEach(b => b.onclick = () => { ui.libTab = b.dataset.lt; rerender(); });
+  $('#ctxMeal').onchange = e => { ui.targetMeal = e.target.value; rerender(); };
+  bindSeg(v, 'lTabs', k => { ui.libTab = k; fillLibList(); });
   $('#lScan').onclick = openScanner;
   const lq = $('#lq');
-  lq.oninput = () => { ui.query = lq.value; $('#lTabs').classList.toggle('hidden', !!ui.query.trim()); doSearch(); };
+  lq.oninput = () => { ui.query = lq.value; $('#lHead').classList.toggle('hidden', !!ui.query.trim()); doSearch(); };
   lq.onkeydown = e => { if (e.key === 'Enter') { clearTimeout(searchTimer); lq.blur(); doSearch(true); } };
   fillLibList(); multiBar();
 }
-const pasteRow = () => actionRow('aPaste', 'share', t('Geteiltes Gericht einfügen'), t('Link aus einer Nachricht übernehmen'));
+// The day so far: calories and the three macros against their goals.
+function intakeCard(d) {
+  const tt = dayTotals(d), g = S.goals, goal = dayGoal(d);
+  const bar = (v, max, col) => `<div class="bar"><i style="width:${Math.min(100, max ? v / max * 100 : 0)}%;background:${v > max * 1.02 ? 'var(--c)' : col}"></i></div>`;
+  return `<div class="card intake"><div class="in-top"><span>${t('Tägliche Zufuhr')}</span><span><b>${de(tt.kcal)}</b> / ${de(goal)} kcal</span></div>${bar(tt.kcal, goal, 'var(--acc)')}
+    <div class="in-macros">${MACROS.map(([k, l]) => `<div><span class="l">${t(l)}</span>${bar(tt[k], g[k], `var(--${k})`)}<span class="v"><b>${r0(tt[k])}</b> / ${g[k]} g</span></div>`).join('')}</div></div>`;
+}
+// ⋯ in the top bar: everything that is not a food to pick.
+function moreBtn() {
+  const b = Object.assign(document.createElement('button'), { className: 'top-btn icon', innerHTML: I('more') });
+  b.setAttribute('aria-label', t('Mehr')); $('#topActions').appendChild(b);
+  b.onclick = () => openSheet(`${sheetHead(t('Mehr'))}<div class="card list">
+      ${navRow('mQuick', 'zap', t('Schnelleintrag'), t('Nur Kalorien oder Makros'))}${navRow('mMulti', 'checksq', t('Mehrere auswählen'), t('Mehrere auf einmal eintragen'))}
+      ${navRow('mPaste', 'share', t('Geteiltes Gericht einfügen'), t('Link aus einer Nachricht übernehmen'))}</div>
+    <div class="card list">${navRow('mCustom', 'pen', t('Eigenes Lebensmittel anlegen'), t('Mit Nährwerten von der Verpackung'))}${navRow('mRecipe', 'utensils', t('Neues Gericht'), t('Aus mehreren Zutaten'))}</div>`, sh => {
+    $('#mQuick', sh).onclick = () => quickAddSheet(ui.targetMeal || mealDefault());
+    $('#mMulti', sh).onclick = () => { closeSheet(); multi = true; picked.clear(); rerender(); };
+    $('#mPaste', sh).onclick = pasteShared;
+    $('#mCustom', sh).onclick = () => customFoodSheet();
+    $('#mRecipe', sh).onclick = () => recipeSheet();
+  });
+}
 const actionRow = (id, icon, title, sub) => `<button class="row-item action" id="${id}"><span class="thumb acc">${I(icon)}</span><span class="grow"><span class="nm">${title}</span><span class="sub">${sub}</span></span>${I('chevR', 'chev')}</button>`;
 function foodRow(f) {
   f = withFix(f);
@@ -55,26 +81,40 @@ function quickLog(f) {
 function fillLibList() {
   const el = $('#lList'); if (!el) return;
   if (ui.query.trim()) return doSearch(true);
-  let list = [], top = '', empty = null, grouped = false;
-  switch (ui.libTab) {
-    case 'recent': top = actionRow('aQuick', 'zap', t('Schnelleintrag'), t('Nur Kalorien oder Makros')) + pasteRow(); list = S.recents; empty = ['clock', t('Hier erscheinen zuletzt eingetragene Lebensmittel.')]; break;
-    case 'fav': list = Object.values(S.favorites); empty = ['star', t('Noch keine Favoriten. Tippe beim Lebensmittel auf den Stern.')]; break;
-    case 'scans': list = dedupe(S.scanHistory.map(h => Object.values(S.foods).find(f => f.code === h.code) || S.products[h.code]).filter(Boolean)); empty = ['scan', t('Hier erscheinen deine gescannten Produkte – auch offline verfügbar.')]; break;
-    case 'custom': top = actionRow('aCustom', 'plus', t('Eigenes Lebensmittel anlegen'), t('Mit Nährwerten von der Verpackung')); list = Object.values(S.foods); break;
-    case 'recipes': top = actionRow('aRecipe', 'plus', t('Neues Gericht'), t('Mehrere Zutaten zu einer Portion kombinieren')) + pasteRow(); list = Object.values(S.recipes).map(recipeFood); break;
-    case 'chains': list = CHAIN_FOODS; grouped = f => f.brand; break;
-    case 'base': list = BASE_FOODS.slice().sort((a, b) => a.cat.localeCompare(b.cat) || a.name.localeCompare(b.name)); grouped = f => tFood(f.cat); break;
+  const cap = s => `<div class="cap">${s}</div>`, card = list => `<div class="card list">${list.map(foodRow).join('')}</div>`;
+  let html = '';
+  if (ui.libTab === 'recent') {
+    // Yesterday's same meal as one row – the + copies all of it to this day.
+    const meal = ui.targetMeal || mealDefault(), y = (S.entries[addDays(ui.date, -1)] || []).filter(e => e.meal === meal);
+    if (y.length) {
+      const names = [...new Set(y.map(e => e.food.name))].join(', ');
+      const kc = y.reduce((a, e) => a + nutr(e.food, e.g).kcal, 0);
+      html += cap(t('Das Gleiche wie gestern?')) + `<div class="card list"><div class="row-item food" id="lYest">${foodIcon(y[0].food)}<div class="grow"><div class="nm">${esc(names)}</div><div class="sub"><b class="kc">${de(kc)} kcal</b> · ${t(y.length === 1 ? '1 Eintrag' : '{n} Einträge', { n: y.length })}</div></div><button class="add-btn" aria-label="${t('Wie gestern')}">${I('plus')}</button></div></div>`;
+    }
+    html += S.recents.length ? (y.length ? cap(t('Kürzlich')) : '') + card(S.recents) : emptyState('clock', t('Hier erscheinen zuletzt eingetragene Lebensmittel.'));
+    el.innerHTML = html;
+    if (y.length) $('#lYest').onclick = () => copyEntries(y, ui.date);
+    return bindList(el, S.recents);
   }
-  let rows = '';
-  if (grouped) { let head = null; for (const f of list) { if (grouped(f) !== head) { head = grouped(f); rows += `<div class="list-h">${esc(head)}</div>`; } rows += foodRow(f); } }
-  else rows = list.map(foodRow).join('');
-  el.innerHTML = (top ? `<div class="card list">${top}</div>` : '') + (list.length ? `<div class="card list">${rows}</div>` : empty ? emptyState(...empty) : '');
-  if ($('#aQuick')) $('#aQuick').onclick = () => quickAddSheet(ui.targetMeal);
-  if ($('#aCustom')) $('#aCustom').onclick = () => customFoodSheet();
-  if ($('#aRecipe')) $('#aRecipe').onclick = () => recipeSheet();
-  if ($('#aPaste')) $('#aPaste').onclick = pasteShared;
-  bindList(el, list);
+  if (ui.libTab === 'fav') {
+    const list = Object.values(S.favorites);
+    el.innerHTML = list.length ? card(list) : emptyState('star', t('Noch keine Favoriten. Tippe beim Lebensmittel auf den Stern.'));
+    return bindList(el, list);
+  }
+  // Own things: dishes, own foods and scanned products, each under its own heading.
+  const groups = mineGroups();
+  html = `<div class="card list">${actionRow('aCustom', 'plus', t('Eigenes Lebensmittel anlegen'), t('Mit Nährwerten von der Verpackung'))}${actionRow('aRecipe', 'utensils', t('Neues Gericht'), t('Aus mehreren Zutaten'))}</div>`;
+  for (const [l, list] of groups) if (list.length) html += cap(t(l)) + card(list);
+  if (!groups.some(g => g[1].length)) html += `<p class="hint">${t('Hier erscheinen deine Gerichte, eigenen Lebensmittel und gescannten Produkte.')}</p>`;
+  el.innerHTML = html;
+  $('#aCustom').onclick = () => customFoodSheet();
+  $('#aRecipe').onclick = () => recipeSheet();
+  bindList(el, groups.flatMap(g => g[1]));
 }
+const scannedFoods = () => dedupe(S.scanHistory.map(h => Object.values(S.foods).find(f => f.code === h.code) || S.products[h.code]).filter(Boolean));
+const mineGroups = () => [['Gerichte', Object.values(S.recipes).map(recipeFood)], ['Eigene Lebensmittel', Object.values(S.foods)], ['Gescannt', scannedFoods()]];
+// What the open tab holds – searched first, so typing narrows your own list before the whole library.
+const tabFoods = () => ui.libTab === 'fav' ? Object.values(S.favorites) : ui.libTab === 'mine' ? dedupe(mineGroups().flatMap(g => g[1])) : S.recents;
 function doSearch(now) {
   const q = ui.query.trim(), el = $('#lList'); if (!el) return;
   clearTimeout(searchTimer); searchCtl?.abort();
@@ -83,12 +123,17 @@ function doSearch(now) {
     el.innerHTML = `<div class="card list">${actionRow('aCode', 'scan', t('Barcode {c} nachschlagen', { c: esc(q) }), 'Open Food Facts')}</div>`;
     $('#aCode').onclick = () => handleBarcode(q); if (now) handleBarcode(q); return;
   }
-  const loc = localSearch(q).slice(0, 20);
+  // Hits in the open tab (recent, favorites or own) first, then the rest of the library.
+  const mine = localSearch(q, tabFoods()).slice(0, 10), ids = new Set(mine.map(f => f.id));
+  const loc = localSearch(q).filter(f => !ids.has(f.id)).slice(0, 20), found = [...mine, ...loc];
   // Few or no direct hits: show the most similar foods too (typos, other words for the same thing), never an empty list.
-  const sim = loc.length < 3 ? similarFoods(q, loc).slice(0, loc.length ? 8 : 15) : [];
-  el.innerHTML = `${loc.length ? `<div class="sec"><h4>${t('Bibliothek & Eigene')}</h4></div><div class="card list" id="locRes">${loc.map(foodRow).join('')}</div>` : ''}
-    ${sim.length ? `<div class="sec"><h4>${t(loc.length ? 'Ähnliche Einträge' : 'Kein genauer Treffer – ähnliche Einträge')}</h4></div><div class="card list" id="simRes">${sim.map(foodRow).join('')}</div>` : ''}
-    <div class="sec"><h4>Open Food Facts</h4></div><div id="offRes"><div class="spinner"></div></div>`;
+  const sim = found.length < 3 ? similarFoods(q, found).slice(0, found.length ? 8 : 15) : [];
+  const cap = s => `<div class="cap">${s}</div>`;
+  el.innerHTML = `${mine.length ? cap(t(ui.libTab === 'fav' ? 'Favoriten' : ui.libTab === 'mine' ? 'Eigene' : 'Kürzlich')) + `<div class="card list" id="mineRes">${mine.map(foodRow).join('')}</div>` : ''}
+    ${loc.length ? cap(t(mine.length ? 'Bibliothek' : 'Bibliothek & Eigene')) + `<div class="card list" id="locRes">${loc.map(foodRow).join('')}</div>` : ''}
+    ${sim.length ? cap(t(found.length ? 'Ähnliche Einträge' : 'Kein genauer Treffer – ähnliche Einträge')) + `<div class="card list" id="simRes">${sim.map(foodRow).join('')}</div>` : ''}
+    ${cap('Open Food Facts')}<div id="offRes"><div class="spinner"></div></div>`;
+  if (mine.length) bindList($('#mineRes'), mine);
   if (loc.length) bindList($('#locRes'), loc);
   if (sim.length) bindList($('#simRes'), sim);
   searchTimer = setTimeout(async () => {
@@ -297,7 +342,7 @@ function recipeSheet(r = null, { fresh = false, back = null } = {}) {
       };
       $('#rSave').onclick = () => {
         if (!rec.name.trim()) return toast(t('Bitte Namen eingeben')); if (!rec.items.length) return toast(t('Mindestens eine Zutat'));
-        S.recipes[rec.id] = rec; save(); back ? back() : closeSheet(); ui.libTab = 'recipes'; if (ui.tab === 'library') rerender(); toast(t('Gericht gespeichert'));
+        S.recipes[rec.id] = rec; save(); back ? back() : closeSheet(); ui.libTab = 'mine'; if (ui.tab === 'library') rerender(); toast(t('Gericht gespeichert'));
       };
       if (editing) $('#rDel').onclick = async () => {
         if (!await confirmSheet({ title: t('„{n}“ löschen?', { n: esc(rec.name) }), text: t('Bereits eingetragene Mahlzeiten bleiben erhalten.'), ok: t('Löschen'), danger: true })) return;

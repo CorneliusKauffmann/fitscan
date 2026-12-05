@@ -38,6 +38,9 @@ const EN = {
   'Als Gericht speichern': 'Save as recipe', 'Mahlzeit teilen': 'Share meal',
   // Foods
   'Zuletzt': 'Recent', 'Favoriten': 'Favorites', 'Scans': 'Scans', 'Eigene': 'Custom', 'Gerichte': 'Recipes', 'Basis': 'Basics', 'Eigenes': 'Custom', 'Gericht': 'Recipe',
+  'Tägliche Zufuhr': 'Daily intake', 'Das Gleiche wie gestern?': 'Same as yesterday?', 'Kürzlich': 'Recent', 'Bibliothek': 'Library', 'Gescannt': 'Scanned', 'Eigene Lebensmittel': 'Custom foods',
+  'Mehrere auswählen': 'Select multiple', 'Mehrere auf einmal eintragen': 'Log several at once', 'Aus mehreren Zutaten': 'From several ingredients',
+  'Hier erscheinen deine Gerichte, eigenen Lebensmittel und gescannten Produkte.': 'Your recipes, custom foods and scanned products appear here.',
   'Hinzufügen zu': 'Add to', 'Lebensmittel oder Barcode': 'Food or barcode', 'Schnell hinzufügen': 'Quick add', 'Bibliothek & Eigene': 'Library & custom', 'Ähnliche Einträge': 'Similar items', 'Kein genauer Treffer – ähnliche Einträge': 'No exact match – similar items',
   'Hier erscheinen zuletzt eingetragene Lebensmittel.': 'Recently logged foods appear here.', 'Noch keine Favoriten. Tippe beim Lebensmittel auf den Stern.': 'No favorites yet. Tap the star on a food.',
   'Hier erscheinen deine gescannten Produkte – auch offline verfügbar.': 'Your scanned products appear here – available offline too.',
@@ -498,7 +501,7 @@ const EN = {
   'Korrigiert': 'Corrected',
   'Korrektur zurückgenommen': 'Correction undone',
   // Restaurants
-  'Restaurants': 'Restaurants', 'Nährwerte nach Angaben von {b} (Stand 12/2026), Portionsgewicht teils geschätzt – Rezepturen können sich ändern.': 'Nutrition as published by {b} (12/2026), serving weight partly estimated – recipes may change.',
+  'Nährwerte nach Angaben von {b} (Stand 12/2026), Portionsgewicht teils geschätzt – Rezepturen können sich ändern.': 'Nutrition as published by {b} (12/2026), serving weight partly estimated – recipes may change.',
   'Deine Füße sind verdeckt – stell dich so, dass sie ganz zu sehen sind.': 'Your feet are hidden – stand so that they can be seen completely.',
   'Halte das Handy senkrecht – nicht nach unten oder oben kippen.': 'Hold the phone upright – don’t tilt it down or up.',
   'Leichtes Kippen rechnet FitScan mit dem Bewegungssensor heraus. Bei mehr als 15° sagt es dir, dass du gerader halten sollst.': 'FitScan corrects a slight tilt with the motion sensor. Beyond 15° it tells you to hold the phone straighter.',
