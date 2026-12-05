@@ -62,7 +62,7 @@ mqDark.addEventListener?.('change', () => { if (S.settings.theme === 'system') {
 
 // ---------- Navigation ----------
 const TITLES = { diary: 'Tagebuch', library: 'Lebensmittel', progress: 'Fortschritt', profile: 'Profil' };
-function go(tab, opts = {}) { closeAddMenu(); if (tab !== 'library') endMulti(); const changed = tab !== ui.tab; ui.tab = tab; Object.assign(ui, opts); window.scrollTo(0, 0); render(changed); }
+function go(tab, opts = {}) { closeAddMenu(); if (tab !== 'library') { endMulti(); $('#mealBar')?.remove(); document.body.classList.remove('has-bar'); } const changed = tab !== ui.tab; ui.tab = tab; Object.assign(ui, opts); window.scrollTo(0, 0); render(changed); }
 // enter = the tab was just opened: cards rise in, numbers count up and rings fill. Plain re-renders (a glass of water, an edit) stay still.
 let firstRender = true;
 function render(enter = false) {

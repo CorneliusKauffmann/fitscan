@@ -25,7 +25,7 @@ function renderLibrary(v) {
   const lq = $('#lq');
   lq.oninput = () => { ui.query = lq.value; $('#lHead').classList.toggle('hidden', !!ui.query.trim()); doSearch(); };
   lq.onkeydown = e => { if (e.key === 'Enter') { clearTimeout(searchTimer); lq.blur(); doSearch(true); } };
-  fillLibList(); multiBar();
+  fillLibList(); multiBar(); mealBar();
 }
 // The day so far: calories and the three macros against their goals.
 function intakeCard(d) {
@@ -77,6 +77,9 @@ function quickLog(f) {
   const p = defaultPortion(f), meal = ui.targetMeal || mealDefault(), date = ui.date;
   const e = addEntry(f, p.g, p.label, meal, date, { unit: p.unit, qty: p.qty });
   undoable(t('{name} · {k} kcal zu {m}', { name: f.name, k: de(nutr(f, p.g).kcal), m: mealName(meal) }), () => deleteSilently(date, e));
+  // the list stays as it is (search results too); only the day's intake and the meal bar change
+  const ic = $('#lHead .intake'); if (ic) ic.outerHTML = intakeCard(date);
+  mealBar();
 }
 function fillLibList() {
   const el = $('#lList'); if (!el) return;
@@ -85,7 +88,8 @@ function fillLibList() {
   let html = '';
   if (ui.libTab === 'recent') {
     // Yesterday's same meal as one row – the + copies all of it to this day.
-    const meal = ui.targetMeal || mealDefault(), y = (S.entries[addDays(ui.date, -1)] || []).filter(e => e.meal === meal);
+    const meal = ui.targetMeal || mealDefault(), logged = (S.entries[ui.date] || []).some(e => e.meal === meal),
+      y = logged ? [] : (S.entries[addDays(ui.date, -1)] || []).filter(e => e.meal === meal);
     if (y.length) {
       const names = [...new Set(y.map(e => e.food.name))].join(', ');
       const kc = y.reduce((a, e) => a + nutr(e.food, e.g).kcal, 0);
@@ -150,6 +154,20 @@ function doSearch(now) {
   }, now ? 0 : 400);
 }
 
+// ---------- Meal bar ----------
+// While adding to a meal: name, entries and kcal so far at the bottom. Tapping it opens the meal, "Fertig" goes to the diary.
+function mealBar() {
+  const meal = ui.targetMeal || mealDefault(), d = ui.date, es = (S.entries[d] || []).filter(e => e.meal === meal);
+  if (multi || ui.tab !== 'library' || !es.length) { $('#mealBar')?.remove(); return document.body.classList.toggle('has-bar', multi && ui.tab === 'library'); }
+  const bar = $('#mealBar') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'mealBar', className: 'multibar meal-bar' }));
+  const kc = es.reduce((a, e) => a + nutr(e.food, e.g).kcal, 0);
+  bar.innerHTML = `<button class="mb-main" id="mbOpen"><b>${mealName(meal)}</b><span>${de(kc)} kcal · ${t(es.length === 1 ? '1 Eintrag' : '{n} Einträge', { n: es.length })}</span>${I('chevR', 'chev')}</button>
+    <button class="btn sm" id="mbDone">${t('Fertig')}</button>`;
+  document.body.classList.add('has-bar');
+  $('#mbOpen').onclick = () => mealSheet(d, meal);
+  $('#mbDone').onclick = () => { ui.targetMeal = null; go('diary', { date: d }); };
+}
+
 // ---------- Multi-select ----------
 function endMulti() { multi = false; picked.clear(); $('#multiBar')?.remove(); }
 function multiBar() {
@@ -160,7 +178,7 @@ function multiBar() {
   $('#mbAdd').onclick = () => {
     let k = 0; const n = picked.size, date = ui.date, added = [];
     for (const f of picked.values()) { const p = defaultPortion(f); added.push(addEntry(f, p.g, p.label, meal, date, { unit: p.unit, qty: p.qty })); k += nutr(f, p.g).kcal; }
-    ui.targetMeal = null; go('diary');
+    endMulti(); go('library', { targetMeal: meal, query: '' });
     undoable(t('{n} Lebensmittel · {k} kcal hinzugefügt', { n, k: de(k) }), () => { S.entries[date] = (S.entries[date] || []).filter(x => !added.includes(x)); save(); rerender(); });
   };
 }
@@ -230,7 +248,7 @@ function foodSheet(food, { entry = null, date = ui.date, back = null } = {}) {
       const label = u[0] === 'g' ? `${de(q)} g` : u[0] === 'ml' ? `${de(q)} ml` : `${de(q, q % 1 ? 1 : 0)} × ${u[0] === 'serv' ? food.serving.label || 'Portion' : 'Stück'}`;
       if (entry) { Object.assign(entry, { g, label, meal, unit: u[0], qty: q }); save(); rerender(); back ? back() : closeSheet(); return toast(t('Gespeichert')); }
       const e = addEntry(food, g, label, meal, date, { unit: u[0], qty: q });
-      closeSheet(); ui.targetMeal = null; go('diary', { date });
+      closeSheet(); go('library', { targetMeal: meal, date, query: '' });
       undoable(t('{name} hinzugefügt', { name: food.name }), () => deleteSilently(date, e));
     };
     if (entry) $('#fsDel').onclick = () => deleteEntry(date, entry, back);
@@ -515,7 +533,7 @@ function stopStream() {
 }
 function closeScanner() {
   const added = $('#scanTray').children.length; stopStream(); $('#scanner').classList.add('hidden');
-  if (added) { ui.targetMeal = null; go('diary'); }
+  if (added) go('library', { targetMeal: ui.targetMeal || mealDefault(), query: '' });
 }
 function onScanned(code) {
   if (code === lastCode && Date.now() - lastAt < 3000) return;
