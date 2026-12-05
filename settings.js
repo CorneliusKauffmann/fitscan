@@ -231,5 +231,18 @@ if (!checkShareLink() && !resumeMfpWizard()) {
 }
 // Ask the browser to keep FitScan's storage even when the device runs low on space.
 navigator.storage?.persisted?.().then(p => p || navigator.storage.persist()).catch(() => {});
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+// Updates: sw.js is checked without the browser cache, again whenever the app comes back to the front. When a new version
+// takes over, the page reloads at once (launch screen shows the new number) – unless a sheet or the scanner is open.
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => {});
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had || reloading) return;
+    if (sheetOpen() || !$('#scanner').classList.contains('hidden') || $('#onb')) return toast(t('Neue Version geladen'), { label: t('Neu laden'), fn: () => location.reload() });
+    reloading = true; location.reload();
+  });
+}
 window.FitScan = { lookupBarcode, searchOFF, dayTotals, estimateTDEE, weightSeries, decodeImageFile, seedDemo, checkinData, scoreFood, streak, get state() { return S; } };

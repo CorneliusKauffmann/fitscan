@@ -365,6 +365,12 @@ const cam = { torch: false, torchCap: false, zoom: null, focus: false };
 let scanStream = null, scanTimer = 0, scanSession = 0, lastCode = '', lastAt = 0, cand = { code: '', n: 0, at: 0 }, darkSince = 0, isDark = false, zxPrepared = false;
 const scanCanvas = document.createElement('canvas'), scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
 const scanStatus = s => $('#scanStatus').textContent = s;
+function scanMealUI() {
+  const m = ui.targetMeal || mealDefault(), sel = $('#scanMeal');
+  sel.innerHTML = MEALS.map(([k]) => `<option value="${k}" ${k === m ? 'selected' : ''}>${mealName(k)}</option>`).join('');
+  $('#scanMealL').textContent = mealName(m);
+}
+$('#scanMeal').onchange = e => { ui.targetMeal = e.target.value; scanMealUI(); };
 function scanModeUI() { const on = S.settings.continuousScan; $('#scanMode').classList.toggle('on', on); $('#scanModeL').textContent = t(on ? 'Serienscan an' : 'Serienscan aus'); }
 function zxPrepare() {
   if (zxPrepared || !window.ZXingWASM) return; zxPrepared = true;
@@ -428,7 +434,7 @@ async function makeDetector() {
 }
 async function openScanner() {
   const session = ++scanSession;
-  $('#scanner').classList.remove('hidden'); $('#scanTray').innerHTML = ''; scanModeUI();
+  $('#scanner').classList.remove('hidden'); $('#scanTray').innerHTML = ''; scanModeUI(); scanMealUI();
   scanStatus(t('Kamera wird gestartet…')); $('#scanTorch').style.visibility = 'hidden'; $('#scanTorch').classList.remove('on'); $('#scanZoom').classList.add('hidden');
   Object.assign(cam, { torch: false, torchCap: false, zoom: null, focus: false }); cand = { code: '', n: 0, at: 0 }; isDark = false; darkSince = 0;
   const video = $('#scanVideo');
@@ -453,7 +459,7 @@ function setupCamera(native) {
   const z = caps.zoom;
   if (z && z.max > z.min) {
     // A little zoom lets you hold the phone further away, inside the lens's close-focus range (helps a lot on iPhones).
-    const want = S.settings.scanZoom ?? (native ? z.min : 2);
+    const want = S.settings.scanZoom ?? (native ? z.min : 1.3);
     cam.zoom = Math.min(z.max, Math.max(z.min, want));
     const r = $('#scanZoom'); Object.assign(r, { min: z.min, max: Math.min(z.max, 8), step: z.step || 0.1, value: cam.zoom }); r.classList.remove('hidden');
   }

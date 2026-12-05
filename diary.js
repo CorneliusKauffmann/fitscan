@@ -37,11 +37,7 @@ function renderDiary(v) {
   if (!es.length && isLogged(addDays(d, -1))) html += `<button class="btn secondary block" id="copyDay">${I('undo')}${t('Ganzen Tag von gestern kopieren')}</button>`;
 
   // A meal is one row: what was eaten as a short line and the total. Tapping it opens the meal with every food.
-  html += `<section class="card list days">${MEALS.map(([id, name]) => {
-    const me = es.filter(e => e.meal === id), kc = me.reduce((a, e) => a + nutr(e.food, e.g).kcal, 0);
-    return dayRow(`data-meal="${id}"`, t(name), me.length ? [...new Set(me.map(e => e.food.name))].join(', ') : t('Noch leer'), me.length ? kc : null,
-      `data-add="${id}" aria-label="${t('{m} hinzufügen', { m: t(name) })}"`);
-  }).join('')}</section>`;
+  html += mealsHtml(d, es, goal);
 
   // Training and weight in the same plain rows
   const showWo = S.workouts[d] || Object.keys(S.workouts).length, wos = S.workouts[d] || [];
@@ -76,8 +72,20 @@ function renderDiary(v) {
   if ($('#fastCard')) bindFast();
 }
 // One line of the day: title, a short line below, the total on the right and a small +.
-const dayRow = (attrs, title, sub, kcal, addAttrs) => `<div class="day-row" ${attrs} role="button" tabindex="0"><div class="grow"><h3>${title}</h3><span class="sub">${esc(sub)}</span></div>
-  ${kcal != null ? `<span class="day-k"><b>${de(kcal)}</b> kcal</span>` : ''}<button class="add-btn" ${addAttrs}>${I('plus')}</button></div>`;
+const dayRow = (attrs, title, sub, kcal, addAttrs, lead = '', right = null) => `<div class="day-row" ${attrs} role="button" tabindex="0">${lead}<div class="grow"><h3>${title}</h3><span class="sub">${esc(sub)}</span></div>
+  ${right ?? (kcal != null ? `<span class="day-k"><b>${de(kcal)}</b> kcal</span>` : '')}<button class="add-btn" ${addAttrs}>${I('plus')}</button></div>`;
+// Share of the day's calories a meal usually takes (for the ring around its icon).
+const MEAL_SHARE = { breakfast: 0.25, lunch: 0.35, dinner: 0.3, snacks: 0.1 };
+// Each meal: its icon inside a ring that fills towards the meal's share of the day, eaten / target on the right.
+function mealsHtml(d, es, goal) {
+  return `<section class="card list days meals">${MEALS.map(([id, name]) => {
+    const me = es.filter(e => e.meal === id), kc = me.reduce((a, e) => a + nutr(e.food, e.g).kcal, 0);
+    const sub = me.length ? [...new Set(me.map(e => e.food.name))].join(', ') : t('Noch leer'), target = Math.round(goal * MEAL_SHARE[id] / 10) * 10;
+    return dayRow(`data-meal="${id}"`, t(name), sub, null, `data-add="${id}" aria-label="${t('{m} hinzufügen', { m: t(name) })}"`,
+      `<span class="m-ring">${ring(kc, target, 44, 3, 'var(--acc)', { over: 'var(--c)' })}<i>${I(MEAL_IC[id])}</i></span>`,
+      `<span class="day-k"><b>${de(kc)}</b> / ${de(target)}</span>`);
+  }).join('')}</section>`;
+}
 // Body fat of the day (camera scan or any other method), the last value before it otherwise. + starts the camera scan.
 function bfRow(d) {
   const m = S.measures[d], hist = bfHistory().filter(x => x.d <= d), prev = hist.filter(x => x.d < d).at(-1);

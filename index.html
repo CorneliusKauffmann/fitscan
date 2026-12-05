@@ -34,7 +34,7 @@ try { const th = (/"theme":"(\w+)"/.exec(localStorage.getItem('fitscan.v1') || '
 <script>
 // The version this page belongs to – raise it together with V in sw.js. The page comes from the offline cache,
 // so the launch screen shows the version that is actually running.
-const APP_VERSION = 22;
+const APP_VERSION = 24;
 document.getElementById('splashVer').textContent = 'Version ' + APP_VERSION;
 </script>
 <div id="app">
@@ -60,7 +60,10 @@ document.getElementById('splashVer').textContent = 'Version ' + APP_VERSION;
   <div id="scanTray" class="tray"></div>
   <div class="scan-bottom">
     <input type="range" id="scanZoom" class="zoom-range hidden" data-tl="Zoom">
-    <button class="glass-pill" id="scanMode"><span data-ic="repeat"></span><span id="scanModeL"></span></button>
+    <div class="scan-actions">
+      <button class="glass-pill" id="scanMode"><span data-ic="repeat"></span><span id="scanModeL"></span></button>
+      <label class="glass-pill meal-pill"><span data-ic="utensils"></span><span id="scanMealL"></span><select id="scanMeal" data-tl="Mahlzeit"></select></label>
+    </div>
     <div class="scan-actions">
       <button class="glass-pill" id="scanManual"><span data-ic="keyboard"></span><span data-t="Nummer eingeben">Nummer eingeben</span></button>
       <label class="glass-pill"><span data-ic="image"></span><span data-t="Foto">Foto</span><input type="file" accept="image/*" id="scanFile" hidden></label>

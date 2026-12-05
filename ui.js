@@ -99,7 +99,8 @@ function addMenu() {
   const el = Object.assign(document.createElement('div'), { id: 'addMenu', className: 'add-menu' });
   el.innerHTML = `<div class="am-grid">
     <div class="am-row">${small.map(([k, ic, l]) => `<button class="am-item sm" data-am="${k}"><span class="am-c ${k}">${I(ic)}</span><span class="am-l">${l}</span></button>`).join('')}</div>
-    ${[MEALS.slice(0, 2), MEALS.slice(2)].map(r => `<div class="am-row">${r.map(([k]) => `<button class="am-item" data-am="${k}"><span class="am-c meal-ic ${k}">${I(MEAL_IC[k])}</span><span class="am-l">${mealName(k)}</span></button>`).join('')}</div>`).join('')}</div>`;
+    ${[MEALS.slice(0, 2), MEALS.slice(2)].map(r => `<div class="am-row">${r.map(([k]) => `<button class="am-item" data-am="${k}"><span class="am-c meal-ic ${k}">${I(MEAL_IC[k])}</span><span class="am-l">${mealName(k)}</span></button>`).join('')}</div>`).join('')}
+    <button class="am-scan" data-am="scan">${I('scan')}<span>${t('Barcode scannen')}</span><small>· ${mealName(mealDefault())}</small></button></div>`;
   document.body.appendChild(el); $('#addTab').classList.add('open'); $('#addTab').setAttribute('aria-expanded', 'true');
   el.onclick = e => {
     const b = e.target.closest('[data-am]'); if (!b) return closeAddMenu();
@@ -113,6 +114,8 @@ function addMenu() {
     if (k === 'weight') return weightSheet(d);
     if (k === 'workout') return workoutSheet(d);
     if (k === 'bodyfat') return bfCamera(d);
+    // the meal follows the time of day; it can be changed in the scanner and in the product sheet
+    if (k === 'scan') { ui.targetMeal = null; ui.date = d; return openScanner(); }
     go('library', { targetMeal: k, query: '' }); $('#lq')?.focus();   // inside the tap, so iOS opens the keyboard
   };
   addEventListener('keydown', amKey);
