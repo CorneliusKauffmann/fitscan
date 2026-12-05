@@ -69,7 +69,7 @@ function bodyFatSheet(d = today(), method = null) {
     if (m === 'tape') {
       const x = { neck: v('bfNeck'), waist: v('bfWaist'), hip: v('bfHip') }; res = bfNavy(p, x); const r = bfRFM(p, x.waist);
       // the DEXA-fitted model of the camera scan, from the tape waist (needs weight and age)
-      const dx = x.waist && w ? BS.fromWaist(p, w, x.waist, { sport: !!S.settings.bsSport }) : null;
+      const dx = x.waist && w ? BS.fromWaist(p, w, x.waist, { sport: !!S.settings.bsSport, ref: bsRefOff() }) : null;
       extra = [res != null && r != null ? t('Zweite Formel (RFM, nur Taille): {v} %', { v: de(r, 1) }) : '', dx ? t('DEXA-Modell (Taille, Gewicht, Größe, Alter): {v} %', { v: de(dx.bf, 1) }) : ''].filter(Boolean).join('<br>');
     }
     else if (m === 'skin') { const vals = skins.map(([k]) => v('bfS_' + k)); res = vals.every(x => x > 0) ? bfSkin(p, vals.reduce((a, b) => a + b, 0)) : null; }
@@ -100,7 +100,8 @@ function bodyFatSheet(d = today(), method = null) {
       if (res == null) return;
       const day = $('#bfD', sh).value || d, o = { ...(S.measures[day] || {}), bf: Math.round(res * 10) / 10, bfm: m }; delete o.bfci; delete o.bfv; delete o.bfcam;
       if (m === 'tape') for (const [k, id] of [['neck', 'bfNeck'], ['waist', 'bfWaist'], ['hip', 'bfHip']]) { const x = num($('#' + id, sh)?.value || '', 0, 500); if (x > 0) o[k] = x; }
-      S.measures[day] = o; S.settings.bfMethod = m; save(); closeSheet(); rerender();
+      S.measures[day] = o; S.settings.bfMethod = m; if (m === 'tape') bsRetrack();   // a tape waist anchors the camera scans
+      save(); closeSheet(); rerender();
       toast(t('Körperfett {v} % gespeichert', { v: de(o.bf, 1) }));
     };
   });

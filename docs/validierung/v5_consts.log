@@ -1,0 +1,83 @@
+2011 2936
+2013 3355
+2015 2990
+2017 2426
+total 11707
+m Modell mit Maßband-Taille: Test SD 3.17 |Fehler| 2.50 Mittel -0.37 | Sport (1132 von 4694 im Training): Fehler +0.38 über dem Mittel; Test: Sportler +0.09 -> mit Ausgleich -0.29
+f Modell mit Maßband-Taille: Test SD 3.63 |Fehler| 2.83 Mittel -0.10 | Sport (815 von 4587 im Training): Fehler +0.86 über dem Mittel; Test: Sportler +0.89 -> mit Ausgleich +0.03
+  new m good     k=1.046 Fehler Mittel +2.6 % SD 2.8 % | Person 2.5 % | Scan 1.3 % (robust 1.2 %) | Paare: med 1.1 90% 2.6
+  old m good     k=1.041 Fehler Mittel +2.4 % SD 3.3 % | Person 2.3 % | Scan 1.6 % (robust 1.5 %) | Paare: med 1.4 90% 3.4
+  new m everyday k=1.046 Fehler Mittel -1.0 % SD 6.0 % | Person 3.3 % | Scan 3.6 % (robust 4.7 %) | Paare: med 4.4 90% 10.1
+  old m everyday k=1.041 Fehler Mittel -0.3 % SD 7.0 % | Person 2.8 % | Scan 6.1 % (robust 4.4 %) | Paare: med 4.2 90% 13.0
+  new f good     k=1.010 Fehler Mittel +0.6 % SD 4.8 % | Person 4.4 % | Scan 1.5 % (robust 1.7 %) | Paare: med 1.6 90% 3.5
+  old f good     k=1.007 Fehler Mittel +0.5 % SD 4.9 % | Person 4.6 % | Scan 1.4 % (robust 1.3 %) | Paare: med 1.2 90% 3.5
+  new f everyday k=1.010 Fehler Mittel +0.8 % SD 6.4 % | Person 3.2 % | Scan 4.8 % (robust 4.4 %) | Paare: med 4.2 90% 12.0
+  old f everyday k=1.007 Fehler Mittel +0.9 % SD 7.1 % | Person 3.3 % | Scan 5.5 % (robust 5.4 %) | Paare: med 5.2 90% 12.1
+{
+ "prior": {
+  "m": {
+   "b": [
+    5.730516,
+    0.7036,
+    -0.845127,
+    0.002222
+   ],
+   "sd": 0.0466
+  },
+  "f": {
+   "b": [
+    5.612787,
+    0.655172,
+    -0.77436,
+    0.001376
+   ],
+   "sd": 0.0561
+  }
+ },
+ "model": {
+  "m": {
+   "b": [
+    -229.52515,
+    -0.084367,
+    77.666492,
+    -32.080235,
+    6.0501,
+    -24.946591,
+    0.6624
+   ],
+   "sd": 3.17,
+   "mae": 2.5,
+   "sport": 0.38
+  },
+  "f": {
+   "b": [
+    137.806179,
+    0.022317,
+    14.841946,
+    9.986016,
+    -37.494017,
+    -28.751438,
+    0.074215
+   ],
+   "sd": 3.63,
+   "mae": 2.83,
+   "sport": 0.86
+  }
+ },
+ "cam": {
+  "m": {
+   "kw": 1.046,
+   "ratio": [
+    -0.853,
+    0.181
+   ]
+  },
+  "f": {
+   "kw": 1.01,
+   "ratio": [
+    -0.857,
+    0.19
+   ]
+  }
+ }
+}

@@ -70,3 +70,97 @@ Umriss und Körperpunkte zurück in das Bild, das ein senkrecht gehaltenes Handy
 - `crop_check.py`: Abgeschnittene Beine verschieben die erkannte Hüfte kaum: auf 240 Umrissen +3 % beim Abstand
   Scheitel–Hüfte. Die Taille wird dadurch eher etwas kleiner gemessen.
 - `arm_check.py`: Der Oberarmumfang verbessert das DEXA-Modell nicht (NHANES-Männer, Test-MAE 2,50 → 2,50).
+
+## Modell v5 (fitscan-v26): ein Schätzer statt Einzelscans
+
+Anlass: Mehrere Scans derselben Person am selben Tag lagen mehrere Punkte auseinander. Die Skripte dieser Runde heißen
+`v5_*`. Sie erwarten die Daten in `data/` (oder im Ordner aus `FITSCAN_DATA`); `v5_data.py` lädt alles Nötige neu
+(BodyM-Tabellen und -Umrisse, NHANES 2011–2018 mit `PAQ`).
+
+1. `v5_data.py`, dann `v5_profiles.py` (Umrisse säubern, Zeilenprofile mit dem App-Code in Edge → `data/v5_prof.json`).
+2. `v5_depth.py` (Log: `v5_depth.log`) – woher der Unterschied zwischen zwei Aufnahmen kommt.
+3. `v5_consts.py` (Log: `v5_consts.log`) – Konstanten des Modells (stehen als `CAL` und `TR` in `bodyscan.js`) und die
+   Eingabe der Simulation (`data/v5_sim_in.json`).
+4. `node v5_sim.js > v5_sim.log` – Simulation mit dem App-Code selbst (der Teil von `bodyscan.js` vor der Aufnahme läuft
+   in node).
+5. `v5_smoke.py` – Ende-zu-Ende in Edge: Ergebnis aus mehreren Scans, Verwerfen, Speichern, alte v4-Scans werden
+   mitgezogen, Maßband, Referenzabgleich, Umriss des letzten Scans in der Kamera, Spiegel/Oberkörper, Warnungen, Englisch.
+
+### Befund (BodyM, 504 Fotosätze, 151 Personen mit zwei Fotosätzen)
+
+Zwischen zwei Fotosätzen derselben Person, Alltagsfotos, Messung wie in v4:
+
+| | Median | jedes zehnte Paar über |
+|---|---|---|
+| Taillenumfang, Männer / Frauen | 4,4 % / 5,3 % | 16 % / 15 % |
+| Breite von vorne | 4,3 % / 3,9 % | 9 % / 12 % |
+| Tiefe von der Seite | 6,8 % / 6,7 % | 30 % / 34 % |
+
+Die Seitenaufnahme ist die Hauptquelle. Bei den 41 von 101 Paaren, deren Tiefe um mehr als 8 % auseinanderlag, lag
+die Aufnahme mit der größeren Tiefe im Umfang im Mittel 8,6 % zu hoch, die andere 4,2 % zu niedrig. In den Bildern
+sieht man: nicht ganz seitlich gedreht, ein Arm vor oder hinter dem Bauch, lockere Kleidung, abgeschnittene Umrisse.
+Bei guten Fotos (testA) liegt die Tiefe nur 2–3 % auseinander.
+
+Für Männer bedeutet 1 % Taille etwa einen halben Punkt Körperfett, für Frauen ein Fünftel.
+
+Zweiter Befund (NHANES 2017–18, 2.426 Erwachsene mit DXA): Die Taille bringt dem Modell weniger, als die Streuung der
+Kamera kostet. Mit der wahren Taille liegt das Modell bei Männern 3,2 Punkte (Standardabweichung) neben DXA, ganz ohne
+Taille 4,1; bei Frauen 3,6 gegen 3,8. Gewicht, Größe und Alter allein sagen die Taille auf 4,7 % (Männer) bzw. 5,6 %
+(Frauen) genau voraus – etwa so gut wie ein einzelner Alltags-Scan (6–7 %).
+
+### Was sich geändert hat
+
+- **Tiefe begrenzt** (`BS.camWaist`): Sie darf vom Verhältnis Tiefe/Breite, das Breite und BMI erwarten lassen
+  (ln(T/B) = a + b·ln BMI, an den guten Fotos bestimmt), höchstens 8 % abweichen. Gute Fotos bleiben gleich;
+  Alltagspaare der Männer: jedes zehnte über 13 % → 10 %, Fehler gegen die wahre Taille 7,0 % → 6,0 % (Frauen 7,1 → 6,4).
+- **Ein Schätzer für die Taille** (`BS.track`, Kalman-Filter mit Rückwärtslauf): Zustand ist die Abweichung der wahren
+  Taille von der Erwartung aus Gewicht, Größe und Alter, dazu je Aufnahmeart (hingestellt / Spiegel / mit Hilfe ×
+  ganzer Körper / Oberkörper) ein fester Versatz der Kamera. Beobachtungen sind alle Scans (Streuung 5 %, ohne Füße
+  und bei widersprüchlichen Fotos mehr) und alle Maßband-Werte (1,5 %). Ein Maßband-Wert legt die Taille fest und lehrt
+  dadurch den Versatz der Kamera; der Rückwärtslauf korrigiert damit auch frühere Tage. Ein Scan, der mehr als zwei
+  Streuungen neben dem Erwarteten liegt, zählt entsprechend weniger. Streuen die eigenen Scans stärker als üblich, wird
+  jedem weniger getraut.
+- **Körperfett-Modell an Maßband-Taillen gefittet** (statt an verrauschten wie v3/v4), weil die verrechnete Taille schon
+  die beste Schätzung der wahren ist. Test 2017–18 mit wahrer Taille: Männer SD 3,17 / mittlerer Fehler 2,50 Punkte,
+  Frauen 3,63 / 2,83. Sport-Ausgleich neu bestimmt: 0,4 (Männer) und 0,9 (Frauen).
+- **Spanne**: Streuung des Modells mit wahrer Taille und, über die Steigung des Modells, die verbleibende Unsicherheit
+  der Taille. In der Simulation enthält sie den DXA-Wert in 94–95 % der Fälle.
+- **App**: Jeder Tag speichert alle seine Scans (`bfcam.obs`) mit der Aufnahmeart; „Nochmal aufnehmen“ behält den
+  Scan und verrechnet den nächsten dazu; der Umriss des letzten Scans derselben Aufnahmeart liegt schwach über dem
+  Kamerabild; Warnungen bei zu tiefem Seitenfoto und bei einem Scan weit neben dem Erwarteten; Abgleich mit einer
+  DEXA- oder Caliper-Messung als fester Versatz in Punkten. Scans des Modells v4 gehen mit ihrer Kamera-Taille als
+  eigene Aufnahmeart ein und werden beim ersten neuen Scan neu berechnet.
+
+### Ergebnis der Simulation (`v5_sim.log`, Körperfett-Punkte)
+
+Kamerafehler aus BodyM (halb gute, halb Alltagsfotos): ein Anteil, der für die Person gleich bleibt, und ein Anteil
+je Scan, gezogen aus den Unterschieden zwischen zwei Fotosätzen einer Person.
+
+| | Männer | Frauen |
+|---|---|---|
+| Fehler gegen DXA, v3/v4, ein Scan (SD) | 3,79 | 3,71 |
+| Fehler gegen DXA, v5, erster Scan / nach 5 Scans | 3,68 / 3,58 | 3,72 / 3,70 |
+| Fehler gegen DXA, v5 mit einem Maßband-Wert | 3,27 | 3,64 |
+| Zweiter Scan gleich danach verschiebt das Ergebnis, v3/v4: Median / 90 % / 99 % | 0,74 / 3,51 / 7,35 | 0,15 / 0,88 / 2,32 |
+| … v5, Scan 1→2 | 0,30 / 0,87 / 1,57 | 0,08 / 0,31 / 0,74 |
+| … v5, Scan 2→3 | 0,18 / 0,53 / 0,99 | 0,05 / 0,21 / 0,48 |
+| … v5, Scan nach einem Maßband-Wert | 0,05 / 0,14 / 0,23 | 0,01 / 0,05 / 0,10 |
+| 12 Wochen ohne Änderung, ein Scan pro Woche: Sprung von Woche zu Woche, Median / 90 % | 0,13 / 0,50 | 0,03 / 0,15 |
+
+Die Genauigkeit gegen DXA ändert sich kaum: Sie hängt am Modell, nicht an der Kamera. Besser wird, wie wenig ein
+weiterer Scan das Ergebnis verschiebt.
+
+Der Preis: Eine echte Änderung der Taille bei gleichem Gewicht zeigt sich langsamer. Taille −6 % in 12 Wochen, ein
+Scan pro Woche (wahre Änderung bei Männern −3,3 Punkte): Der Verlauf zeigt ohne Maßband −1,5, mit einem Maßband-Wert am
+Anfang und am Ende −2,7. Änderungen des Gewichts wirken dagegen sofort, weil die Erwartung für die Taille dem Gewicht
+folgt. Der erste Maßband-Wert verschiebt das Ergebnis einmalig (Männer: Median 1,1, jedes zehnte Mal über 2,8 Punkte).
+
+Nicht an Daten geprüft, sondern gesetzt: die größere Unsicherheit für Spiegel- und Oberkörper-Aufnahmen (ein
+bekannter Fall lag 20 % daneben), die Geschwindigkeit, mit der sich die Taille vom Gewicht lösen darf (2,5 % in 30
+Tagen), und die Streuung nach einem Referenzabgleich (2 Punkte). BodyM enthält nur hingestellte Ganzkörper-Aufnahmen
+mit sauber getrennten Umrissen; wie stark MediaPipes eigene Umrisse auf echten Fotos zusätzlich streuen, ist damit
+nicht gemessen.
+
+Außerdem: MediaPipe bleibt nach einem fehlgeschlagenen Bild dauerhaft stehen (gesehen bei einem Kamerabild, das beim
+Start noch 2 px klein war). Solche Bilder werden nicht mehr übergeben, und nach einem Fehler wird die Erkennung neu
+aufgebaut (`BS.revive`).

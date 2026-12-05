@@ -1,0 +1,66 @@
+504 photo sets
+  App v4                     gut    m n= 64 k=1.022  Fehler SD  3.2 %  |med|  1.7 %  | Paare 26: Umfang med  1.3  90%  2.6 | Breite med  1.0 90%  3.5 | Tiefe med  3.0 90%  6.9
+  App v4                     gut    f n= 61 k=1.007  Fehler SD  4.9 %  |med|  2.5 %  | Paare 24: Umfang med  1.2  90%  3.5 | Breite med  1.7 90%  3.4 | Tiefe med  2.0 90%  4.8
+  App v4                     Alltag m n=139 k=1.054  Fehler SD  7.4 %  |med|  3.4 %  | Paare 35: Umfang med  4.4  90% 16.2 | Breite med  4.3 90%  9.3 | Tiefe med  6.8 90% 30.2
+  App v4                     Alltag f n=240 k=1.006  Fehler SD  7.9 %  |med|  4.1 %  | Paare 66: Umfang med  5.3  90% 15.4 | Breite med  3.9 90% 12.1 | Tiefe med  6.7 90% 33.8
+  testA sh    Abstand zwischen 2 Aufnahmen: med |d| 0.0036  90% 0.0164  (Anteil Körperlänge)   Mittel 0.234 SD über Personen 0.015
+  testA hip   Abstand zwischen 2 Aufnahmen: med |d| 0.0083  90% 0.0174  (Anteil Körperlänge)   Mittel 0.518 SD über Personen 0.019
+  testA knee  Abstand zwischen 2 Aufnahmen: med |d| 0.0066  90% 0.0140  (Anteil Körperlänge)   Mittel 0.717 SD über Personen 0.013
+  testA heel  Abstand zwischen 2 Aufnahmen: med |d| 0.0043  90% 0.0137  (Anteil Körperlänge)   Mittel 0.922 SD über Personen 0.010
+  testA nose  Abstand zwischen 2 Aufnahmen: med |d| 0.0068  90% 0.0182  (Anteil Körperlänge)   Mittel 0.106 SD über Personen 0.014
+  testA fLen/sLen diff med 0.021 90% 0.050
+  testB sh    Abstand zwischen 2 Aufnahmen: med |d| 0.0109  90% 0.0433  (Anteil Körperlänge)   Mittel 0.210 SD über Personen 0.013
+  testB hip   Abstand zwischen 2 Aufnahmen: med |d| 0.0149  90% 0.0593  (Anteil Körperlänge)   Mittel 0.485 SD über Personen 0.016
+  testB knee  Abstand zwischen 2 Aufnahmen: med |d| 0.0123  90% 0.0390  (Anteil Körperlänge)   Mittel 0.700 SD über Personen 0.014
+  testB heel  Abstand zwischen 2 Aufnahmen: med |d| 0.0101  90% 0.0423  (Anteil Körperlänge)   Mittel 0.936 SD über Personen 0.020
+  testB nose  Abstand zwischen 2 Aufnahmen: med |d| 0.0111  90% 0.0310  (Anteil Körperlänge)   Mittel 0.092 SD über Personen 0.013
+  testB fLen/sLen diff med 0.044 90% 0.132
+D/W ratio:
+  testA m n=64  D/W median 0.748  5-95% 0.682-0.836 | ln(D/W) = -0.853 + 0.181 ln BMI, Rest-SD 0.069
+  testA f n=61  D/W median 0.773  5-95% 0.687-0.882 | ln(D/W) = -0.857 + 0.190 ln BMI, Rest-SD 0.069
+  testB m n=139  D/W median 0.811  5-95% 0.697-0.962 | ln(D/W) = -0.711 + 0.157 ln BMI, Rest-SD 0.133
+  testB f n=240  D/W median 0.798  5-95% 0.693-0.968 | ln(D/W) = -0.707 + 0.154 ln BMI, Rest-SD 0.119
+  testA Paare 50, davon Tiefe > 8 % verschieden: 1 | Fehler der Aufnahme mit GRÖSSERER Tiefe: Mittel +4.5 %, mit kleinerer: -1.4 % | |Fehler| größer 4.5 kleiner 1.4
+  testA          davon Breite > 6 % verschieden: 1 | Fehler größere Breite: +1.5 %, kleinere: -3.2 %
+  testB Paare 101, davon Tiefe > 8 % verschieden: 41 | Fehler der Aufnahme mit GRÖSSERER Tiefe: Mittel +8.6 %, mit kleinerer: -4.2 % | |Fehler| größer 9.9 kleiner 5.2
+  testB          davon Breite > 6 % verschieden: 36 | Fehler größere Breite: +8.2 %, kleinere: -1.3 %
+Fehler nach Überschuss des Verhältnisses D/W gegenüber dem erwarteten (aus gut-Fotos, BMI):
+  Alltag ex -1.00..-0.15 n= 10  mittlerer Fehler Umfang -11.9 %  SD 4.8
+  Alltag ex -0.15..-0.07 n= 24  mittlerer Fehler Umfang  -2.2 %  SD 4.7
+  Alltag ex -0.07..+0.00 n= 87  mittlerer Fehler Umfang  -0.9 %  SD 6.0
+  Alltag ex +0.00..+0.07 n=126  mittlerer Fehler Umfang  -0.2 %  SD 6.3
+  Alltag ex +0.07..+0.15 n= 83  mittlerer Fehler Umfang  +2.3 %  SD 6.5
+  Alltag ex +0.15..+0.30 n= 36  mittlerer Fehler Umfang  +4.5 %  SD 6.4
+  Alltag ex +0.30..+2.00 n= 13  mittlerer Fehler Umfang +21.5 %  SD 5.5
+  heute                              gut    m k=1.022 Fehler SD  3.2 |med|  1.7 | Paare med  1.3 90%  2.6 max  5.9
+  heute                              gut    f k=1.007 Fehler SD  4.9 |med|  2.5 | Paare med  1.2 90%  3.5 max  4.7
+  heute                              Alltag m k=1.054 Fehler SD  7.4 |med|  3.4 | Paare med  4.4 90% 16.2 max 29.2
+  heute                              Alltag f k=1.006 Fehler SD  7.9 |med|  4.1 | Paare med  5.3 90% 15.4 max 27.3
+  Tiefe gedeckelt bei erwartet+0%    gut    m k=1.027 Fehler SD  3.1 |med|  2.1 | Paare med  1.3 90%  3.5 max  4.0
+  Tiefe gedeckelt bei erwartet+0%    gut    f k=1.017 Fehler SD  4.4 |med|  2.6 | Paare med  1.8 90%  3.1 max  4.8
+  Tiefe gedeckelt bei erwartet+0%    Alltag m k=1.082 Fehler SD  6.1 |med|  3.1 | Paare med  3.8 90%  9.0 max 10.5
+  Tiefe gedeckelt bei erwartet+0%    Alltag f k=1.026 Fehler SD  6.4 |med|  3.8 | Paare med  4.8 90% 12.2 max 21.2
+  Tiefe gedeckelt bei erwartet+5%    gut    m k=1.023 Fehler SD  2.9 |med|  1.6 | Paare med  1.2 90%  2.6 max  5.9
+  Tiefe gedeckelt bei erwartet+5%    gut    f k=1.011 Fehler SD  4.6 |med|  2.4 | Paare med  1.6 90%  3.1 max  4.7
+  Tiefe gedeckelt bei erwartet+5%    Alltag m k=1.072 Fehler SD  6.1 |med|  3.0 | Paare med  3.7 90%  9.0 max 11.3
+  Tiefe gedeckelt bei erwartet+5%    Alltag f k=1.015 Fehler SD  6.5 |med|  3.6 | Paare med  4.6 90% 12.1 max 22.2
+  Tiefe gedeckelt bei erwartet+10%   gut    m k=1.022 Fehler SD  2.8 |med|  1.7 | Paare med  1.3 90%  2.6 max  5.9
+  Tiefe gedeckelt bei erwartet+10%   gut    f k=1.007 Fehler SD  4.8 |med|  2.4 | Paare med  1.6 90%  3.5 max  4.7
+  Tiefe gedeckelt bei erwartet+10%   Alltag m k=1.065 Fehler SD  6.2 |med|  2.6 | Paare med  4.0 90% 10.5 max 13.4
+  Tiefe gedeckelt bei erwartet+10%   Alltag f k=1.014 Fehler SD  6.7 |med|  3.6 | Paare med  4.5 90% 12.1 max 22.2
+  Tiefe in erwartet -10/+10%         gut    m k=1.020 Fehler SD  2.8 |med|  1.7 | Paare med  1.1 90%  2.6 max  5.9
+  Tiefe in erwartet -10/+10%         gut    f k=1.007 Fehler SD  4.8 |med|  2.4 | Paare med  1.6 90%  3.5 max  4.7
+  Tiefe in erwartet -10/+10%         Alltag m k=1.064 Fehler SD  6.0 |med|  2.7 | Paare med  4.0 90% 10.5 max 13.4
+  Tiefe in erwartet -10/+10%         Alltag f k=1.011 Fehler SD  6.5 |med|  3.6 | Paare med  4.2 90% 11.8 max 19.6
+  Tiefe in erwartet -7/+7%           gut    m k=1.022 Fehler SD  2.9 |med|  1.8 | Paare med  1.0 90%  2.6 max  5.9
+  Tiefe in erwartet -7/+7%           gut    f k=1.007 Fehler SD  4.8 |med|  2.5 | Paare med  1.6 90%  3.5 max  4.8
+  Tiefe in erwartet -7/+7%           Alltag m k=1.065 Fehler SD  6.0 |med|  2.6 | Paare med  4.8 90%  9.6 max 12.1
+  Tiefe in erwartet -7/+7%           Alltag f k=1.011 Fehler SD  6.3 |med|  3.5 | Paare med  3.9 90% 11.7 max 19.6
+  Tiefe in erwartet -5/+5%           gut    m k=1.022 Fehler SD  3.0 |med|  2.1 | Paare med  1.0 90%  2.6 max  5.9
+  Tiefe in erwartet -5/+5%           gut    f k=1.007 Fehler SD  4.6 |med|  2.7 | Paare med  1.5 90%  3.2 max  5.0
+  Tiefe in erwartet -5/+5%           Alltag m k=1.064 Fehler SD  6.0 |med|  3.0 | Paare med  3.9 90%  9.0 max 11.3
+  Tiefe in erwartet -5/+5%           Alltag f k=1.012 Fehler SD  6.2 |med|  3.6 | Paare med  4.0 90% 11.1 max 19.6
+  nur Breite (Tiefe = erwartet)      gut    m k=1.022 Fehler SD  3.7 |med|  2.3 | Paare med  1.0 90%  3.5 max  4.0
+  nur Breite (Tiefe = erwartet)      gut    f k=1.007 Fehler SD  4.7 |med|  3.3 | Paare med  1.7 90%  3.4 max  7.1
+  nur Breite (Tiefe = erwartet)      Alltag m k=1.076 Fehler SD  6.2 |med|  3.5 | Paare med  4.3 90%  9.3 max 10.7
+  nur Breite (Tiefe = erwartet)      Alltag f k=1.019 Fehler SD  6.2 |med|  3.7 | Paare med  3.9 90% 12.1 max 21.2

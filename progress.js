@@ -9,13 +9,13 @@ const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).
 
 // Body-fat history: every day with a value, oldest first.
 const bfHistory = () => Object.keys(S.measures).filter(d => S.measures[d].bf != null).sort().map(d => ({ d, v: S.measures[d].bf, m: S.measures[d].bfm || '', ci: S.measures[d].bfci || null, ver: S.measures[d].bfv || 0 }));
-// Camera scans of the current model only (older scans used other formulas or measured the waist at a single height,
-// which jumped much more from scan to scan).
-const bfCamScans = (hist = bfHistory()) => hist.filter(x => x.m === 'cam' && x.ver >= 4);
-// How much the camera estimate changed, with a 95 % range for that change. A single scan can be several points off,
-// but under the same conditions it is off in about the same way every time; what varies from scan to scan is smaller
-// (BodyM photo pairs, everyday photos: about 1.3 points for men, 0.65 for women). If the person's own scans scatter
-// more, that is used.
+// Camera scans of the current model only (v5: every value comes from the person's tracked waist, see BS.track; scans of
+// model v4 join it with the first new scan, older ones used other formulas).
+const bfCamScans = (hist = bfHistory()) => hist.filter(x => x.m === 'cam' && x.ver >= 5);
+// How much the camera estimate changed, with a 95 % range for that change. A result can be several points off, but for
+// one person it is off in about the same way every time; what varies from one result to the next is much smaller
+// (simulated with BodyM's camera errors: about 0.5 points for men, 0.25 for women). If the person's own results
+// scatter more, that is used.
 // Compares the first scans (up to 3 within 14 days) with the latest ones (up to 3 within 14 days).
 function bfCamChange(hist = bfHistory()) {
   const cam = bfCamScans(hist); if (cam.length < 2) return null;
@@ -251,7 +251,8 @@ function measureSheet(d = today()) {
       if (!Object.keys(o).length) return toast(t('Bitte mindestens einen Wert eingeben'));
       const day = $('#msD').value || d, prev = S.measures[day] || {};
       if (prev.bfm && o.bf === prev.bf) { o.bfm = prev.bfm; for (const k of ['bfci', 'bfv', 'bfcam']) if (prev[k]) o[k] = prev[k]; }
-      S.measures[day] = o; save(); closeSheet(); rerender(); toast(t('Gespeichert'));
+      S.measures[day] = o; if (o.waist !== prev.waist) bsRetrack();   // a tape waist anchors the camera scans
+      save(); closeSheet(); rerender(); toast(t('Gespeichert'));
     };
   });
 }

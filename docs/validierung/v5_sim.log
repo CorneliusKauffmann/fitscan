@@ -1,0 +1,80 @@
+A  App bisher (v3, jeder Scan für sich) [m]
+   err1: Mittel -0.06 SD 3.79 |2.99|
+   Sprung Scan 1→2: Median 0.74 90 % 3.51 99 % 7.35
+A  App bisher (v3, jeder Scan für sich) [f]
+   err1: Mittel 0.13 SD 3.71 |2.88|
+   Sprung Scan 1→2: Median 0.15 90 % 0.88 99 % 2.32
+B  Neu, ohne Maßband: mehrere Scans am selben Tag (hingestellt, ganzer Körper) [m]
+   err1: Mittel -0.27 SD 3.68 |2.94|
+   err2: Mittel -0.31 SD 3.61 |2.89|
+   err5: Mittel -0.34 SD 3.58 |2.86|
+   Sprung Scan 1→2: Median 0.30 90 % 0.87 99 % 1.57
+   Sprung Scan 2→3: Median 0.18 90 % 0.53 99 % 0.99
+   Sprung Scan 4→5: Median 0.09 90 % 0.32 99 % 0.57
+   cov1: 94.9 %
+   cov5: 94.8 %
+B  Neu, ohne Maßband: mehrere Scans am selben Tag (hingestellt, ganzer Körper) [f]
+   err1: Mittel 0.07 SD 3.72 |2.88|
+   err2: Mittel 0.07 SD 3.71 |2.88|
+   err5: Mittel 0.07 SD 3.70 |2.87|
+   Sprung Scan 1→2: Median 0.08 90 % 0.31 99 % 0.74
+   Sprung Scan 2→3: Median 0.05 90 % 0.21 99 % 0.48
+   Sprung Scan 4→5: Median 0.02 90 % 0.12 99 % 0.29
+   cov1: 95.1 %
+   cov5: 95.2 %
+C  Neu, mit einem Maßband-Wert (Fehler 1,5 %), dann Scans [m]
+   err nach Maßband: Mittel -0.37 SD 3.27 |2.58|
+   err +3 Scans: Mittel -0.37 SD 3.27 |2.57|
+   Sprung durch das Maßband: Median 1.09 90 % 2.78 99 % 4.74
+   Sprung Scan danach: Median 0.05 90 % 0.14 99 % 0.23
+   Sprung Scan 2 danach: Median 0.03 90 % 0.10 99 % 0.16
+   cov: 94.3 %
+C  Neu, mit einem Maßband-Wert (Fehler 1,5 %), dann Scans [f]
+   err nach Maßband: Mittel -0.08 SD 3.64 |2.83|
+   err +3 Scans: Mittel -0.07 SD 3.64 |2.83|
+   Sprung durch das Maßband: Median 0.25 90 % 0.97 99 % 1.99
+   Sprung Scan danach: Median 0.01 90 % 0.05 99 % 0.10
+   Sprung Scan 2 danach: Median 0.01 90 % 0.03 99 % 0.07
+   cov: 95.3 %
+D  Neu, Spiegel + Oberkörper (Alltagsfehler, dazu 8 % eigene Abweichung und 3 % je Scan), ohne und mit Maßband [m]
+   err1: Mittel -0.55 SD 3.91 |3.13|
+   err3: Mittel -0.69 SD 3.89 |3.13|
+   err mit Maßband: Mittel -0.42 SD 3.28 |2.58|
+   Sprung Scan 1→2: Median 0.31 90 % 0.80 99 % 1.44
+   Sprung Scan 2→3: Median 0.19 90 % 0.48 99 % 0.78
+   Sprung Scan nach Maßband: Median 0.03 90 % 0.07 99 % 0.10
+   cov1: 94.0 %
+   cov3: 93.7 %
+D  Neu, Spiegel + Oberkörper (Alltagsfehler, dazu 8 % eigene Abweichung und 3 % je Scan), ohne und mit Maßband [f]
+   err1: Mittel 0.06 SD 3.78 |2.93|
+   err3: Mittel 0.06 SD 3.77 |2.92|
+   err mit Maßband: Mittel -0.08 SD 3.65 |2.84|
+   Sprung Scan 1→2: Median 0.09 90 % 0.32 99 % 0.61
+   Sprung Scan 2→3: Median 0.05 90 % 0.20 99 % 0.39
+   Sprung Scan nach Maßband: Median 0.01 90 % 0.02 99 % 0.04
+   cov1: 95.1 %
+   cov3: 95.1 %
+E  Taille wirklich −6 % in 12 Wochen bei gleichem Gewicht, 1 Scan pro Woche [m]
+   err wahre Änderung (Punkte): Mittel -3.26 SD 0.47 |3.26|
+   err gezeigte Änderung im Verlauf: Mittel -1.45 SD 0.70 |1.46|
+   err Ergebnis am Ende gegen DXA-Modell mit wahrer Taille: Mittel 1.43 SD 1.77 |1.87|
+E  Taille wirklich −6 % in 12 Wochen bei gleichem Gewicht, 1 Scan pro Woche [f]
+   err wahre Änderung (Punkte): Mittel -0.90 SD 0.57 |0.91|
+   err gezeigte Änderung im Verlauf: Mittel -0.35 SD 0.33 |0.37|
+   err Ergebnis am Ende gegen DXA-Modell mit wahrer Taille: Mittel 0.58 SD 0.70 |0.65|
+E  Taille wirklich −6 % in 12 Wochen bei gleichem Gewicht, 1 Scan pro Woche, Maßband am Anfang und am Ende [m]
+   err wahre Änderung (Punkte): Mittel -3.26 SD 0.47 |3.26|
+   err gezeigte Änderung im Verlauf: Mittel -2.70 SD 0.91 |2.70|
+   err Ergebnis am Ende gegen DXA-Modell mit wahrer Taille: Mittel 0.30 SD 0.70 |0.60|
+E  Taille wirklich −6 % in 12 Wochen bei gleichem Gewicht, 1 Scan pro Woche, Maßband am Anfang und am Ende [f]
+   err wahre Änderung (Punkte): Mittel -0.90 SD 0.57 |0.91|
+   err gezeigte Änderung im Verlauf: Mittel -0.74 SD 0.54 |0.75|
+   err Ergebnis am Ende gegen DXA-Modell mit wahrer Taille: Mittel 0.11 SD 0.25 |0.19|
+F  12 Wochen ohne Änderung, 1 Scan pro Woche [m]
+   Sprung Woche 6→7: Median 0.14 90 % 0.48 99 % 0.88
+   Sprung Woche 11→12: Median 0.13 90 % 0.50 99 % 0.91
+   Spanne über Woche 4–12: Median 0.71 90 % 1.56 99 % 2.35
+F  12 Wochen ohne Änderung, 1 Scan pro Woche [f]
+   Sprung Woche 6→7: Median 0.03 90 % 0.15 99 % 0.34
+   Sprung Woche 11→12: Median 0.03 90 % 0.15 99 % 0.42
+   Spanne über Woche 4–12: Median 0.16 90 % 0.57 99 % 1.08
