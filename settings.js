@@ -38,7 +38,7 @@ function renderProfile(v) {
     ${navRow('demo', 'flask', t('Demo-Daten laden'), t('Sechs Wochen Beispieldaten'))}${navRow('sOnb', 'compass', t('Einrichtung erneut starten'))}</div>
   <p class="hint">${t('Updates behalten deine Daten. Verloren gehen sie nur, wenn du FitScan vom Home-Bildschirm löschst oder das Gerät wechselst – sichere deshalb ab und zu ein Backup in iCloud Drive.')}</p>
   <div class="card list"><button class="row-item danger-row" id="wipe">${t('Alle Daten löschen')}</button></div>
-  <p class="foot">${t('Alles bleibt auf diesem Gerät – kein Konto, keine Cloud, keine Paywall.')}<br>${t('{p} Produkte offline · {b} Lebensmittel & Gerichte eingebaut', { p: Object.keys(S.products).length, b: BASE_FOODS.length + CHAIN_FOODS.length })} · <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a></p>`;
+  <p class="foot">${t('Alles bleibt auf diesem Gerät – kein Konto, keine Cloud, keine Paywall.')}<br>${t('{p} Produkte offline · {b} Lebensmittel & Gerichte eingebaut', { p: Object.keys(S.products).length, b: BASE_FOODS.length + CHAIN_FOODS.length })} · <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a><br>${t('Version {v}', { v: APP_VERSION })}</p>`;
 
   bindProfileCard(v);
   $('#pProfile').onclick = () => S.profile ? profileSheet() : onboarding(1);

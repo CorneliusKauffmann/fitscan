@@ -19,6 +19,7 @@
 #splash svg { width: 92px; height: 92px; animation: splash-in .55s cubic-bezier(.2, .8, .2, 1) both; }
 #splash b { font: 650 26px/1 -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif; letter-spacing: -.02em; animation: splash-in .55s .08s cubic-bezier(.2, .8, .2, 1) both; }
 #splash.out { opacity: 0; visibility: hidden; }
+#splash small { position: absolute; left: 0; right: 0; bottom: calc(28px + env(safe-area-inset-bottom)); text-align: center; font: 550 13px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; letter-spacing: .02em; opacity: .72; }
 @keyframes splash-in { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { #splash svg, #splash b { animation: none; } #splash { transition: none; } }
 </style>
@@ -29,7 +30,13 @@ try { const th = (/"theme":"(\w+)"/.exec(localStorage.getItem('fitscan.v1') || '
 </script>
 </head>
 <body>
-<div id="splash" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5"/><path d="M8.5 16v-3M12 16V8M15.5 16v-5"/></svg><b>FitScan</b></div>
+<div id="splash" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5"/><path d="M8.5 16v-3M12 16V8M15.5 16v-5"/></svg><b>FitScan</b><small id="splashVer"></small></div>
+<script>
+// The version this page belongs to – raise it together with V in sw.js. The page comes from the offline cache,
+// so the launch screen shows the version that is actually running.
+const APP_VERSION = 22;
+document.getElementById('splashVer').textContent = 'Version ' + APP_VERSION;
+</script>
 <div id="app">
   <header class="topbar">
     <div class="grow"><p id="pageSub" class="eyebrow hidden"></p><h1 id="pageTitle">Tagebuch</h1></div>
