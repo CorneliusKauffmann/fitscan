@@ -24,37 +24,34 @@ function renderDiary(v) {
     <div class="hero-top"><div class="ring">${ring(tt.kcal, goal, 148, 13, '#fff', { track: 'rgba(255,255,255,.22)', over: '#fff' })}<div class="center"><span class="big" data-count="${Math.round(Math.abs(rest))}">${de(Math.abs(rest))}</span><span class="sub">${over ? t('kcal drüber') : t('kcal übrig')}</span></div></div>
     <div class="hero-side"><div class="hs"><span>${t('Gegessen')}</span><b><span data-count="${Math.round(tt.kcal)}">${de(tt.kcal)}</span><small>kcal</small></b></div>
       <div class="hs"><span>${t('Ziel')}</span><b>${de(goal)}<small>kcal</small></b></div>
-      ${burned ? `<div class="hs"><span>${t('Training')}</span><b>${I('dumbbell')} ${de(burned)}<small>kcal</small></b></div>` : ''}
-      ${st ? `<div class="hs"><span>${t('Serie')}</span><b>${I('flame')} ${t(st === 1 ? '{n} Tag' : '{n} Tage', { n: st })}</b></div>` : ''}</div></div>
-    <div class="hero-foot"><span>${es.length ? t('{n} Einträge', { n: es.length }) : t('Noch nichts eingetragen')}</span><span>${t('Details')} ${I('chevR')}</span></div></section>`;
-
-  // Macros as three small rings
-  html += `<div class="macro-trio">${MACROS.map(([k, l]) => { const ov = tt[k] > g[k] * 1.05;
-    return `<div class="mt${ov ? ' over' : ''}"><div class="ring">${ring(tt[k], g[k], 52, 6, `var(--${k})`, { over: `var(--${k})` })}<div class="center"><b>${g[k] ? Math.round(tt[k] / g[k] * 100) : 0}%</b></div></div>
-      <span class="mt-l">${t(l)}</span><span class="mt-v"><b>${r0(tt[k])}</b> / ${g[k]} g</span></div>`; }).join('')}</div>`;
+      ${burned ? `<div class="hs"><span>${t('Training')}</span><b>${de(burned)}<small>kcal</small></b></div>` : ''}
+      ${st ? `<div class="hs"><span>${t('Serie')}</span><b>${t(st === 1 ? '{n} Tag' : '{n} Tage', { n: st })}</b></div>` : ''}</div></div>
+    <div class="hero-mac">${MACROS.map(([k, l]) => `<div${tt[k] > g[k] * 1.05 ? ' class="over"' : ''}><span class="l">${t(l)}</span><div class="bar"><i style="width:${Math.min(100, g[k] ? tt[k] / g[k] * 100 : 0)}%"></i></div><span class="v"><b>${r0(tt[k])}</b> / ${g[k]} g</span></div>`).join('')}</div></section>`;
 
   // One nudge at a time, most important first
-  if (!S.profile) html += `<button class="card banner" id="setupBanner"><span class="banner-ic">${I('target')}</span><span class="grow"><b>${t('Ziele festlegen')}</b><span class="sub">${t('Persönliche Kalorien- und Makroziele in einer Minute')}</span></span>${I('chevR', 'chev')}</button>`;
-  else if (d === today() && importPending()) html += `<div class="card banner"><button class="banner-main" id="imBanner"><span class="banner-ic">${I('download')}</span><span class="grow"><b>${t('MyFitnessPal-Import fortsetzen')}</b><span class="sub">${importResumeText(importPending())}</span></span></button><button class="icon-plain" id="imBannerX" aria-label="${t('Schließen')}">${I('x')}</button></div>`;
-  else if (d === today() && checkinDue()) html += `<button class="card banner" id="ciBanner"><span class="banner-ic">${I('calendar')}</span><span class="grow"><b>${t('Wöchentlicher Check-in')}</b><span class="sub">${t('Ziele an deinen echten Verbrauch anpassen')}</span></span>${I('chevR', 'chev')}</button>`;
-  else if (d === today() && backupDue()) html += `<div class="card banner"><button class="banner-main" id="bkBanner"><span class="banner-ic">${I('download')}</span><span class="grow"><b>${t('Backup sichern')}</b><span class="sub">${t('Deine Daten liegen nur auf diesem Gerät. Sichere sie in iCloud Drive – dauert 10 Sekunden.')}</span></span></button><button class="icon-plain" id="bkBannerX" aria-label="${t('Später')}">${I('x')}</button></div>`;
+  if (!S.profile) html += `<button class="card banner" id="setupBanner"><span class="grow"><b>${t('Ziele festlegen')}</b><span class="sub">${t('Persönliche Kalorien- und Makroziele in einer Minute')}</span></span>${I('chevR', 'chev')}</button>`;
+  else if (d === today() && importPending()) html += `<div class="card banner"><button class="banner-main" id="imBanner"><span class="grow"><b>${t('MyFitnessPal-Import fortsetzen')}</b><span class="sub">${importResumeText(importPending())}</span></span></button><button class="icon-plain" id="imBannerX" aria-label="${t('Schließen')}">${I('x')}</button></div>`;
+  else if (d === today() && checkinDue()) html += `<button class="card banner" id="ciBanner"><span class="grow"><b>${t('Wöchentlicher Check-in')}</b><span class="sub">${t('Ziele an deinen echten Verbrauch anpassen')}</span></span>${I('chevR', 'chev')}</button>`;
+  else if (d === today() && backupDue()) html += `<div class="card banner"><button class="banner-main" id="bkBanner"><span class="grow"><b>${t('Backup sichern')}</b><span class="sub">${t('Deine Daten liegen nur auf diesem Gerät. Sichere sie in iCloud Drive – dauert 10 Sekunden.')}</span></span></button><button class="icon-plain" id="bkBannerX" aria-label="${t('Später')}">${I('x')}</button></div>`;
 
   if (!es.length && isLogged(addDays(d, -1))) html += `<button class="btn secondary block" id="copyDay">${I('undo')}${t('Ganzen Tag von gestern kopieren')}</button>`;
 
-  for (const [id, name] of MEALS) {
+  // A meal is one row: what was eaten as a short line and the total. Tapping it opens the meal with every food.
+  html += `<section class="card list days">${MEALS.map(([id, name]) => {
     const me = es.filter(e => e.meal === id), kc = me.reduce((a, e) => a + nutr(e.food, e.g).kcal, 0);
-    const y = (S.entries[addDays(d, -1)] || []).filter(e => e.meal === id), canCopy = !me.length && y.length;
-    html += `<section class="card meal"><header class="meal-h" data-meal="${id}"><span class="meal-ic ${id}">${I(MEAL_IC[id])}</span><div class="grow meal-open" role="button" tabindex="0" aria-label="${t('{m} – Details', { m: t(name) })}"><h3>${t(name)}${I('chevR', 'h-chev')}</h3><span class="sub">${me.length ? `<b class="kc">${de(kc)} kcal</b> · ${t(me.length === 1 ? '1 Eintrag' : '{n} Einträge', { n: me.length })}` : t('Noch leer')}</span></div>
-      ${me.length ? `<button class="icon-plain" data-share="${id}" aria-label="${t('Teilen')}" title="${t('Teilen')}">${I('share')}</button>` : ''}<button class="add-fab" data-add="${id}" aria-label="${t('{m} hinzufügen', { m: t(name) })}">${I('plus')}</button></header>
-      ${me.length ? `<div class="list">${me.map(entryRow).join('')}</div>` : ''}
-      ${canCopy ? `<div class="meal-copy"><button class="chip" data-copy="${id}">${I('undo')} ${t('Wie gestern')} · ${de(y.reduce((a, e) => a + nutr(e.food, e.g).kcal, 0))} kcal</button></div>` : ''}</section>`;
-  }
+    return dayRow(`data-meal="${id}"`, t(name), me.length ? [...new Set(me.map(e => e.food.name))].join(', ') : t('Noch leer'), me.length ? kc : null,
+      `data-add="${id}" aria-label="${t('{m} hinzufügen', { m: t(name) })}"`);
+  }).join('')}</section>`;
 
-  if (S.workouts[d] || Object.keys(S.workouts).length) html += workoutCard(d);
-  if (S.settings.showWater) html += waterCard(d);
+  // Training and weight in the same plain rows
+  const showWo = S.workouts[d] || Object.keys(S.workouts).length, wos = S.workouts[d] || [];
   const w = S.weights[d], lastW = Object.keys(S.weights).filter(x => x < d).sort().pop();
-  const ws = weightSeries(), spark = sparkline(ws.filter(x => x.d <= d).slice(-21).map(x => x.t), { w: 90, h: 34, pad: 3, fill: false });
-  html += `<button class="card row-card" id="dWeight"><span class="row-ic">${I('scale')}</span><span class="grow"><span class="nm">${t('Gewicht')}</span><span class="sub">${w ? t('Trend {t} kg', { t: de(trendAt(ws, d), 1) }) : lastW ? t('Zuletzt {w} kg', { w: de(S.weights[lastW], 1) }) : t('Morgens nüchtern wiegen')}</span></span>${spark ? spark.replace('class="spark"', 'class="spark" style="width:90px;height:34px"') : ''}<span class="row-val${w ? '' : ' acc'}">${w ? `<b>${de(w, 1)}</b> kg` : t('Eintragen')}</span>${I('chevR', 'chev')}</button>`;
+  const ws = weightSeries(), spark = sparkline(ws.filter(x => x.d <= d).slice(-21).map(x => x.t), { w: 72, h: 28, pad: 3, fill: false });
+  html += `<section class="card list days">${showWo ? dayRow('id="woRow"', t('Training'), wos.length ? wos.map(x => `${t(woType(x.type)[1])} ${de(x.min)} min`).join(', ') : t('Noch leer'), wos.length ? burnedOn(d) : null, `id="woAdd" aria-label="${t('Training hinzufügen')}"`) : ''}
+    <div class="day-row" id="dWeight" role="button" tabindex="0"><div class="grow"><h3>${t('Gewicht')}</h3><span class="sub">${w ? t('Trend {t} kg', { t: de(trendAt(ws, d), 1) }) : lastW ? t('Zuletzt {w} kg', { w: de(S.weights[lastW], 1) }) : t('Morgens nüchtern wiegen')}</span></div>
+      ${spark ? spark.replace('class="spark"', 'class="spark" style="width:72px;height:28px"') : ''}<span class="day-k">${w ? `<b>${de(w, 1)}</b> kg` : ''}</span><span class="add-btn" aria-hidden="true">${I('plus')}</span></div>
+    ${S.profile ? bfRow(d) : ''}</section>`;
+  if (S.settings.showWater) html += waterCard(d);
   if (S.settings.showFasting || S.fast) html += `<section class="card" id="fastCard">${fastHtml()}</section>`;
   v.innerHTML = html;
 
@@ -69,18 +66,27 @@ function renderDiary(v) {
   $('#sum').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); dayDetailSheet(d); } };
   if ($('#copyDay')) $('#copyDay').onclick = () => copyEntries(S.entries[addDays(d, -1)], d);
   $$('[data-add]', v).forEach(b => b.onclick = () => go('library', { targetMeal: b.dataset.add, query: '' }));
-  $$('[data-copy]', v).forEach(b => b.onclick = () => copyEntries((S.entries[addDays(d, -1)] || []).filter(e => e.meal === b.dataset.copy), d));
-  $$('[data-share]', v).forEach(b => b.onclick = () => shareMeal(d, b.dataset.share));
-  // Tapping a meal's header (not its buttons) opens the meal on its own: every food, dish ingredients and all nutrients.
-  $$('[data-meal]', v).forEach(h => {
-    h.onclick = e => { if (!e.target.closest('button')) mealSheet(d, h.dataset.meal); };
-    $('.meal-open', h).onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); mealSheet(d, h.dataset.meal); } };
-  });
-  $$('[data-eid]', v).forEach(el => el.onclick = () => { const e = es.find(x => x.id === el.dataset.eid); if (!e) return; e.quick ? quickAddSheet(e.meal, e) : foodSheet(e.food, { entry: e, date: d }); });
-  $('#dWeight').onclick = () => weightSheet(d);
-  if ($('#woHead')) bindWorkouts(d);
+  // Tapping a meal row (not its +) opens the meal on its own: every food, dish ingredients and all nutrients.
+  const tap = (el, fn) => { el.onclick = e => { if (!e.target.closest('button')) fn(); }; el.onkeydown = e => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); fn(); } }; };
+  $$('[data-meal]', v).forEach(r => tap(r, () => mealSheet(d, r.dataset.meal)));
+  tap($('#dWeight'), () => weightSheet(d));
+  if ($('#dBf')) { tap($('#dBf'), () => bodyFatSheet(d > today() ? today() : d)); $('#bfScan').onclick = () => bfCamera(d); }
+  if ($('#woRow')) { tap($('#woRow'), () => wos.length ? workoutsSheet(d) : workoutSheet(d)); $('#woAdd').onclick = () => workoutSheet(d); }
   if (S.settings.showWater) bindWater(d);
   if ($('#fastCard')) bindFast();
+}
+// One line of the day: title, a short line below, the total on the right and a small +.
+const dayRow = (attrs, title, sub, kcal, addAttrs) => `<div class="day-row" ${attrs} role="button" tabindex="0"><div class="grow"><h3>${title}</h3><span class="sub">${esc(sub)}</span></div>
+  ${kcal != null ? `<span class="day-k"><b>${de(kcal)}</b> kcal</span>` : ''}<button class="add-btn" ${addAttrs}>${I('plus')}</button></div>`;
+// Body fat of the day (camera scan or any other method), the last value before it otherwise. + starts the camera scan.
+function bfRow(d) {
+  const m = S.measures[d], hist = bfHistory().filter(x => x.d <= d), prev = hist.filter(x => x.d < d).at(-1);
+  const spark = sparkline(hist.slice(-12).map(x => x.v), { w: 72, h: 28, pad: 3, fill: false, color: '#7c3aed' });
+  const sub = m?.bf != null ? (m.bfci ? t('Bereich {a}–{b} %', { a: de(m.bfci[0]), b: de(m.bfci[1]) }) : t('Gemessen'))
+    : prev ? t('Zuletzt {v} % ({d})', { v: de(prev.v, 1), d: fmtShort(prev.d) }) : t('Per Kamera scannen');
+  return `<div class="day-row" id="dBf" role="button" tabindex="0"><div class="grow"><h3>${t('Körperfett')}</h3><span class="sub">${sub}</span></div>
+    ${spark ? spark.replace('class="spark"', 'class="spark" style="width:72px;height:28px"') : ''}<span class="day-k">${m?.bf != null ? `<b>${de(m.bf, 1)}</b> %` : ''}</span>
+    <button class="add-btn" id="bfScan" aria-label="${t('Körperfett scannen')}">${I('camera')}</button></div>`;
 }
 function entryRow(e) {
   const n = nutr(e.food, e.g);
@@ -101,7 +107,7 @@ function deleteEntry(date, e, back = null) {
 // ---------- Water ----------
 function waterCard(d) {
   const ml = S.water[d] || 0, goal = S.settings.waterGoal, gl = S.settings.glass, n = Math.min(30, Math.max(1, Math.ceil(goal / gl))), filled = Math.round(ml / gl);
-  return `<section class="card water"><header class="card-h"><h3>${I('drop')} ${t('Wasser')}</h3><span class="card-v"><b>${de(ml / 1000, 2)}</b> / ${de(goal / 1000, 1)} L</span></header>
+  return `<section class="card water"><header class="card-h"><h3>${t('Wasser')}</h3><span class="card-v"><b>${de(ml / 1000, 2)}</b> / ${de(goal / 1000, 1)} L</span></header>
     <div class="water-row"><button class="round-btn" id="wMinus" aria-label="− ${gl} ml">${I('minus')}</button>
     <div class="segs">${Array.from({ length: n }, (_, i) => `<button class="${i < filled ? 'on' : ''}" data-gi="${i}" aria-label="${t('Glas')} ${i + 1}"></button>`).join('')}</div>
     <button class="round-btn fill" id="wPlus" aria-label="+ ${gl} ml">${I('plus')}</button></div></section>`;
@@ -171,15 +177,17 @@ const woType = k => WORKOUTS.find(x => x[0] === k) || WORKOUTS.at(-1);
 const burnedOn = d => (S.workouts[d] || []).reduce((a, w) => a + (+w.kcal || 0), 0);
 const dayGoal = d => S.goals.kcal + (S.settings.addExercise ? burnedOn(d) : 0);
 const woKcal = (type, int, min) => Math.max(0, Math.round((woType(type)[3] * (WO_INT.find(x => x[0] === int)?.[2] || 1) - 1) * (currentWeight() || 75) * min / 60));
+function workoutsSheet(d) {
+  const ws = S.workouts[d] || [];
+  openSheet(`${sheetHead(t('Training'), fmtLong(d))}${workoutCard(d)}<button class="btn block" id="woNew">${I('plus')}${t('Training hinzufügen')}</button>`, sh => {
+    $$('[data-wid]', sh).forEach(el => el.onclick = () => { const w = ws.find(x => x.id === el.dataset.wid); if (w) workoutSheet(d, w); });
+    $('#woNew', sh).onclick = () => workoutSheet(d);
+  });
+}
 function workoutCard(d) {
   const ws = S.workouts[d] || [], burned = burnedOn(d);
-  return `<section class="card meal"><header class="meal-h" id="woHead"><span class="meal-ic workout">${I('dumbbell')}</span><div class="grow"><h3>${t('Training')}</h3><span class="sub">${ws.length ? `<b class="kc">${de(burned)} kcal</b> · ${t(S.settings.addExercise ? 'zum Tagesziel addiert' : 'nicht zum Tagesziel addiert')}` : t('Noch leer')}</span></div>
-    <button class="add-fab" id="woAddBtn" aria-label="${t('Training hinzufügen')}">${I('plus')}</button></header>
-    ${ws.length ? `<div class="list">${ws.map(w => { const ty = woType(w.type); return `<div class="row-item entry" data-wid="${w.id}"><span class="thumb emo">${ty[2]}</span><div class="grow"><div class="nm">${t(ty[1])}</div><div class="sub">${de(w.min)} min · ${t(WO_INT.find(x => x[0] === w.int)?.[1] || 'Mittel')}</div></div><div class="kcal">${de(w.kcal)}</div></div>`; }).join('')}</div>` : ''}</section>`;
-}
-function bindWorkouts(d) {
-  $('#woHead').onclick = () => workoutSheet(d);
-  $$('[data-wid]').forEach(el => el.onclick = () => { const w = (S.workouts[d] || []).find(x => x.id === el.dataset.wid); if (w) workoutSheet(d, w); });
+  return `<p class="hint flush wo-note">${de(burned)} kcal · ${t(S.settings.addExercise ? 'zum Tagesziel addiert' : 'nicht zum Tagesziel addiert')}</p>
+    <div class="card list">${ws.map(w => { const ty = woType(w.type); return `<div class="row-item entry" data-wid="${w.id}"><span class="thumb emo">${ty[2]}</span><div class="grow"><div class="nm">${t(ty[1])}</div><div class="sub">${de(w.min)} min · ${t(WO_INT.find(x => x[0] === w.int)?.[1] || 'Mittel')}</div></div><div class="kcal">${de(w.kcal)}</div></div>`; }).join('')}</div>`;
 }
 function workoutSheet(d = today(), w = null) {
   if (d > today()) d = today();

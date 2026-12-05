@@ -374,7 +374,11 @@ const BS_FIG = {
 };
 let bsSession = null;
 
-function bfCamera() {
+// The day a scan is saved for: the day it was started from (diary or + menu), today by default.
+let bsDay = null;
+const bsD = () => bsDay && bsDay < today() ? bsDay : today();
+function bfCamera(d = today()) {
+  bsDay = d;
   const p = S.profile;
   if (!p?.height || !p?.age) { toast(t('Bitte zuerst dein Profil mit Größe und Geburtsdatum einrichten')); return S.profile ? profileSheet() : onboarding(1); }
   if (!currentWeight()) { toast(t('Bitte zuerst dein Gewicht eintragen')); return weightSheet(); }
@@ -638,8 +642,8 @@ function bsFailed(upper = false) {
     <div class="card list bs-tips">${[['👕', 'Enge Kleidung tragen'], ['💡', 'Hellen, ruhigen Hintergrund wählen'], ['🚶', upper ? 'Kopf bis Oberschenkel im Bild' : 'Ganzer Körper im Bild, Füße sichtbar'], ['🙆', 'Vorne und hinten: eine Handbreit Luft zwischen Arm und Taille'], ['🔄', 'Für die zweite Seite ganz umdrehen']]
       .map(([e, a]) => `<div class="row-item"><span class="bs-emo">${e}</span><span class="grow nm">${t(a)}</span></div>`).join('')}</div>
     <div class="stack"><button class="btn block" id="bsAgain">${t('Nochmal versuchen')}</button><button class="btn block secondary" id="bsTape">${I('ruler')}${t('Lieber mit Maßband messen')}</button></div>`, sh => {
-    $('#bsAgain', sh).onclick = () => { closeSheet(); setTimeout(bfCamera, 250); };
-    $('#bsTape', sh).onclick = () => bodyFatSheet(today(), 'tape');
+    $('#bsAgain', sh).onclick = () => { closeSheet(); setTimeout(() => bfCamera(bsD()), 250); };
+    $('#bsTape', sh).onclick = () => bodyFatSheet(bsD(), 'tape');
   });
 }
 // The front outline as a blue silhouette (no photo pixels) plus the band in which the waist was measured.
@@ -661,7 +665,7 @@ function bsSilhouette(f, d, m) {
   return { url: c.toDataURL('image/png'), ratio: W / H, band: m.band.map(t => row(g.sh.y + t * g.torso)) };
 }
 // Camera scans of the current model saved before today (newest last), with what went in.
-const bsPrevScans = () => bfCamScans(bfHistory().filter(x => x.d < today())).map(x => ({ ...x, cam: S.measures[x.d].bfcam || {} }));
+const bsPrevScans = () => bfCamScans(bfHistory().filter(x => x.d < bsD())).map(x => ({ ...x, cam: S.measures[x.d].bfcam || {} }));
 // A tape check: the person's own factor tape / camera, averaged (geometrically) over up to 5 checks. Earlier camera
 // scans of this model are recomputed with the new factor, so the history stays comparable.
 function bsApplyTape(raw, tape) {
@@ -677,25 +681,25 @@ function bsApplyTape(raw, tape) {
   save(); return f;
 }
 function bsResult(e, sil, n = 4, upper = false, consistency = 0) {
-  const p = S.profile, before = bfHistory().filter(x => x.d < today()), prev = before.at(-1), circ = e.circ, cams = bsPrevScans();
+  const p = S.profile, before = bfHistory().filter(x => x.d < bsD()), prev = before.at(-1), circ = e.circ, cams = bsPrevScans();
   // the change since the first camera scans, as if this result were saved
-  const ch = bfCamChange([...before, { d: today(), v: r1(e.bf), m: 'cam', ver: e.v }]);
+  const ch = bfCamChange([...before, { d: bsD(), v: r1(e.bf), m: 'cam', ver: e.v }]);
   const pos = x => Math.max(0, Math.min(100, (x - 3) / (45 - 3) * 100));
   const bnd = sil?.band, okBand = bnd && bnd[0] > 0 && bnd[1] < 1;
   const tags = okBand ? `<span class="bs-band" style="top:${(bnd[0] * 100).toFixed(1)}%;height:${((bnd[1] - bnd[0]) * 100).toFixed(1)}%"></span>
     <span class="bs-tag" style="top:${((bnd[0] + bnd[1]) * 50).toFixed(1)}%"><b>${t('Taille')} ${de(circ.waist)} cm</b></span>` : '';
   // What looks wrong with this scan. A real change of the waist by more than 10 % with the weight nearly the same is
   // rare; between two everyday photo sets of the same person it happened in about 1 of 7 (BodyM) – a measuring error.
-  const warn = [], last = cams.filter(x => daysBetween(x.d, today()) <= 60).at(-1);
+  const warn = [], last = cams.filter(x => daysBetween(x.d, bsD()) <= 60).at(-1);
   if (!e.tape && last?.cam.waist && last.cam.wt) {
     const a = circ.raw && last.cam.raw ? circ.raw / last.cam.raw : circ.waist / last.cam.waist, dw = Math.abs(e.weight / last.cam.wt - 1);
     if (Math.abs(a - 1) > 0.1 && dw < 0.03) warn.push(t('Deine Taille weicht um {x} % vom Scan am {d} ab, dein Gewicht kaum. Das ist eher ein Messfehler als eine echte Veränderung – nimm am besten nochmal auf, genauso wie beim letzten Mal.', { x: signed((a - 1) * 100, 0), d: fmtShort(last.d) }));
   }
   if (!e.tape && consistency > 0.08) warn.push(t('Deine Fotos passen nicht gut zusammen (die Taille unterscheidet sich zwischen zwei Ansichten um {x} %). Prüfe Kleidung, Haltung und Arme und nimm nochmal auf.', { x: de(consistency * 100, 0) }));
   // the mean with the other scans of the last 14 days evens out the scan-to-scan noise
-  const recent = e.tape ? [] : cams.filter(x => daysBetween(x.d, today()) < 14), mean = recent.length ? (recent.reduce((s, x) => s + x.v, 0) + e.bf) / (recent.length + 1) : null;
+  const recent = e.tape ? [] : cams.filter(x => daysBetween(x.d, bsD()) < 14), mean = recent.length ? (recent.reduce((s, x) => s + x.v, 0) + e.bf) / (recent.length + 1) : null;
   const cal = bsCal();
-  openSheet(`${sheetHead(t('Dein Ergebnis'), e.tape ? t('Aus deiner Maßband-Taille · {d}', { d: fmtDate(today()) }) : t('Geschätzt aus {n} Fotos · {d}', { n, d: fmtDate(today()) }))}
+  openSheet(`${sheetHead(t('Dein Ergebnis'), e.tape ? t('Aus deiner Maßband-Taille · {d}', { d: fmtDate(bsD()) }) : t('Geschätzt aus {n} Fotos · {d}', { n, d: fmtDate(bsD()) }))}
     <div class="bs-res">
       ${sil ? `<div class="bs-sil" style="aspect-ratio:${sil.ratio.toFixed(3)}"><img src="${sil.url}" alt="">${tags}</div>` : ''}
       <div class="bs-num"><span class="metric-l">${t('Körperfett')}</span>
@@ -727,7 +731,7 @@ function bsResult(e, sil, n = 4, upper = false, consistency = 0) {
       <p>${t('Kleidung, Haltung, Licht und Haare verändern das Ergebnis. Am aussagekräftigsten ist der Verlauf: gleiche Tageszeit, gleiche Kleidung, gleicher Ort. Eine DEXA-Messung ist genauer.')}</p></details>
     <div class="stack"><button class="btn block" id="bsSave">${t('Ergebnis speichern')}</button><button class="btn block secondary" id="bsAgain">${t('Nochmal aufnehmen')}</button></div>`, sh => {
     countUp(sh);
-    $('#bsAgain', sh).onclick = () => { closeSheet(); setTimeout(bfCamera, 250); };
+    $('#bsAgain', sh).onclick = () => { closeSheet(); setTimeout(() => bfCamera(bsD()), 250); };
     if ($('#bsTapeGo', sh)) $('#bsTapeGo', sh).onclick = () => {
       const w = num($('#bsTapeW', sh).value, 0, 300), e2 = BS.fromWaist(p, e.weight, w, { sport: e.sport });
       if (!e2) return toast(t('Bitte Taille in cm eingeben'));
@@ -743,11 +747,11 @@ function bsResult(e, sil, n = 4, upper = false, consistency = 0) {
     $('#bsSave', sh).onclick = () => {
       // bfv: model version (only scans of the same version are compared); bfcam: what went in (raw = camera waist before
       // the person's tape factor, so later checks can recompute it)
-      const d = today(), o = { ...(S.measures[d] || {}), bf: r1(e.bf), bfm: 'cam', bfci: [r1(e.lo), r1(e.hi)], bfv: e.v,
+      const d = bsD(), o = { ...(S.measures[d] || {}), bf: r1(e.bf), bfm: 'cam', bfci: [r1(e.lo), r1(e.hi)], bfv: e.v,
         bfcam: { waist: r1(circ.waist), ...(circ.raw ? { raw: r1(circ.raw) } : {}), ...(circ.hip ? { hip: r1(circ.hip) } : {}), wt: r1(e.weight), ...(e.sport ? { sport: 1 } : {}), ...(e.tape ? { tape: 1 } : {}) } };
       if (e.tape) o.waist = r1(circ.waist);
       S.measures[d] = o; save(); closeSheet();
-      if (ui.tab === 'progress') rerender(); else go('progress');
+      if (ui.tab === 'progress' || ui.tab === 'diary') rerender(); else go('progress');
       toast(t('Körperfett {v} % gespeichert', { v: de(o.bf, 1) }));
     };
   });

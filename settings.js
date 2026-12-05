@@ -115,20 +115,48 @@ const readProfileForm = (root, p) => {
     height: num($('#pH', root).value, 120, 230) || 0, weight: num($('#pWt', root).value, 30, 300) || 0, goalWeight: gw >= 30 ? r1(gw) : null });
 };
 const validProfile = p => validBorn(p.born) && p.height > 100 && p.weight > 30;
+// The daily calories come from profile, activity and tempo – or are typed in directly. A typed value stays until the
+// tempo or goal is changed again; it is saved as a manual goal.
 function profileSheet() {
   const p = { ...S.profile };
+  let custom = S.goals.manual && S.goals.kcal ? S.goals.kcal : null;
   openSheet(`${sheetHead(t('Profil & Ziel'))}<div class="form">${profileForm(p)}
     <label class="field"><span>${t('Aktivität')}</span><span class="field-in"><select id="pAct">${ACT.map(a => `<option value="${a[0]}" ${+p.activity === a[0] ? 'selected' : ''}>${t(a[1])} – ${t(a[2])}</option>`).join('')}</select></span></label>
     ${seg('pGoal', GOALS.map(([k, l]) => [k, t(l)]), p.goal)}
     <div id="pRateBox"><div class="range-l"><span>${t('Tempo')}</span><b id="pRateL"></b></div><input id="pRate" type="range" min="0.1" max="1" step="0.05" value="${p.rate}"></div>
-    <div class="card plan-mini" id="pCalc"></div>
-    <button class="btn block" id="pSave">${t('Ziele berechnen & übernehmen')}</button></div>`, sh => {
-    const upd = () => { readProfileForm(sh, p); p.activity = +$('#pAct').value; p.goal = segVal(sh, 'pGoal'); p.rate = +$('#pRate').value; const c = computeGoals(p);
+    <div class="card goal-card"><div class="gc-top"><span class="gc-l">${t('Tagesziel')}</span><span class="gc-state" id="pState"></span></div>
+      <label class="gc-k"><input id="pK" type="text" inputmode="numeric" autocomplete="off" aria-label="${t('Kalorienziel')}"><i class="gc-measure" aria-hidden="true"></i><span>kcal</span>${I('pencil')}</label>
+      <div class="gc-mac" id="pMac"></div><p class="gc-sub" id="pSub"></p></div>
+    <button class="btn block" id="pSave">${t('Ziele übernehmen')}</button></div>`, sh => {
+    const ki = $('#pK', sh), mz = $('.gc-measure', sh), fit = () => { mz.textContent = ki.value || '000'; ki.style.width = mz.offsetWidth + 4 + 'px'; };
+    const kcalNow = c => custom ?? c.kcal;
+    const upd = () => {
+      readProfileForm(sh, p); p.activity = +$('#pAct').value; p.goal = segVal(sh, 'pGoal'); p.rate = +$('#pRate').value;
+      const c = computeGoals(p), kcal = kcalNow(c), m = macrosFor(kcal, p.weight, p.goal);
       $('#pRateBox').classList.toggle('hidden', p.goal === 'maintain'); $('#pRateL').textContent = t('{r} kg pro Woche', { r: de(p.rate, 2) });
-      $('#pCalc').innerHTML = `<div class="plan-k"><b>${de(c.kcal)}</b> kcal</div><div class="legend">${MACROS.map(([k, l]) => `<span><i class="dot" style="background:var(--${k})"></i>${t(l)} <b>${c[k]} g</b></span>`).join('')}</div><span class="sub">${t('Grundumsatz {b} kcal · Gesamtumsatz ≈ {t} kcal', { b: de(c.bmr), t: de(c.tdee) })}</span>`; };
-    $$('input,select', sh).forEach(i => i.oninput = upd); bindSeg(sh, 'pSex', upd); bindSeg(sh, 'pGoal', upd); upd();
+      if (document.activeElement !== ki) { ki.value = de(kcal); fit(); }
+      $('#pState').innerHTML = custom != null ? `<button class="link-btn inline" id="pReset">${t('Berechnet: {k} kcal', { k: de(c.kcal) })}</button>` : t('Berechnet');
+      if ($('#pReset')) $('#pReset').onclick = () => { custom = null; upd(); };
+      $('#pMac').innerHTML = MACROS.map(([k, l]) => `<div><span><i class="dot" style="background:var(--${k})"></i>${t(l)}</span><b>${m[k]} g</b></div>`).join('');
+      const diff = kcal - c.tdee, wk = Math.abs(diff) * 7 / 7700;
+      $('#pSub').innerHTML = t('Grundumsatz {b} kcal · Gesamtumsatz ≈ {t} kcal', { b: de(c.bmr), t: de(c.tdee) })
+        + (custom != null ? '<br>' + (wk < 0.05 ? t('Damit hältst du etwa dein Gewicht.') : t(diff < 0 ? 'Damit ≈ {r} kg weniger pro Woche' : 'Damit ≈ {r} kg mehr pro Woche', { r: de(wk, 2) })) : '');
+    };
+    $$('input,select', sh).forEach(i => { if (i !== ki) i.oninput = upd; });
+    bindSeg(sh, 'pSex', upd);
+    // moving the tempo or picking another goal means: calculate again
+    bindSeg(sh, 'pGoal', () => { custom = null; upd(); });
+    $('#pRate').oninput = () => { custom = null; upd(); };
+    ki.onfocus = () => { ki.value = ki.value.replace(/\D/g, ''); fit(); ki.select(); };
+    ki.oninput = () => { ki.value = ki.value.replace(/\D/g, '').slice(0, 5); fit(); const v = +ki.value; custom = v || null; upd(); };
+    ki.onblur = () => { if (custom === computeGoals(p).kcal) custom = null; upd(); };
+    ki.onkeydown = e => { if (e.key === 'Enter') ki.blur(); };
+    upd();
     $('#pSave').onclick = () => { upd(); if (!validProfile(p)) return toast(t(validBorn(p.born) ? 'Bitte Größe und Gewicht prüfen' : 'Bitte Geburtsdatum eingeben'));
-      S.profile = { ...p }; const c = computeGoals(p); S.goals = { kcal: c.kcal, p: c.p, c: c.c, f: c.f, manual: false };
+      const c = computeGoals(p), kcal = kcalNow(c);
+      if (kcal < 800 || kcal > 8000) return toast(t('Bitte einen Wert zwischen 800 und 8000 kcal'));
+      const m = macrosFor(kcal, p.weight, p.goal);
+      S.profile = { ...p }; S.goals = { kcal, p: m.p, c: m.c, f: m.f, manual: custom != null };
       if (!S.weights[today()]) S.weights[today()] = r1(p.weight); save(); closeSheet(); rerender(); toast(t('Ziele übernommen')); };
   });
 }

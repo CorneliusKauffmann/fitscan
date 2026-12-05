@@ -94,7 +94,8 @@ function addMenu() {
   if ($('#addMenu')) return closeAddMenu();
   const d = ui.tab === 'diary' ? ui.date : today();
   const waterLabel = () => { const ml = S.water[d] || 0; return ml ? `${de(ml / 1000, ml % 100 ? 2 : 1)} l` : t('Wasser'); };
-  const small = [['weight', 'scale', S.weights[d] ? `${de(S.weights[d], 1)} kg` : t('Gewicht')], ['water', 'drop', waterLabel()], ['workout', 'dumbbell', t('Training')]];
+  const bf = S.measures[d]?.bf;
+  const small = [['weight', 'scale', S.weights[d] ? `${de(S.weights[d], 1)} kg` : t('Gewicht')], ['bodyfat', 'camera', bf != null ? `${de(bf, 1)} %` : t('Körperfett')], ['water', 'drop', waterLabel()], ['workout', 'dumbbell', t('Training')]];
   const el = Object.assign(document.createElement('div'), { id: 'addMenu', className: 'add-menu' });
   el.innerHTML = `<div class="am-grid">
     <div class="am-row">${small.map(([k, ic, l]) => `<button class="am-item sm" data-am="${k}"><span class="am-c ${k}">${I(ic)}</span><span class="am-l">${l}</span></button>`).join('')}</div>
@@ -111,6 +112,7 @@ function addMenu() {
     closeAddMenu();
     if (k === 'weight') return weightSheet(d);
     if (k === 'workout') return workoutSheet(d);
+    if (k === 'bodyfat') return bfCamera(d);
     go('library', { targetMeal: k, query: '' }); $('#lq')?.focus();   // inside the tap, so iOS opens the keyboard
   };
   addEventListener('keydown', amKey);

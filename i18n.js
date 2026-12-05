@@ -38,6 +38,10 @@ const EN = {
   'Als Gericht speichern': 'Save as recipe', 'Mahlzeit teilen': 'Share meal',
   // Foods
   'Zuletzt': 'Recent', 'Favoriten': 'Favorites', 'Scans': 'Scans', 'Eigene': 'Custom', 'Gerichte': 'Recipes', 'Basis': 'Basics', 'Eigenes': 'Custom', 'Gericht': 'Recipe',
+  'Bereich {a}–{b} %': 'Range {a}–{b} %', 'Gemessen': 'Measured', 'Per Kamera scannen': 'Scan with the camera', 'Körperfett scannen': 'Scan body fat',
+  'Kalorienziel': 'Calorie goal', 'Berechnet': 'Calculated', 'Berechnet: {k} kcal': 'Calculated: {k} kcal', 'Ziele übernehmen': 'Apply goals',
+  'Damit hältst du etwa dein Gewicht.': 'That roughly keeps your weight.', 'Damit ≈ {r} kg weniger pro Woche': 'That is ≈ {r} kg less per week', 'Damit ≈ {r} kg mehr pro Woche': 'That is ≈ {r} kg more per week',
+  'Bitte einen Wert zwischen 800 und 8000 kcal': 'Please enter 800 to 8000 kcal',
   'Tägliche Zufuhr': 'Daily intake', 'Das Gleiche wie gestern?': 'Same as yesterday?', 'Kürzlich': 'Recent', 'Bibliothek': 'Library', 'Gescannt': 'Scanned', 'Eigene Lebensmittel': 'Custom foods',
   'Mehrere auswählen': 'Select multiple', 'Mehrere auf einmal eintragen': 'Log several at once', 'Aus mehreren Zutaten': 'From several ingredients',
   'Hier erscheinen deine Gerichte, eigenen Lebensmittel und gescannten Produkte.': 'Your recipes, custom foods and scanned products appear here.',

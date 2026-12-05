@@ -94,7 +94,7 @@ function bodyFatSheet(d = today(), method = null) {
       calc(sh);
     };
     bindSeg(sh, 'bfM', k => { m = k; draw(); });
-    $('#bfCamGo', sh).onclick = () => { closeSheet(); setTimeout(bfCamera, 250); };
+    $('#bfCamGo', sh).onclick = () => { closeSheet(); setTimeout(() => bfCamera(d), 250); };
     draw();
     $('#bfSave', sh).onclick = () => {
       if (res == null) return;
