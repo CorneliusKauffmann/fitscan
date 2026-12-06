@@ -42,31 +42,32 @@ function renderProgress(v) {
     const gw = p?.goalWeight, prog = gw && startW !== gw ? Math.max(0, Math.min(1, (startW - last.t) / (startW - gw))) : null;
     html += `<section class="card metric" id="wCard"><div class="metric-top"><div class="grow"><span class="metric-l">${I('scale')} ${t('Trendgewicht')}</span>
       <div class="metric-v"><span data-count="${r1(last.t)}" data-dec="1">${de(last.t, 1)}</span><small>kg</small></div>
-      <div class="metric-d">${Math.abs(delta) >= 0.05 ? `<span class="pill${good ? ' good' : ''}">${I(delta < 0 ? 'trendDown' : 'trendUp')}${signed(delta, 1)} kg ${t('seit {d}', { d: fmtShort(wd[0]) })}</span>` : ''}
+      <div class="metric-d">${Math.abs(delta) >= 0.05 ? `<span class="pill${good ? ' good' : ''}">${I(delta < 0 ? 'trendDown' : 'trendUp')}${signed(delta, 1)} kg ${t('seit {d}', { d: wd[0].slice(0, 4) === today().slice(0, 4) ? fmtShort(wd[0]) : fmtYearShort(wd[0]) })}</span>` : ''}
         ${rate != null ? `<span class="pill acc">${signed(rate, 2)} kg/${t('Woche')}</span>` : ''}</div></div>
       <button class="round-btn fill" id="wAdd" aria-label="${t('Wiegen')}">${I('plus')}</button></div>
       ${prog != null ? `<div class="goalbar"><div class="bar"><i style="width:${prog * 100}%"></i></div><div class="goalbar-l"><span>${t('Start')} <b>${de(startW, 1)}</b></span><span>${Math.abs(last.t - gw) < 0.1 ? t('Ziel erreicht!') : t('noch {k} kg', { k: de(Math.abs(last.t - gw), 1) })}</span><span>${t('Ziel')} <b>${de(gw, 1)}</b></span></div></div>` : ''}
-      ${sparkline(ws.slice(-120).map(x => x.t), { w: 360, h: 74 })}</section>`;
+      ${sparkline(ws.slice(-120).map((x, i, a) => x.w != null || i === a.length - 1 ? x.t : null), { w: 360, h: 74 })}</section>`;
   } else html += `<section class="card metric"><span class="metric-l">${I('scale')} ${t('Gewicht')}</span><p class="hint flush" style="margin-top:8px">${t('Wiege dich morgens nach dem Aufstehen – FitScan glättet die Schwankungen zu einem Trend.')}</p><button class="btn block" id="wAdd" style="margin-top:14px">${I('plus')}${t('Gewicht eintragen')}</button></section>`;
 
   // ---- Body fat
   const bh = bfHistory(), lb = bh.at(-1), w = currentWeight();
   if (lb) {
     const fb = bh[0], dBf = lb.v - fb.v, comp = p ? bodyComp(lb.v, w, p.height) : null, ci = lb.ci;
-    html += `<section class="card metric" id="bfCard"><span class="metric-l">${I('target')} ${t('Körperfett')}</span>
-      <div class="metric-v"><span data-count="${lb.v}" data-dec="1">${de(lb.v, 1)}</span><small>%</small>${ci ? `<span class="pm">± ${de((ci[1] - ci[0]) / 2, 1)}</span>` : ''}</div>
+    html += `<section class="card metric" id="bfCard"><div class="metric-top"><div class="grow"><span class="metric-l">${I('target')} ${t('Körperfett')}</span>
+      <div class="metric-v"><span data-count="${lb.v}" data-dec="1">${de(lb.v, 1)}</span><small>%</small>${ci ? `<span class="pm">± ${de((ci[1] - ci[0]) / 2, 1)}</span>` : ''}</div></div>
+      <button class="round-btn fill" id="bfAdd" aria-label="${t('Körperfett messen')}">${I('plus')}</button></div>
       <div class="metric-d">${bh.length > 1 && Math.abs(dBf) >= 0.1 ? `<span class="pill${dBf < 0 ? ' good' : ' warn'}">${I(dBf < 0 ? 'trendDown' : 'trendUp')}${signed(dBf, 1)} % ${t('seit {d}', { d: fmtShort(fb.d) })}</span>` : ''}
         ${p ? `<span class="pill acc">${bfClass(lb.v, p.sex)}</span>` : ''}<span class="pill">${t(BF_METHOD_NAME[lb.m] || 'Messung')} · ${fmtShort(lb.d)}</span></div>
       ${(ch => ch ? `<p class="hint flush" style="margin-top:8px">${bfChangeText(ch)}</p>` : '')(bfCamChange(bh))}
       ${comp ? `<div class="grid2" style="margin-top:16px">${stat(t('Fettmasse'), de(comp.fat, 1), 'kg', bh.length > 1 && fb.d !== lb.d ? signed(comp.fat - fb.v / 100 * (trendAt(ws, fb.d) || w), 1) + ' kg' : '')}${stat(t('Magermasse'), de(comp.lean, 1), 'kg', bh.length > 1 && fb.d !== lb.d ? signed(comp.lean - (1 - fb.v / 100) * (trendAt(ws, fb.d) || w), 1) + ' kg' : '')}</div>` : ''}
-      <div class="btn-row"><button class="btn" id="bfCam">${I('camera')}${t('Kamera')}</button><button class="btn secondary" id="bfTape">${I('ruler')}${t('Messen')}</button></div>
       ${bh.length > 1 ? sparkline(bh.map(x => x.v), { w: 360, h: 64, color: 'var(--p)', dots: true }) : ''}</section>`;
   } else {
     const est = p ? bfBMI(p, w) : null;
-    html += `<section class="card metric" id="bfCard"><span class="metric-l">${I('target')} ${t('Körperfett')}</span>
-      <div class="metric-v">${est != null ? `≈ ${de(est, 0)}<small>%</small>` : '–'}</div>
+    html += `<section class="card metric" id="bfCard"><div class="metric-top"><div class="grow"><span class="metric-l">${I('target')} ${t('Körperfett')}</span>
+      <div class="metric-v">${est != null ? `≈ ${de(est, 0)}<small>%</small>` : '–'}</div></div>
+      <button class="round-btn fill" id="bfAdd" aria-label="${t('Körperfett messen')}">${I('plus')}</button></div>
       <p class="hint flush" style="margin-top:6px">${est != null ? t('Nur grob aus BMI geschätzt. Lass die Kamera schätzen oder miss mit dem Maßband – dann siehst du hier, wie dein Körperfett sinkt.') : t('Lass die Kamera schätzen oder miss mit dem Maßband – dann siehst du hier, wie dein Körperfett sinkt.')}</p>
-      <div class="btn-row"><button class="btn" id="bfCam">${I('camera')}${t('Kamera')}</button><button class="btn secondary" id="bfTape">${I('ruler')}${t('Messen')}</button></div></section>`;
+      </section>`;
   }
 
   // ---- Energy expenditure
@@ -97,14 +98,23 @@ function renderProgress(v) {
 
   if ($('#ciOpen')) $('#ciOpen').onclick = checkinSheet;
   $('#wAdd').onclick = () => weightSheet();
-  $('#bfCam').onclick = () => bfCamera();
-  $('#bfTape').onclick = () => bodyFatSheet();
+  $('#bfAdd').onclick = () => bfAddSheet();
   $('#mAdd').onclick = () => measureSheet();
   if ($('#wAll')) $('#wAll').onclick = () => { ui.allW = !ui.allW; rerender(); };
   if ($('#enInfo')) $('#enInfo').onclick = checkinSheet;
   $('#cMetric', v).onchange = e => { ui.chart.metric = e.target.value; $('#cMetricName', v).textContent = t(METRICS.find(m => m[0] === e.target.value)[1]); drawChart(); };
   $$('[data-wd]', v).forEach(el => el.onclick = () => weightSheet(el.dataset.wd));
   drawChart();
+}
+
+// The + on the body-fat card: estimate with the camera or measure (tape, caliper, scale …).
+function bfAddSheet() {
+  openSheet(`${sheetHead(t('Körperfett messen'), t('Wie möchtest du messen?'))}
+    <div class="card list wrap">${navRow('bfaCam', 'camera', t('Kamera'), t('Schätzung aus Fotos – etwa 1 Minute'))}
+      ${navRow('bfaTape', 'ruler', t('Messen'), t('Maßband, Hautfaltenzange, Waage oder Wert eintragen'))}</div>`, sh => {
+    $('#bfaCam', sh).onclick = () => { closeSheet(); setTimeout(() => bfCamera(), 220); };
+    $('#bfaTape', sh).onclick = () => bodyFatSheet();
+  });
 }
 
 // Energy card: measured expenditure (with its uncertainty), split into resting rate and activity, against what was eaten.
@@ -153,13 +163,19 @@ function chartOptions() {
 }
 const AVGS = [[0, 'Aus'], [7, '7 T'], [14, '14 T'], [30, '30 T']];
 const chartAvg = () => AVGS.some(([k]) => k === S.settings.chartAvg) ? S.settings.chartAvg : 0;
-// Mean of the values within n days centred on each day (fewer at the edges): the line runs through the middle of the
-// points instead of trailing behind them. Values before the chart's start count too. get(d) gives the value or null.
-// Only on days with a value (the line joins them), so sparse weigh-ins do not draw steps.
+// The average over n days, centred on each day (the window shrinks at the edges), so the line runs through the middle
+// of the points instead of trailing behind them. Days between two values (up to 3 weeks apart) count with the straight
+// line between them: weighed once a week, "7 days" still means 7 days and not just one weigh-in. get(d) gives the value or null.
 function movingAvg(days, n, get) {
-  const h = Math.floor(n / 2), out = [];
-  for (const d of days) { if (get(d) == null) { out.push(null); continue; } const v = []; for (let i = -h; i <= n - 1 - h; i++) { const x = addDays(d, i); if (x > today()) break; const y = get(x); if (y != null) v.push(y); } out.push(v.length ? avg(v) : null); }
-  return out;
+  if (!days.length) return [];
+  const h = Math.floor(n / 2), from = addDays(days[0], -h - 21), to = days.at(-1), ds = [], v = {};
+  for (let d = from; d <= to; d = addDays(d, 1)) ds.push(d);
+  // daily values: the measured ones, straight lines in between
+  let last = null;
+  ds.forEach((d, i) => { const y = get(d); if (y == null) return; v[d] = y;
+    if (last != null && i - last > 1 && i - last <= 21) for (let k = last + 1; k < i; k++) v[ds[k]] = v[ds[last]] + (y - v[ds[last]]) * (k - last) / (i - last);
+    last = i; });
+  return days.map(d => { if (v[d] == null) return null; let s = 0, c = 0; for (let i = -h; i <= n - 1 - h; i++) { const y = v[addDays(d, i)]; if (y != null) { s += y; c++; } } return s / c; });
 }
 // The first day with data for a chart: it starts there, never with empty weeks before.
 function chartFirstDay(metric) {
@@ -171,15 +187,14 @@ function chartFirstDay(metric) {
   if (metric === 'tdee') { const a = logged(), b = first(Object.keys(S.weights)); return a && b ? (a > b ? a : b) : null; }   // needs both
   return logged();
 }
-// "since" day: with the year when it is not this year
-const fmtSince = d => d.slice(0, 4) === today().slice(0, 4) ? fmtShort(d) : new Date(d + 'T12:00:00').toLocaleDateString(LOC(), { day: 'numeric', month: 'numeric', year: '2-digit' });
 // The period pick: only periods shorter than the data there is, plus "since the start". With little data just the start day.
+const fmtYearShort = d => new Date(d + 'T12:00:00').toLocaleDateString(LOC(), { day: 'numeric', month: 'numeric', year: '2-digit' });
 function chartRange(first, end) {
   const C = ui.chart, span = first ? daysBetween(first, end) + 1 : 0, avail = RANGES.filter(([k]) => k < span);
   const range = avail.some(([k]) => k === C.range) ? C.range : 0, el = $('#cRangeBox');
   if (el) {
-    el.innerHTML = !first ? '' : avail.length ? `<select class="mini-select" id="cRange" aria-label="${t('Zeitraum')}">${avail.map(([k, l]) => `<option value="${k}" ${k === range ? 'selected' : ''}>${t(l)}</option>`).join('')}<option value="0" ${range ? '' : 'selected'}>${t('Seit {d}', { d: fmtSince(first) })}</option></select>`
-      : `<span class="chart-since">${t('Seit {d}', { d: fmtSince(first) })}</span>`;
+    el.innerHTML = !first ? '' : avail.length ? `<select class="mini-select" id="cRange" aria-label="${t('Zeitraum')}">${avail.map(([k, l]) => `<option value="${k}" ${k === range ? 'selected' : ''}>${t(l)}</option>`).join('')}<option value="0" ${range ? '' : 'selected'}>${t('Seit Anfang')}</option></select>`
+      : `<span class="chart-since">${t('Seit Anfang')}</span>`;
     if ($('#cRange')) $('#cRange').onchange = e => { C.range = +e.target.value; drawChart(); };
   }
   return range;
@@ -199,11 +214,11 @@ function drawChart() {
   if (C.metric === 'weight') {
     // every weigh-in, joined by a line; the average on top when picked (then the weigh-ins step back)
     const raw = days.map(d => S.weights[d] ?? null), n = raw.filter(x => x != null).length, a = chartAvg(), dot = n > 150 ? 0 : n > 60 ? 2 : 3;
-    datasets = [{ type: 'line', label: t('Gewicht'), data: raw, borderColor: a ? col.acc + '55' : col.acc, backgroundColor: a ? 'transparent' : fade(col.acc), fill: !a, borderWidth: a ? 1.5 : 2.25,
-      pointRadius: dot, pointBackgroundColor: a ? col.acc + '77' : col.acc, pointBorderWidth: 0, pointHoverRadius: 5, tension: .25, spanGaps: true }];
-    if (a) datasets.push({ type: 'line', label: t('Ø {n} Tage', { n: a }), data: movingAvg(days, a, d => S.weights[d] ?? null).map(x => x == null ? null : r1(x)), borderColor: col.acc, backgroundColor: fade(col.acc), fill: true, borderWidth: 2.75, pointRadius: 0, pointHoverRadius: 4, tension: .4, spanGaps: true });
+    datasets = [{ type: 'line', label: t('Gewicht'), data: raw, order: 2, borderColor: a ? col.mut2 : col.acc, backgroundColor: a ? col.mut2 : fade(col.acc), fill: !a, borderWidth: a ? 1.25 : 2.25,
+      pointRadius: a ? Math.min(dot, 2) : dot, pointBackgroundColor: a ? col.mut2 : col.acc, pointBorderWidth: 0, pointHoverRadius: 5, tension: 0, spanGaps: true }];
+    if (a) datasets.push({ type: 'line', label: t('Ø {n} Tage', { n: a }), data: movingAvg(days, a, d => S.weights[d] ?? null).map(x => x == null ? null : r1(x)), order: 1, borderColor: col.acc, backgroundColor: fade(col.acc), fill: true, borderWidth: 3, pointRadius: 0, pointHoverRadius: 4, tension: .3, spanGaps: true });
     const vals = raw.filter(x => x != null); unit = 'kg'; dec = 1;
-    info = vals.length ? t('Min {a} · Max {b} kg · {n} Wiegungen', { a: de(Math.min(...vals), 1), b: de(Math.max(...vals), 1), n: vals.length }) : t('Noch keine Gewichtsdaten in diesem Zeitraum.');
+    info = vals.length ? t('Min {a} · Max {b} kg · {n} Wiegungen', { a: de(Math.min(...vals), 1), b: de(Math.max(...vals), 1), n: vals.length }) + (range ? '' : ' · ' + t('seit {d}', { d: fmtYearShort(days[0]) })) : t('Noch keine Gewichtsdaten in diesem Zeitraum.');
   } else if (C.metric === 'bf') {
     // Body fat: % with the camera's confidence band, or fat vs. lean mass in kg (is the loss fat or muscle?)
     const ws = weightSeries(), bf = days.map(d => S.measures[d]?.bf ?? null), n = bf.filter(x => x != null).length; dec = 1;

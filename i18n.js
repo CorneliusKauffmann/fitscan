@@ -77,7 +77,7 @@ const EN = {
   // Progress
   'Wiegen': 'Weigh in', 'Zuletzt {d} · {k} kcal': 'Last {d} · {k} kcal',
   'Passt dein Kalorienziel jede Woche an': 'Adjusts your calorie target every week', 'Trendgewicht': 'Trend weight', 'Waage': 'Scale', 'Pro Woche': 'Per week',
-  'Wochenschnitt': 'Weekly avg', 'Körpermaße': 'Body', 'Letzte 7 Tage': 'Last 7 days', 'Letzte 30 Tage': 'Last 30 days', 'Letzte 90 Tage': 'Last 90 days', 'Letztes Jahr': 'Last year', 'Seit {d}': 'Since {d}', 'Diagramm': 'Chart', 'Zeitraum': 'Period',
+  'Wochenschnitt': 'Weekly avg', 'Körpermaße': 'Body', 'Letzte 7 Tage': 'Last 7 days', 'Letzte 30 Tage': 'Last 30 days', 'Letzte 90 Tage': 'Last 90 days', 'Letztes Jahr': 'Last year', 'Seit Anfang': 'Since the start', 'Körperfett messen': 'Measure body fat', 'Wie möchtest du messen?': 'How do you want to measure?', 'Schätzung aus Fotos – etwa 1 Minute': 'Estimate from photos – about 1 minute', 'Maßband, Hautfaltenzange, Waage oder Wert eintragen': 'Tape, caliper, scale or enter a value', 'Diagramm': 'Chart', 'Zeitraum': 'Period',
   '7T': '7D', '30T': '30D', '90T': '90D', '1J': '1Y', 'Alles': 'All',
   'Diese Woche': 'This week', '{n} von 7 Tagen geloggt': '{n} of 7 days logged', 'Ø Kalorien': 'Avg calories', '{d} vs. Vorwoche': '{d} vs. last week', 'Ø Protein': 'Avg protein',
   'Ziel {g} g': 'Goal {g} g', 'Im Zielbereich': 'On target', 'Tage ±10 % vom Kalorienziel': 'Days within ±10% of calorie goal', 'Proteinziel erreicht': 'Protein goal hit', 'Tage · Serie {s}': 'Days · streak {s}',
