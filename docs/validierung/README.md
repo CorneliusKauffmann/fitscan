@@ -131,7 +131,7 @@ Taille 4,1; bei Frauen 3,6 gegen 3,8. Gewicht, Größe und Alter allein sagen di
   DEXA- oder Caliper-Messung als fester Versatz in Punkten. Scans des Modells v4 gehen mit ihrer Kamera-Taille als
   eigene Aufnahmeart ein und werden beim ersten neuen Scan neu berechnet.
 
-### Ergebnis der Simulation (`v5_sim.log`, Körperfett-Punkte)
+### Ergebnis der Simulation für fitscan-v26 (Körperfett-Punkte; `v5_sim.log` enthält inzwischen die Rechnung für v27, siehe unten)
 
 Kamerafehler aus BodyM (halb gute, halb Alltagsfotos): ein Anteil, der für die Person gleich bleibt, und ein Anteil
 je Scan, gezogen aus den Unterschieden zwischen zwei Fotosätzen einer Person.
@@ -164,3 +164,40 @@ nicht gemessen.
 Außerdem: MediaPipe bleibt nach einem fehlgeschlagenen Bild dauerhaft stehen (gesehen bei einem Kamerabild, das beim
 Start noch 2 px klein war). Solche Bilder werden nicht mehr übergeben, und nach einem Fehler wird die Erkennung neu
 aufgebaut (`BS.revive`).
+
+## fitscan-v27: jeder Scan für sich
+
+In v26 flossen in jedes Ergebnis alle früheren Scans und Maßband-Werte ein, und ein neuer Scan schrieb die Werte
+früherer Tage um. Das ist gewollt nicht mehr so: Frühere Scans können selbst falsch sein, und wer die App lange nicht
+genutzt hat, hat sich vielleicht stark verändert. Seit v27 bekommt `BS.track` nur noch, was zu **einem** Scan gehört:
+
+- die Aufnahmen dieses Scans („Nochmal aufnehmen“ gleich danach verrechnet weiter, `bfcam.obs`),
+- einen Maßband-Wert vom selben Tag, falls eingetragen,
+- die Erwartung aus dem Gewicht dieses Tages, Größe und Alter (keine frühere Messung).
+
+Ein neuer Scan am selben Tag ersetzt den gespeicherten, statt sich mit ihm zu verrechnen. Ein Maßband-Wert gilt nur für
+seinen Tag. Beim ersten Start von v27 werden alle gespeicherten Kamera-Tage einmal aus ihren eigenen Aufnahmen neu
+berechnet (`settings.bsSolo`). Geblieben sind: die Begrenzung der Tiefe, das Körperfett-Modell, der Umriss des letzten
+Scans in der Kamera (nur eine Hilfe zum Hinstellen, er fließt nicht ein) und der Abgleich mit einer DEXA-Messung (ein
+fester Versatz, den die Person selbst einträgt und entfernen kann).
+
+Simulation (`v5_sim.js`, Log `v5_sim.log`), zwei getrennte Scans derselben Person am selben Tag:
+
+| | Männer | Frauen |
+|---|---|---|
+| Fehler gegen DXA, ein Scan aus 1 / 3 Aufnahmen (SD) | 3,71 / 3,64 | 3,73 / 3,70 |
+| Fehler gegen DXA, mit Maßband am selben Tag | 3,26 | 3,64 |
+| Unterschied zweier Scans, v3/v4: Median / 90 % / 99 % | 0,74 / 3,51 / 7,35 | 0,15 / 0,88 / 2,32 |
+| … v26 (alles verrechnet), Scan 1→2 | 0,30 / 0,87 / 1,57 | 0,08 / 0,31 / 0,74 |
+| … v27, je 1 Aufnahme | 0,34 / 1,22 / 2,25 | 0,10 / 0,51 / 1,24 |
+| … v27, je 3 Aufnahmen | 0,29 / 1,03 / 1,92 | 0,08 / 0,41 / 1,04 |
+| … v27, beide mit Maßband am selben Tag | 0,05 / 0,18 / 0,32 | 0,01 / 0,06 / 0,15 |
+| … v27, Spiegel + Oberkörper, je 1 Aufnahme | 0,45 / 1,14 / 1,82 | 0,13 / 0,54 / 1,04 |
+
+Die Spanne enthält den DXA-Wert in 94–95 % der Fälle. Die Streuung eines einzelnen Ergebnisses um den Wert der Person
+(Unterschied zweier Scans / √2) liegt bei 0,51 Punkten (Männer) und 0,23 (Frauen); das ist `rep` in `bodyscan.js`,
+mit dem der Fortschritt-Tab entscheidet, ob eine Veränderung sicher ist.
+
+Der Preis bleibt: Die Erwartung aus Gewicht, Größe und Alter zieht jedes Ergebnis ein Stück zu sich. Schrumpft die Taille
+bei gleichem Gewicht um 6 % (Männer: −3,3 Punkte), zeigen ein Scan vorher und einer nachher im Mittel −1,1; mit je einem
+Maßband-Wert am selben Tag −3,0 (Frauen: −0,3 bzw. −0,8 von −0,9). Ändert sich das Gewicht, folgt die Erwartung sofort.

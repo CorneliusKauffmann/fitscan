@@ -2,9 +2,9 @@
 /* FitScan – body scan: body-fat estimate from four camera photos (front, side, back, side), fully on the device.
    MediaPipe Pose (vendored, loaded only when the scan opens) finds the body and its outline. From the outline,
    scaled by the body height in the profile, come the width (front/back) and depth (sides) of the waist band and from
-   them the camera's waist. That waist is combined with what weight, height and age suggest, with the person's earlier
-   scans and with tape values (BS.track); the result, weight, height and age feed a model fitted directly to DEXA
-   (NHANES). The range comes from the model's validated error plus how well the waist is known. No photo is stored or
+   them the camera's waist. That waist is combined with what weight, height and age suggest, with the other photos of
+   the same scan and with a tape value of the same day (BS.track) – never with earlier scans: every scan stands on its
+   own. The result, weight, height and age feed a model fitted directly to DEXA (NHANES). The range comes from the model's validated error plus how well the waist is known. No photo is stored or
    sent anywhere. */
 const BS = (() => {
   const BASE = 'vendor/mediapipe/', MODEL = 'pose_landmarker_full.task';
@@ -307,17 +307,17 @@ const BS = (() => {
   // front of or behind the belly or a loose shirt make the belly look deeper, hardly ever flatter. Three changes:
   // 1. The belly depth may differ from what the width and the BMI suggest by at most 8 % (ratio fitted on BodyM's good
   //    photos). Good photos stay as they were; everyday pairs: every tenth differed by 13 % before, 10–12 % now.
-  // 2. The waist the model gets is no longer one scan's camera waist. track() combines everything known about the
-  //    person's waist: what weight, height and age suggest (NHANES: off by 4.7 % for men, 5.6 % for women – about as
-  //    good as one everyday scan), every scan so far, and tape values, each weighted by how reliable it is. A new scan
-  //    moves the result only as far as it deserves, and every further scan and tape value makes it steadier.
+  // 2. The waist the model gets is no longer one scan's camera waist. track() combines what weight, height and age
+  //    suggest (NHANES: off by 4.7 % for men, 5.6 % for women – about as good as one everyday scan) with the scan's
+  //    camera waist, each weighted by how reliable it is, and with a tape value of the same day if there is one.
+  //    Since fitscan-v27 the app gives it one scan only (with every "scan again" of that session): earlier scans do not
+  //    count, because they can be wrong themselves or long out of date (fitscan-v26 combined them all).
   // 3. The body-fat model is fitted to DXA with tape waists (NHANES 2011–16, 9,281 adults aged 18–59; on 2,426 unseen
   //    people of 2017–18 off by 2.5 points for men, 2.8 for women on average). The combined waist is already the best
   //    guess of the true one, so the model no longer needs to distrust it (v3/v4 were fitted on noisy waists instead).
-  // Simulated on those 2,426 people with BodyM's camera errors (docs/validierung/v5_sim.js): the accuracy against DXA
-  // stays the same (waist or not, the model's own limit dominates). A second scan right after the first moved the
-  // result of men by 0.7 points (median) and by more than 3.5 in every tenth case before; now by 0.3 and 0.9, a third
-  // scan by 0.2 and 0.5, and after one tape value by less than 0.15. Women: a third of these numbers.
+  // Simulated on those 2,426 people with BodyM's camera errors (docs/validierung/v5_sim.js, numbers in the README):
+  // the accuracy against DXA stays the same (waist or not, the model's own limit dominates); two separate scans of one
+  // person come out much closer together than with v3/v4.
   // b: x = [1, age, ln height, ln weight, ln waist, height / waist, BMI]. sd: the model's spread with the true waist.
   // kw: tape waist ≈ ellipse of the band medians × kw (BodyM, median per sex). ratio: ln(depth / width) = a + b ln BMI.
   // prior: ln waist = a + b ln weight + c ln height + d age, psd: its spread. sport: people doing vigorous sport on 3 or
@@ -365,6 +365,7 @@ const BS = (() => {
   // State: how far the true waist is from what the weight suggests, plus one constant offset per way of scanning (the
   // camera sees a person about equally wrong every time). A tape value fixes the first and thereby teaches the second.
   // Returns per observation the waist (cm, as known with ALL observations) and its spread, and the last state.
+  // Written for any span of days; the app hands it the observations of one scan session only (bsObs).
   function track(p, obs) {
     if (!obs?.length || !p?.height || !p.age) return null;
     const modes = [...new Set(obs.filter(o => o.mode !== 'tape').map(o => o.mode))], n = 1 + modes.length, psd = cal(p).psd;
@@ -475,9 +476,9 @@ function bfCamera(d = today(), more = false) {
     <div class="card list bs-tips" id="bsTips">${bsTips(cam, frame === 'upper')}</div>
     <div class="card list">${switchRow('bsSport', t('Ich trainiere intensiv, 3× pro Woche oder öfter'), !!S.settings.bsSport, t('Kraft- oder Ausdauersport, bei dem du ins Schwitzen kommst. Bei gleichen Maßen haben solche Menschen im Schnitt etwas weniger Fett.'))}</div>
     <button class="btn block big" id="bsGo">${I('camera')}${t('Kamera starten')}</button>`, sh => {
-    // every way of scanning sees a person a little differently: staying with one keeps the history calm
+    // every way of scanning sees a person a little differently: staying with one keeps results comparable
     const lastMode = Object.keys(S.measures).sort().map(k => S.measures[k].bfcam?.mode).filter(Boolean).at(-1);
-    const same = () => { const el = $('#bsSame', sh), diff = lastMode && lastMode !== bsMode(cam, frame === 'upper'); el.hidden = !diff; el.textContent = diff ? t('Zuletzt hast du so aufgenommen: {m}. Bleib am besten dabei – jede Aufnahmeart sieht dich etwas anders, und FitScan muss sie erst wieder kennenlernen.', { m: bsModeName(lastMode) }) : ''; };
+    const same = () => { const el = $('#bsSame', sh), diff = lastMode && lastMode !== bsMode(cam, frame === 'upper'); el.hidden = !diff; el.textContent = diff ? t('Zuletzt hast du so aufgenommen: {m}. Bleib am besten dabei – jede Aufnahmeart sieht dich etwas anders, so bleiben deine Ergebnisse vergleichbar.', { m: bsModeName(lastMode) }) : ''; };
     const redraw = () => { $('#bsFigs', sh).innerHTML = figs(); $('#bsTips', sh).innerHTML = bsTips(cam, frame === 'upper'); same(); };
     same();
     bindSeg(sh, 'bsCam', v => { cam = v; S.settings.bsCam = v; save(); redraw(); });
@@ -720,8 +721,8 @@ function bsDraw(f, ok, upper = false) {
 }
 
 // ---------- From a scan to a result ----------
-// How a scan was taken, as the tracker's key: who holds the camera and whether the feet are in the picture. Each way
-// sees a person a little differently (BS.track keeps one offset per way).
+// How a scan was taken: who holds the camera and whether the feet are in the picture. Each way sees a person a little
+// differently (BS.track keeps one offset per way; how unsure it is differs).
 const bsMode = (cam, upper) => (cam === 'mirror' || cam === 'environment' ? cam : 'user') + (upper ? 'U' : 'F');
 const BS_MODE_NAME = { user: 'Hinstellen', mirror: 'Spiegel', environment: 'Mit Hilfe' };
 const bsModeName = m => t(BS_MODE_NAME[m.slice(0, -1)] || 'Kamera') + ' · ' + t(m.endsWith('U') ? 'Oberkörper' : 'Ganzer Körper');
@@ -730,39 +731,35 @@ const bsRefOff = () => { const r = S.settings.bsRef; return Number.isFinite(r?.o
 const bsWeightAt = d => trendAt(weightSeries(), d) || currentWeight();
 // Scans taken but not saved yet: "Nochmal aufnehmen" adds to them, so the result uses all of them.
 let bsPend = null;
-// Everything known about the waist, oldest first, for BS.track: tape values (any waist typed in for a day) and camera
-// scans. A day keeps every scan saved for it (bfcam.obs: [camera waist, way of scanning, extra spread]); scans of
-// model v4 kept one camera waist per day (bfcam.raw) and only the factor tape / camera of the last tape checks
-// (settings.bsCal), from which the tape value of the scan nearest to that check is rebuilt.
-function bsObs(extra = []) {
-  const out = [], days = Object.keys(S.measures).sort(), cal = S.settings.bsCal;
-  const calDay = cal?.f > 0.7 && cal.f < 1.3 && cal.d ? days.filter(d => d <= cal.d && daysBetween(d, cal.d) <= 14 && S.measures[d].bfm === 'cam' && S.measures[d].bfcam?.raw && !S.measures[d].bfcam.obs).at(-1) : null;
-  for (const d of days) {
-    const m = S.measures[d], c = m.bfm === 'cam' ? m.bfcam : null, wt = c?.wt || bsWeightAt(d); if (!wt) continue;
-    const scans = c ? c.obs || (c.raw ? [[c.raw, 'old', 0]] : []) : [], tape = m.waist >= 40 && m.waist <= 200 ? m.waist : d === calDay ? c.raw * cal.f : null;
-    if (tape) out.push({ d, wt, ln: Math.log(tape), mode: 'tape' });
-    scans.forEach((o, i) => out.push({ d, wt, ln: Math.log(o[0]), mode: o[1], sd: o[2] || 0, cam: true, last: i === scans.length - 1 }));
-  }
-  return [...out, ...extra].sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
+// What one scan is computed from, for BS.track: its photos' camera waists (pend: the scans not saved yet; otherwise
+// what was saved for the day – bfcam.obs: [camera waist, way of scanning, extra spread], or model v4's one camera
+// waist bfcam.raw) and a tape value typed in for the same day. Nothing from other days: every scan stands on its own,
+// so an old or wrong scan never pulls a new one, and a new one never changes an old one.
+function bsObs(d, pend = null) {
+  const m = S.measures[d] || {}, c = m.bfm === 'cam' ? m.bfcam : null, wt = (!pend && c?.wt) || bsWeightAt(d); if (!wt) return [];
+  const scans = pend ? pend.map(x => [x.raw, x.mode, x.sd]) : c ? c.obs || (c.raw ? [[c.raw, 'old', 0]] : []) : [];
+  const tape = m.waist >= 40 && m.waist <= 200 ? [{ d, wt, ln: Math.log(m.waist), mode: 'tape' }] : [];
+  return [...tape, ...scans.map(o => ({ d, wt, ln: Math.log(o[0]), mode: o[1], sd: o[2] || 0, cam: true }))];
 }
-// Recomputes every camera day from all observations. Called whenever one is added: a new scan, a tape value.
-function bsRetrack() {
-  const p = S.profile; if (!p?.height || !p.age) return null;
-  const obs = bsObs(), tr = BS.track(p, obs); if (!tr) return null;
-  obs.forEach((o, i) => {
-    if (!o.last) return;
-    const m = S.measures[o.d], st = tr.steps[i], e = BS.fromWaist(p, o.wt, st.waist, { sport: !!m.bfcam.sport, sdW: st.sd, ref: bsRefOff() });
-    if (e) Object.assign(m, { bf: r1(e.bf), bfci: [r1(e.lo), r1(e.hi)], bfv: e.v, bfcam: { ...m.bfcam, waist: r1(st.waist), wt: m.bfcam.wt || r1(o.wt) } });
-  });
-  return tr;
+// The result of one day's scan from its own observations.
+function bsDayEval(d, pend = null) {
+  const p = S.profile, obs = bsObs(d, pend); if (!obs.some(o => o.cam)) return null;
+  const tr = BS.track(p, obs); if (!tr) return null;
+  const st = tr.steps[obs.findLastIndex(o => o.cam)], wt = obs[0].wt, sport = pend ? !!S.settings.bsSport : !!S.measures[d]?.bfcam?.sport;
+  return { e: BS.fromWaist(p, wt, st.waist, { sport, sdW: st.sd, ref: bsRefOff() }), st, tr, obs, wt };
+}
+// Recomputes saved camera days, each from its own scans: one day (a tape value typed in for it) or all of them (the
+// reference match changed, or once after the update to fitscan-v27).
+function bsRetrack(only = null) {
+  const p = S.profile; if (!p?.height || !p.age) return;
+  for (const d of only ? [only] : Object.keys(S.measures)) {
+    const m = S.measures[d]; if (m?.bfm !== 'cam' || !m.bfcam) continue;
+    const r = bsDayEval(d); if (!r?.e) continue;
+    Object.assign(m, { bf: r1(r.e.bf), bfci: [r1(r.e.lo), r1(r.e.hi)], bfv: r.e.v, bfcam: { ...m.bfcam, waist: r1(r.st.waist), wt: m.bfcam.wt || r1(r.wt) } });
+  }
 }
 // The result as it would be with the scans not saved yet.
-function bsEval() {
-  const p = S.profile, d = bsPend.d, wt = bsWeightAt(d);
-  const obs = bsObs(bsPend.scans.map(x => ({ d, wt, ln: Math.log(x.raw), mode: x.mode, sd: x.sd, cam: true, pend: true })));
-  const tr = BS.track(p, obs), i = obs.findLastIndex(o => o.pend), st = tr?.steps[i];
-  return { e: st ? BS.fromWaist(p, wt, st.waist, { sport: !!S.settings.bsSport, sdW: st.sd, ref: bsRefOff() }) : null, st, tr, obs, i, wt };
-}
+const bsEval = () => bsDayEval(bsPend.d, bsPend.scans);
 function bsFinish(s) {
   const p = S.profile, d = bsD(), m = BS.measure(s.views, p, s.upper), cw = m.error || m.issues.includes('waist') ? null : BS.camWaist(m, p, bsWeightAt(d));
   const front = m.dims?.front?.[0], sil = cw && front ? bsSilhouette(front.frames[0].f, front, m) : null;
@@ -832,22 +829,23 @@ function bsGhostCanvas(gh) {
 // ---------- Result ----------
 function bsResult() {
   const P = bsPend; if (!P?.scans.length) return;
-  const p = S.profile, d = P.d, cur = P.scans.at(-1), { e, st, tr, obs, i, wt } = bsEval();
+  const p = S.profile, d = P.d, cur = P.scans.at(-1), ev = bsEval(), e = ev?.e;
   if (!e) return bsFailed(cur.upper);
+  const { st, tr, obs, wt } = ev;
   const sil = cur.sil, bnd = sil?.band, okBand = bnd && bnd[0] > 0 && bnd[1] < 1, waist = st.waist;
   const pos = x => Math.max(0, Math.min(100, (x - 3) / (45 - 3) * 100));
   const tags = okBand ? `<span class="bs-band" style="top:${(bnd[0] * 100).toFixed(1)}%;height:${((bnd[1] - bnd[0]) * 100).toFixed(1)}%"></span>
     <span class="bs-tag" style="top:${((bnd[0] + bnd[1]) * 50).toFixed(1)}%"><b>${t('Taille')} ${de(waist)} cm</b></span>` : '';
-  // what went in: scans of the last 30 days (with the ones not saved yet) and the latest tape value
-  const nScan = obs.filter(o => o.cam && o.d <= d && daysBetween(o.d, d) <= 30).length, tape = obs.filter(o => o.mode === 'tape' && o.d <= d).at(-1), tapeNew = tape && daysBetween(tape.d, d) <= 90;
-  const j = obs.findLastIndex((o, k) => k < i && o.cam && o.d < d), before = j >= 0 ? BS.fromWaist(p, obs[j].wt, tr.steps[j].waist, { sport: !!S.measures[obs[j].d]?.bfcam?.sport, ref: bsRefOff() }) : null;
+  // what went in: the photos of this session and a tape value of the same day. Earlier results are only shown.
+  const tape = obs.find(o => o.mode === 'tape'), camDays = Object.keys(S.measures).filter(k => S.measures[k].bfm === 'cam' && S.measures[k].bfv >= 5).sort();
+  const bd = camDays.filter(k => k < d).at(-1), here = camDays.includes(d) ? S.measures[d] : null;
   const bias = tr.bias[cur.mode], ref = S.settings.bsRef, off = bsRefOff();
   // What looks wrong with this scan
   const warn = [];
-  if (st.out) warn.push(t('Dieser Scan weicht stark von dem ab, was FitScan sonst über dich weiß: Die Kamera sah {a} cm Taille, zu erwarten waren etwa {b} cm. Er zählt deshalb weniger. Nimm am besten nochmal auf.', { a: de(cur.raw), b: de(cur.raw / Math.exp(st.nu)) }));
+  if (st.out) warn.push(t('Diese Aufnahme weicht stark von dem ab, was Gewicht, Größe und Alter (und deine anderen Aufnahmen dieses Scans) erwarten lassen: Die Kamera sah {a} cm Taille, zu erwarten waren etwa {b} cm. Sie zählt deshalb weniger. Prüfe Kleidung, Haltung und Arme und nimm nochmal auf – oder miss einmal mit dem Maßband, falls deine Taille wirklich so ist.', { a: de(cur.raw), b: de(cur.raw / Math.exp(st.nu)) }));
   if (cur.over > 1.15) warn.push(t('Von der Seite wirkte dein Bauch {x} % tiefer, als zu deiner Breite passt. Meist liegt das an einem Arm vor oder hinter dem Bauch, einer nicht ganz seitlichen Drehung oder lockerer Kleidung. FitScan hat das begrenzt.', { x: de((cur.over - 1) * 100, 0) }));
   if (cur.consistency > 0.08) warn.push(t('Deine Fotos passen nicht gut zusammen (die Taille unterscheidet sich zwischen zwei Ansichten um {x} %). Prüfe Kleidung, Haltung und Arme und nimm nochmal auf.', { x: de(cur.consistency * 100, 0) }));
-  const sub = (nScan > 1 ? t('Aus {n} Scans der letzten 30 Tage', { n: nScan }) : t('Geschätzt aus {n} Fotos', { n: cur.n })) + (tapeNew ? ' + ' + t('Maßband') : '') + ' · ' + fmtDate(d);
+  const sub = (P.scans.length > 1 ? t('Aus {n} Aufnahmen', { n: P.scans.length }) : t('Geschätzt aus {n} Fotos', { n: cur.n })) + (tape ? ' + ' + t('Maßband') : '') + ' · ' + fmtDate(d);
   openSheet(`${sheetHead(t('Dein Ergebnis'), sub)}
     <div class="bs-res">
       ${sil ? `<div class="bs-sil" style="aspect-ratio:${sil.ratio.toFixed(3)}"><img src="${sil.url}" alt="">${tags}</div>` : ''}
@@ -855,17 +853,17 @@ function bsResult() {
         <div class="metric-v"><span data-count="${r1(e.bf)}" data-dec="1">${de(e.bf, 1)}</span><small>%</small></div>
         <span class="pill acc">${bfClass(e.bf, p.sex)}</span>
         <p class="hint flush">${t('Mit 95 % Sicherheit zwischen')}<br><b>${de(e.lo, 1)} ${t('und')} ${de(e.hi, 1)} %</b></p>
-        ${before ? `<p class="hint flush">${t('Davor: {v} % ({d})', { v: de(before.bf, 1), d: fmtShort(obs[j].d) })}</p>` : ''}</div>
+        ${here ? `<p class="hint flush">${t('Ersetzt beim Speichern: {v} %', { v: de(here.bf, 1) })}</p>` : bd ? `<p class="hint flush">${t('Davor: {v} % ({d})', { v: de(S.measures[bd].bf, 1), d: fmtShort(bd) })}</p>` : ''}</div>
     </div>
     ${warn.map(w => `<div class="bs-warn">${I('zap')}<span>${w}</span></div>`).join('')}
     <div class="ci big"><div class="ci-track"></div><div class="ci-band" style="left:${pos(e.lo).toFixed(1)}%;width:${(pos(e.hi) - pos(e.lo)).toFixed(1)}%"></div><div class="ci-dot" style="left:${pos(e.bf).toFixed(1)}%"></div></div>
     <div class="ci-l"><span>3 %</span><span>${t('Spanne der Schätzung')}</span><span>45 %</span></div>
     <div class="stack"><button class="btn block" id="bsSave">${t('Ergebnis speichern')}</button><button class="btn block secondary" id="bsAgain">${t('Nochmal aufnehmen')}</button></div>
     <p class="hint center">${t('Ein weiterer Scan wird mit diesem verrechnet und macht das Ergebnis ruhiger.')}</p>
-    <details class="explain" id="bsTapeBox"${tapeNew ? '' : ' open'}><summary>${t('Mit Maßband genauer machen')}</summary>
-      ${tapeNew ? `<p>${t('Dein letzter Maßband-Wert: {w} cm am {d}. Alle paar Wochen neu messen zeigt echte Veränderungen am schnellsten.', { w: de(Math.exp(tape.ln), 1), d: fmtShort(tape.d) })}</p>
+    <details class="explain" id="bsTapeBox"${tape ? '' : ' open'}><summary>${t('Mit Maßband genauer machen')}</summary>
+      ${tape ? `<p>${t('Maßband-Wert von diesem Tag: {w} cm. Er legt deine Taille fest, die Kamera ergänzt ihn nur.', { w: de(Math.exp(tape.ln), 1) })}</p>
         ${bias && Math.abs(bias.f - 1) >= 0.02 ? `<p>${t(bias.f > 1 ? 'Bei dieser Aufnahmeart sieht die Kamera deine Taille etwa {x} % größer als das Maßband. Das ist herausgerechnet.' : 'Bei dieser Aufnahmeart sieht die Kamera deine Taille etwa {x} % kleiner als das Maßband. Das ist herausgerechnet.', { x: de(Math.abs(bias.f - 1) * 100, 0) })}</p>` : ''}`
-        : `<p><b>${t('Noch kein Maßband-Wert.')}</b> ${t('Die Kamera kann deine Taille um 10–20 % zu groß oder zu klein sehen, vor allem bei Spiegel-Selfies vom Oberkörper. Ein Maßband-Wert verankert dein Ergebnis und gleicht alle Scans ab, auch die früheren.')}</p>`}
+        : `<p><b>${t('Für diesen Tag gibt es keinen Maßband-Wert.')}</b> ${t('Die Kamera kann deine Taille um 10–20 % zu groß oder zu klein sehen, vor allem bei Spiegel-Selfies vom Oberkörper. Ein Maßband-Wert vom selben Tag verankert das Ergebnis dieses Scans. Er gilt nur für diesen Tag.')}</p>`}
       <p>${t('Miss deine Taille mit einem Maßband: waagerecht direkt über dem oberen Rand des Hüftknochens, nach normalem Ausatmen, Bauch locker. So wurde sie auch in der Studie gemessen, an der das Modell geeicht ist.')}</p>
       ${field('bsTapeW', t('Taille mit Maßband'), '', { unit: 'cm' })}
       <button class="btn block secondary" id="bsTapeGo">${t('Übernehmen')}</button></details>
@@ -877,13 +875,13 @@ function bsResult() {
     <details class="explain"><summary>${t('Wie genau ist das?')}</summary>
       <p>${t('Aus deinem Umriss misst FitScan Breite und Tiefe deines Bauchs über den ganzen Bereich zwischen Rippen und Becken (der helle Streifen) und nimmt jeweils den mittleren Wert, aus mehreren Bildern pro Ansicht. Mit deiner Körpergröße ({h} cm) wird das in Zentimeter umgerechnet.', { h: de(p.height, p.height % 1 ? 1 : 0) })}</p>
       ${cur.upper ? `<p>${t('Ohne Füße im Bild leitet FitScan den Maßstab aus dem Abstand vom Scheitel bis zur Hüfte ab. Das ist etwas ungenauer, deshalb ist die Spanne breiter.')}</p>` : ''}
-      <p>${t('Ein einzelner Scan kann die Taille um mehrere Zentimeter verfehlen. Deshalb verrechnet FitScan ihn mit dem, was Gewicht, Größe und Alter erwarten lassen, mit deinen früheren Scans und mit deinen Maßband-Werten – jeweils danach gewichtet, wie verlässlich die Quelle ist.')}</p>
+      <p>${t('Eine einzelne Aufnahme kann die Taille um mehrere Zentimeter verfehlen. Deshalb verrechnet FitScan sie mit dem, was dein heutiges Gewicht, Größe und Alter erwarten lassen, mit den weiteren Aufnahmen dieses Scans („Nochmal aufnehmen“) und mit einem Maßband-Wert vom selben Tag – jeweils danach gewichtet, wie verlässlich die Quelle ist. Frühere Scans fließen nicht ein: Jeder Scan steht für sich.')}</p>
       <p>${t('Dieser Scan: Kamera-Taille {a} cm. Aus Gewicht, Größe und Alter zu erwarten: {b} cm. Verrechnet: {c} cm.', { a: de(cur.raw, 1), b: de(Math.exp(BS.waistPrior(p, wt)), 1), c: de(waist, 1) })}</p>
       <p>${t('Daraus schätzt ein Modell deinen Körperfettanteil, zusammen mit Gewicht, Größe und Alter: Taille {w} cm · Gewicht {kg} kg · Alter {a}.', { w: de(waist), kg: de(e.weight, 1), a: p.age })}</p>
       ${e.sport ? `<p>${t('Weil du intensiv trainierst, ist das Ergebnis um {x} Punkte niedriger: Bei gleichen Maßen hatten solche Menschen in der Studie im Schnitt so viel weniger Fett.', { x: de(BS.sportOffset(p.sex), 1) })}</p>` : ''}
       <p>${t('Das Modell ist direkt an DEXA-Messungen von rund 9.300 Erwachsenen geeicht (US-Gesundheitsstudie NHANES) und wurde an 2.426 weiteren Personen geprüft: Mit der wahren Taille liegt es im Mittel 2,5 Prozentpunkte (Männer) bzw. 2,8 (Frauen) neben DEXA. Die Spanne enthält in rund 95 von 100 Fällen den DEXA-Wert.')}</p>
       ${e.outsideAge ? `<p>${t('Geeicht ist das Modell an Erwachsenen von 18 bis 59 Jahren. Für dein Alter ist es weniger geprüft.')}</p>` : ''}
-      <p>${t('Mit jedem weiteren Scan bewegt sich das Ergebnis weniger. Echte Veränderungen zeigen sich über mehrere Wochen, am schnellsten mit einem neuen Maßband-Wert.')}</p>
+      <p>${t('Zwei, drei Aufnahmen direkt hintereinander machen das Ergebnis ruhiger. Echte Veränderungen siehst du am sichersten mit einem Maßband-Wert am Tag des Scans.')}</p>
       <p>${t('Kleidung, Haltung, Licht und Haare verändern das Ergebnis. Am aussagekräftigsten ist der Verlauf: gleiche Tageszeit, gleiche Kleidung, gleicher Ort. Eine DEXA-Messung ist genauer.')}</p></details>
     <button class="btn block plain" id="bsDrop">${t('Diesen Scan verwerfen')}</button>`, sh => {
     countUp(sh);
@@ -894,8 +892,8 @@ function bsResult() {
       if (!(w >= 40 && w <= 200)) return toast(t('Bitte Taille in cm eingeben'));
       // far from everything else known: more likely a typo or a different spot than the truth
       if (Math.abs(w / waist - 1) > 0.3) return toast(t('Das weicht über 30 % von der Schätzung ab – bitte Messstelle und Wert prüfen'));
-      S.measures[d] = { ...(S.measures[d] || {}), waist: r1(w) }; bsRetrack(); save();
-      bsResult(); toast(t('Maßband-Wert gespeichert – alle Scans sind damit abgeglichen'));
+      S.measures[d] = { ...(S.measures[d] || {}), waist: r1(w) }; bsRetrack(d); save();
+      bsResult(); toast(t('Maßband-Wert gespeichert – dieser Scan ist damit abgeglichen'));
     };
     $('#bsRefGo', sh).onclick = () => {
       const v = num($('#bsRefV', sh).value, 0, 70), o = v - (e.bf - (off || 0));
@@ -906,15 +904,19 @@ function bsResult() {
     };
     if ($('#bsRefDel', sh)) $('#bsRefDel', sh).onclick = () => { delete S.settings.bsRef; bsRetrack(); save(); bsResult(); };
     $('#bsSave', sh).onclick = () => {
-      // bfv: model version (only scans of the same version are compared); bfcam: what went in. obs: every scan of the day
-      // as [camera waist, way of scanning, extra spread] – BS.track works from these; waist: the tracked waist used.
-      const prev = S.measures[d] || {}, pc = prev.bfm === 'cam' ? prev.bfcam : null, old = pc ? pc.obs || (pc.raw ? [[pc.raw, 'old', 0]] : []) : [];
-      const all = [...old, ...P.scans.map(x => [r1(x.raw), x.mode, Math.round(x.sd * 1000) / 1000])].slice(-12);
+      // bfv: model version (only scans of the same version are compared); bfcam: what went in. obs: the photos of this
+      // scan as [camera waist, way of scanning, extra spread] – BS.track works from these; waist: the combined waist.
+      // A scan saved earlier for the same day is replaced, not combined.
+      const prev = S.measures[d] || {}, all = P.scans.map(x => [r1(x.raw), x.mode, Math.round(x.sd * 1000) / 1000]).slice(-12);
       S.measures[d] = { ...prev, bf: r1(e.bf), bfm: 'cam', bfci: [r1(e.lo), r1(e.hi)], bfv: e.v,
         bfcam: { waist: r1(waist), raw: r1(cur.raw), wt: r1(wt), obs: all, mode: cur.mode, ...(cur.hip ? { hip: r1(cur.hip) } : {}), ...(e.sport ? { sport: 1 } : {}) } };
-      bsRetrack(); save(); bsPend = null; closeSheet();
+      save(); bsPend = null; closeSheet();
       if (ui.tab === 'progress' || ui.tab === 'diary') rerender(); else go('progress');
       toast(t('Körperfett {v} % gespeichert', { v: de(S.measures[d].bf, 1) }));
     };
   });
 }
+
+// fitscan-v27: every scan stands on its own. Days saved by v26 were computed together with all other days and tape
+// values; compute each once more from its own scans.
+if (S.settings.bsSolo !== 1) { try { bsRetrack(); } catch (e) { console.warn(e); } S.settings.bsSolo = 1; save(); }

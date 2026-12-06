@@ -33,38 +33,35 @@ const res = (p, t, obs) => { const tr = BS.track(p, obs), e = BS.fromWaist(p, t.
 const ob = (t, d, ln, mode) => ({ d, wt: t.weight, ln, mode });
 
 scenario('A  App bisher (v3, jeder Scan für sich)', (p, t, kind) => { const c = cam(t, p.sex, kind, 'old'), a = v3(p, t.weight, Math.exp(c())), b = v3(p, t.weight, Math.exp(c())); return { err1: a - t.bf, 'Sprung Scan 1→2': b - a }; });
-scenario('B  Neu, ohne Maßband: mehrere Scans am selben Tag (hingestellt, ganzer Körper)', (p, t, kind) => {
-  const c = cam(t, p.sex, kind, 'new'), obs = [], r = [];
-  for (let i = 0; i < 5; i++) { obs.push(ob(t, D(0), c(), 'userF')); r.push(res(p, t, obs)); }
-  return { err1: r[0].bf - t.bf, err2: r[1].bf - t.bf, err5: r[4].bf - t.bf, 'Sprung Scan 1→2': r[1].bf - r[0].bf, 'Sprung Scan 2→3': r[2].bf - r[1].bf, 'Sprung Scan 4→5': r[4].bf - r[3].bf,
-    cov1: +(Math.abs(r[0].bf - t.bf) < 1.96 * r[0].se), cov5: +(Math.abs(r[4].bf - t.bf) < 1.96 * r[4].se) };
+// Since fitscan-v27 every scan stands on its own: BS.track only gets the takes of one session ("scan again") and a tape
+// value of the same day. A "session" below is one such scan; two sessions never see each other.
+const session = (p, t, c, n, mode = 'userF', sd = 0, tape = null) => {
+  const obs = tape != null ? [ob(t, D(0), tape, 'tape')] : [];
+  for (let i = 0; i < n; i++) obs.push({ ...ob(t, D(0), c(), mode), sd });
+  return res(p, t, obs);
+};
+scenario('B  Neu (v27), ohne Maßband: zwei getrennte Scans am selben Tag (hingestellt, ganzer Körper)', (p, t, kind) => {
+  const c = cam(t, p.sex, kind, 'new'), out = {};
+  for (const n of [1, 2, 3]) {
+    const a = session(p, t, c, n), b = session(p, t, c, n);
+    Object.assign(out, { [`err Scan aus ${n} Aufnahme(n)`]: a.bf - t.bf, [`Unterschied zweier Scans aus je ${n} Aufnahme(n)`]: b.bf - a.bf, [`err Unterschied zweier Scans aus je ${n} Aufnahme(n) (SD)`]: b.bf - a.bf,
+      [`cov ${n} Aufnahme(n)`]: +(Math.abs(a.bf - t.bf) < 1.96 * a.se) });
+  }
+  return out;
 });
-scenario('C  Neu, mit einem Maßband-Wert (Fehler 1,5 %), dann Scans', (p, t, kind) => {
-  const c = cam(t, p.sex, kind, 'new'), obs = [ob(t, D(0), c(), 'userF')], r0 = res(p, t, obs); obs.push(ob(t, D(0), Math.log(t.waist) + 0.015 * gauss(), 'tape')); const r = [res(p, t, obs)];
-  for (let i = 0; i < 3; i++) { obs.push(ob(t, D(0), c(), 'userF')); r.push(res(p, t, obs)); }
-  return { 'err nach Maßband': r[0].bf - t.bf, 'err +3 Scans': r[3].bf - t.bf, 'Sprung durch das Maßband': r[0].bf - r0.bf, 'Sprung Scan danach': r[1].bf - r[0].bf, 'Sprung Scan 2 danach': r[2].bf - r[1].bf, cov: +(Math.abs(r[3].bf - t.bf) < 1.96 * r[3].se) };
+scenario('C  Neu (v27), mit einem Maßband-Wert am selben Tag (Fehler 1,5 %)', (p, t, kind) => {
+  const c = cam(t, p.sex, kind, 'new'), tape = Math.log(t.waist) + 0.015 * gauss(), a = session(p, t, c, 1, 'userF', 0, tape), b = session(p, t, c, 1, 'userF', 0, tape);
+  return { err: a.bf - t.bf, 'Unterschied zweier Scans': b.bf - a.bf, cov: +(Math.abs(a.bf - t.bf) < 1.96 * a.se) };
 });
-scenario('D  Neu, Spiegel + Oberkörper (Alltagsfehler, dazu 8 % eigene Abweichung und 3 % je Scan), ohne und mit Maßband', (p, t) => {
-  const c0 = cam(t, p.sex, 'everyday', 'new', 0.08), c = () => c0() + 0.03 * gauss(), obs = [], r = [];
-  for (let i = 0; i < 3; i++) { obs.push({ ...ob(t, D(0), c(), 'mirrorU'), sd: 0.03 }); r.push(res(p, t, obs)); }
-  obs.push(ob(t, D(0), Math.log(t.waist) + 0.015 * gauss(), 'tape')); const rt = res(p, t, obs); obs.push({ ...ob(t, D(1), c(), 'mirrorU'), sd: 0.03 }); const r5 = res(p, t, obs);
-  return { err1: r[0].bf - t.bf, err3: r[2].bf - t.bf, 'err mit Maßband': rt.bf - t.bf, 'Sprung Scan 1→2': r[1].bf - r[0].bf, 'Sprung Scan 2→3': r[2].bf - r[1].bf, 'Sprung Scan nach Maßband': r5.bf - rt.bf, cov1: +(Math.abs(r[0].bf - t.bf) < 1.96 * r[0].se), cov3: +(Math.abs(r[2].bf - t.bf) < 1.96 * r[2].se) };
+scenario('D  Neu (v27), Spiegel + Oberkörper (Alltagsfehler, dazu 8 % eigene Abweichung und 3 % je Aufnahme)', (p, t) => {
+  const c0 = cam(t, p.sex, 'everyday', 'new', 0.08), c = () => c0() + 0.03 * gauss();
+  const a = session(p, t, c, 1, 'mirrorU', 0.03), b = session(p, t, c, 1, 'mirrorU', 0.03), a3 = session(p, t, c, 3, 'mirrorU', 0.03);
+  return { err1: a.bf - t.bf, err3: a3.bf - t.bf, 'Unterschied zweier Scans aus je 1 Aufnahme': b.bf - a.bf, cov1: +(Math.abs(a.bf - t.bf) < 1.96 * a.se), cov3: +(Math.abs(a3.bf - t.bf) < 1.96 * a3.se) };
 });
-// E: a real change – the waist shrinks by 6 % over 12 weeks at the same weight, one scan a week. How much of it shows?
-for (const withTape of [false, true]) scenario('E  Taille wirklich −6 % in 12 Wochen bei gleichem Gewicht, 1 Scan pro Woche' + (withTape ? ', Maßband am Anfang und am Ende' : ''), (p, t, kind) => {
-  const c = cam(t, p.sex, kind, 'new'), obs = [], day = i => new Date(Date.UTC(2026, 8, 1 + i * 7)).toISOString().slice(0, 10);
-  if (withTape) obs.push(ob(t, day(0), Math.log(t.waist) + 0.015 * gauss(), 'tape'));
-  let first = null, mid = null;
-  for (let i = 0; i <= 12; i++) { obs.push(ob(t, day(i), c() + Math.log(1 - 0.06 * i / 12), 'userF')); if (i === 0) first = res(p, t, obs); if (i === 6) mid = res(p, t, obs); }
-  if (withTape) obs.push(ob(t, day(12), Math.log(t.waist * 0.94) + 0.015 * gauss(), 'tape'));
-  const last = res(p, t, obs), truth = BS.fromWaist(p, t.weight, t.waist * 0.94).bf - BS.fromWaist(p, t.weight, t.waist).bf;
-  // as the history shows it afterwards (smoothed): first week vs. last week
-  const sm = last.tr.steps, i0 = withTape ? 1 : 0, shown = BS.fromWaist(p, t.weight, sm.at(-1).waist).bf - BS.fromWaist(p, t.weight, sm[i0].waist).bf;
-  return { 'err wahre Änderung (Punkte)': truth, 'err gezeigte Änderung im Verlauf': shown, 'err Ergebnis am Ende gegen DXA-Modell mit wahrer Taille': last.bf - BS.fromWaist(p, t.weight, t.waist * 0.94).bf };
-}, 2);
-// F: nothing changes for 12 weeks, one scan a week: how much does the result wander from week to week?
-scenario('F  12 Wochen ohne Änderung, 1 Scan pro Woche', (p, t, kind) => {
-  const c = cam(t, p.sex, kind, 'new'), obs = [], day = i => new Date(Date.UTC(2026, 8, 1 + i * 7)).toISOString().slice(0, 10), r = [];
-  for (let i = 0; i <= 12; i++) { obs.push(ob(t, day(i), c(), 'userF')); r.push(res(p, t, obs).bf); }
-  return { 'Sprung Woche 6→7': r[7] - r[6], 'Sprung Woche 11→12': r[12] - r[11], 'Spanne über Woche 4–12': Math.max(...r.slice(4)) - Math.min(...r.slice(4)) };
+// E: a real change – the waist shrinks by 6 % at the same weight. Two scans, one before and one after: how much shows?
+for (const withTape of [false, true]) scenario('E  Taille wirklich −6 % bei gleichem Gewicht, ein Scan vorher und einer nachher' + (withTape ? ', jeweils mit Maßband am selben Tag' : ''), (p, t, kind) => {
+  const c = cam(t, p.sex, kind, 'new'), t2 = { ...t, waist: t.waist * 0.94 }, c2 = () => c() + Math.log(0.94);
+  const a = session(p, t, c, 1, 'userF', 0, withTape ? Math.log(t.waist) + 0.015 * gauss() : null), b = session(p, t2, c2, 1, 'userF', 0, withTape ? Math.log(t2.waist) + 0.015 * gauss() : null);
+  const truth = BS.fromWaist(p, t.weight, t2.waist).bf - BS.fromWaist(p, t.weight, t.waist).bf;
+  return { 'err wahre Änderung (Punkte)': truth, 'err gezeigte Änderung': b.bf - a.bf };
 }, 2);
