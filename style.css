@@ -538,6 +538,9 @@ body.has-bar #app { padding-bottom: calc(176px + var(--safeb)); }
 .chart-pick > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chart-pick .title-chev { width: 18px; height: 18px; margin-top: 2px; }
 .chart-head .mini-select { flex: none; }
+#cHeadOpt { flex: none; min-width: 0; }
+.range-seg { background: var(--fill); }
+.range-seg button { flex: 1 1 auto; padding: 0 10px; }
 .chart-since { flex: none; font-size: 13.5px; font-weight: 600; color: var(--mut); }
 .chartbox { position: relative; height: 240px; }
 .chart-foot { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
@@ -799,3 +802,111 @@ a.btn { text-decoration: none; }
 .doubt b { display: block; font-size: 15px; font-weight: 650; }
 .doubt span:not(.bs-emo) { display: block; margin-top: 2px; font-size: 13.5px; line-height: 1.35; color: var(--mut); }
 .doubt .btn { flex: none; }
+
+/* ---------- Meal photo (mealscan.js) ---------- */
+.am-pills { display: flex; gap: 10px; width: min(100%, 320px); margin: 0 auto; }
+.am-pills .am-scan { flex: 1; width: auto; margin: 0; padding: 0 14px; }
+.ms-art { display: flex; justify-content: center; margin: 4px 0 12px; }
+.ms-art svg { width: min(100%, 320px); height: auto; overflow: visible; }
+.ms-a-frame path { fill: none; stroke: var(--acc); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; animation: msFrame 2.4s var(--ease) infinite; transform-origin: 160px 85px; }
+.ms-a-plate { fill: var(--card); stroke: var(--sep); stroke-width: 1.5; filter: drop-shadow(0 6px 14px rgba(15, 23, 42, .12)); }
+.ms-a-rim { fill: none; stroke: var(--line); stroke-width: 2; }
+.ms-a-rice { fill: #f4efe2; stroke: #e5dcc4; }
+.ms-a-meat { fill: #c88a52; }
+.ms-a-veg circle { fill: #4caf50; }
+.ms-a-hand rect { fill: #f2c7a5; stroke: #e2ad86; stroke-width: 1; }
+.ms-a-ruler path { stroke: var(--acc); stroke-width: 2.5; stroke-linecap: round; fill: none; stroke-dasharray: 60; animation: msRule 2.4s var(--ease) infinite; }
+[data-theme=dark] .ms-a-rice { fill: #e9e1cc; }
+@keyframes msFrame { 0%, 100% { transform: scale(1); opacity: 1; } 45% { transform: scale(.96); opacity: .7; } 50% { transform: scale(1.02); opacity: 1; } }
+@keyframes msRule { 0% { stroke-dashoffset: 60; } 40%, 100% { stroke-dashoffset: 0; } }
+.ms-tips { margin: 0 4px 6px; padding: 0; list-style: none; counter-reset: ms; display: grid; gap: 10px; }
+.ms-tips li { counter-increment: ms; display: flex; gap: 12px; align-items: flex-start; font-size: 15px; line-height: 1.4; }
+.ms-tips li::before { content: counter(ms); flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--acc-soft); color: var(--acc); font-size: 13px; font-weight: 800; display: flex; align-items: center; justify-content: center; margin-top: -1px; }
+
+/* analysis: the photo, the hand as ruler, the boxes, a light sweeping over it */
+.ms-scan .ms-stage { position: absolute; left: 0; right: 0; top: calc(64px + var(--safet)); bottom: calc(190px + var(--safeb)); display: flex; align-items: center; justify-content: center; padding: 0 12px; }
+.ms-fig { position: relative; border-radius: 18px; overflow: hidden; box-shadow: 0 20px 50px -20px rgba(0, 0, 0, .8); }
+.bscan .ms-fig img, .ms-fig img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.bscan .ms-fig svg, .ms-ov { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ms-beam { position: absolute; left: 0; right: 0; top: 0; height: 30%; background: linear-gradient(180deg, transparent, rgba(96, 165, 250, .35) 85%, rgba(191, 219, 254, .9)); animation: msBeam 1.8s ease-in-out infinite alternate; pointer-events: none; mix-blend-mode: screen; }
+.ms-scan.done .ms-beam { opacity: 0; transition: opacity .3s; }
+@keyframes msBeam { from { transform: translateY(-100%); } to { transform: translateY(333%); } }
+.ms-hand .ms-hb { stroke: rgba(255, 255, 255, .75); stroke-linecap: round; }
+.ms-hand .ms-hm { stroke: #34d399; stroke-linecap: round; stroke-width: 6; }
+.ms-hand circle { fill: #fff; }
+.ms-hand .ms-hl { fill: #fff; font-weight: 800; paint-order: stroke; stroke: rgba(0, 0, 0, .55); stroke-width: 4px; }
+.ms-hand { animation: fade .4s both; }
+.ms-b { animation: msBox .45s var(--ease) both; transform-box: fill-box; transform-origin: center; }
+.ms-b.off { opacity: .25; }
+@keyframes msBox { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
+.ms-steps { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
+.ms-steps li { position: relative; padding-left: 30px; font-size: 16px; font-weight: 550; color: rgba(255, 255, 255, .45); line-height: 1.35; }
+.ms-steps li::before { content: ''; position: absolute; left: 0; top: 1px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .3); box-sizing: border-box; }
+.ms-steps li.run { color: #fff; }
+.ms-steps li.run::before { border-color: rgba(255, 255, 255, .25); border-top-color: #93c5fd; animation: spin .8s linear infinite; }
+.ms-steps li.ok { color: #fff; }
+.ms-steps li.ok::before { border: 0; background: #34d399 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / 14px no-repeat; }
+.ms-steps li.warn { color: #fde68a; }
+.ms-steps li.warn::before { border-color: #fbbf24; }
+.ms-steps li.bad { color: #fca5a5; }
+.ms-steps li.bad::before { border-color: #f87171; }
+.ms-err p { margin: 12px 0 12px; font-size: 15px; line-height: 1.45; color: rgba(255, 255, 255, .92); }
+.ms-err .btn-row { display: flex; gap: 8px; }
+.ms-err .btn { flex: 1; }
+.ms-err .btn.secondary { background: rgba(255, 255, 255, .16); color: #fff; }
+
+/* result */
+.ms-photo { position: relative; border-radius: 20px; overflow: hidden; margin: 2px 0 14px; background: var(--fill); }
+.ms-photo img { display: block; width: 100%; height: auto; max-height: 46vh; object-fit: cover; }
+.ms-photo .ms-ov { pointer-events: none; }
+.ms-total { display: flex; flex-direction: column; gap: 8px; margin: 0 4px 10px; }
+.ms-total > div:first-child { display: flex; align-items: baseline; gap: 6px; }
+.ms-total b { font-size: 40px; font-weight: 800; letter-spacing: -.03em; line-height: 1; }
+.ms-total > div:first-child > span { font-size: 17px; font-weight: 650; color: var(--mut); }
+.ms-total .pm { margin-left: 4px; font-size: 15px !important; }
+.ms-mac { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; color: var(--mut); }
+.ms-mac span { display: inline-flex; align-items: center; gap: 6px; }
+.ms-mac i { width: 8px; height: 8px; border-radius: 50%; }
+.ms-mac b { font-size: 14px; font-weight: 700; color: var(--txt); letter-spacing: 0; }
+.ms-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 4px 12px; }
+.ms-it { gap: 10px; padding-right: 6px; }
+.ms-it .grow { min-width: 0; }
+.ms-it .nm, .ms-it .sub { white-space: normal; overflow: visible; text-overflow: clip; }
+.ms-it .sub { font-size: 12px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.ms-it.off .nm, .ms-it.off .ms-kc, .ms-it.off .ms-g, .ms-it.off .sub { opacity: .4; text-decoration: line-through; }
+.ms-num { flex: none; width: 24px; height: 24px; border-radius: 50%; color: #fff; font-size: 13px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.ms-g { flex: none; height: 32px; padding: 0 10px; border: 0; border-radius: 10px; background: var(--fill); color: var(--txt); font: inherit; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ms-g:active { background: var(--fill2); }
+.ms-kc { flex: none; min-width: 58px; text-align: right; font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.ms-kc small { font-size: 12px; font-weight: 600; color: var(--mut); }
+.ms-rm { width: 32px; height: 32px; color: var(--mut); }
+.ms-meals { margin: 16px 0 0; }
+
+/* connecting */
+.ms-conn { display: flex; align-items: center; justify-content: center; gap: 0; margin: 8px 0 18px; }
+.ms-logo { width: 64px; height: 64px; border-radius: 20px; display: flex; align-items: center; justify-content: center; color: #fff; box-shadow: 0 12px 28px -12px rgba(15, 23, 42, .5); }
+.ms-logo .ic { width: 30px; height: 30px; }
+.ms-logo.fs { background: var(--grad); }
+.ms-logo.cl { background: #d97757; }
+.ms-link { width: 64px; height: 4px; margin: 0 10px; border-radius: 2px; background: repeating-linear-gradient(90deg, var(--acc) 0 8px, transparent 8px 14px); background-size: 14px 4px; animation: msLink .8s linear infinite; }
+@keyframes msLink { to { background-position: 14px 0; } }
+.ms-facts .row-item { align-items: flex-start; }
+.ms-facts .sub { white-space: normal; line-height: 1.4; }
+.ms-keyin { height: 52px; }
+.ms-keyin input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; }
+.ms-kmsg { min-height: 20px; margin: 0 4px; font-size: 14px; font-weight: 600; color: var(--mut); }
+.ms-kmsg.ok { color: var(--good); }
+.ms-kmsg.bad { color: var(--danger-ink); }
+a.btn { text-decoration: none; }
+
+/* body-fat card: fat vs lean as one split bar */
+.metric-meta { font-weight: 550; color: var(--mut2); margin-left: -2px; }
+.bf-split { margin-top: 16px; }
+.bf-bar { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
+.bf-bar i { display: block; height: 100%; border-radius: 4px; background: var(--p); }
+.bf-split-l { display: flex; justify-content: space-between; margin-top: 8px; font-size: 13.5px; color: var(--mut); }
+.bf-split-l span { display: inline-flex; align-items: center; gap: 6px; }
+.bf-split-l b { color: var(--txt); font-weight: 700; }
+.bf-split-l i { width: 8px; height: 8px; border-radius: 50%; }
+.bf-split-l i.fat { background: var(--p); }
+.bf-split-l i.lean { background: var(--fill2); }

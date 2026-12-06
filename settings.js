@@ -24,7 +24,8 @@ function renderProfile(v) {
     ${switchRow('sFast', t('Intervallfasten'), st.showFasting, t('Fasten-Timer im Tagebuch anzeigen'))}</div>
 
   <div class="sec"><h4>${t('Scanner')}</h4></div>
-  <div class="card list">${switchRow('sBeep', t('Ton beim Scannen'), st.beep)}${switchRow('sCont', t('Serienscan'), st.continuousScan, t('Produkte direkt hinzufügen, Kamera bleibt offen'))}</div>
+  <div class="card list">${switchRow('sBeep', t('Ton beim Scannen'), st.beep)}${switchRow('sCont', t('Serienscan'), st.continuousScan, t('Produkte direkt hinzufügen, Kamera bleibt offen'))}
+    ${navRow('sPhoto', 'camera', t('Mahlzeit per Foto'), MS.connected() ? t('Mit Claude verbunden') : t('Nicht verbunden – mit deinem Claude-Konto'))}</div>
 
   <div class="sec"><h4>${t('Darstellung')}</h4></div>
   <div class="card list"><div class="row-item"><span class="grow nm">${t('Design')}</span>${seg('sTheme', [['light', t('Hell')], ['dark', t('Dunkel')], ['system', t('Auto')]], st.theme, 'sm')}</div>
@@ -44,6 +45,7 @@ function renderProfile(v) {
   $('#pProfile').onclick = () => S.profile ? profileSheet() : onboarding(1);
   $('#pGoals').onclick = goalsSheet;
   $('#pCheckin').onclick = checkinSheet;
+  $('#sPhoto').onclick = () => MS.settingsSheet();
   const sv = () => {
     st.showWater = $('#sWater').checked; st.showFasting = $('#sFast').checked; st.beep = $('#sBeep').checked; st.continuousScan = $('#sCont').checked;
     st.waterGoal = Math.min(10000, Math.max(500, num($('#sWG').value, 0, 1e4) || 2500)); st.glass = Math.min(2000, Math.max(50, num($('#sGl').value, 0, 1e4) || 250));

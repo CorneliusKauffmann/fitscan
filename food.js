@@ -16,12 +16,13 @@ function renderLibrary(v) {
   if (multi) topAction(t('Fertig'), () => { multi = false; picked.clear(); rerender(); });
   else moreBtn();
   v.innerHTML = `<div class="searchbar"><label class="search-field">${I('search')}<input id="lq" type="search" enterkeyhint="search" placeholder="${t('Lebensmittel oder Barcode')}" value="${esc(ui.query)}" autocomplete="off"></label>
-    <button class="icon-btn" id="lScan" aria-label="${t('Scannen')}">${I('scan')}</button></div>
+    <button class="icon-btn" id="lPhoto" aria-label="${t('Mahlzeit fotografieren')}">${I('camera')}</button><button class="icon-btn" id="lScan" aria-label="${t('Scannen')}">${I('scan')}</button></div>
     <div id="lHead"${q ? ' class="hidden"' : ''}>${intakeCard(ui.date)}${seg('lTabs', LIB_TABS.map(([k, l]) => [k, t(l)]), ui.libTab, 'lib-tabs')}</div>
     <div id="lList"></div>`;
   $('#ctxMeal').onchange = e => { ui.targetMeal = e.target.value; rerender(); };
   bindSeg(v, 'lTabs', k => { ui.libTab = k; fillLibList(); });
   $('#lScan').onclick = openScanner;
+  $('#lPhoto').onclick = () => MS.start({ date: ui.date, meal: meal });
   const lq = $('#lq');
   lq.oninput = () => { ui.query = lq.value; $('#lHead').classList.toggle('hidden', !!ui.query.trim()); doSearch(); };
   lq.onkeydown = e => { if (e.key === 'Enter') { clearTimeout(searchTimer); lq.blur(); doSearch(true); } };
@@ -380,7 +381,7 @@ function recipeSheet(r = null, { fresh = false, back = null } = {}) {
 const SCAN_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'], MIN_LINES = 4;
 const ZX_OPTS = { formats: ['EAN13', 'EAN8', 'UPCA', 'UPCE'], tryHarder: true, tryInvert: false, maxNumberOfSymbols: 4 };
 const cam = { torch: false, torchCap: false, zoom: null, focus: false };
-let scanStream = null, scanTimer = 0, scanSession = 0, lastCode = '', lastAt = 0, cand = { code: '', n: 0, at: 0 }, darkSince = 0, isDark = false, zxPrepared = false;
+let scanStream = null, scanTimer = 0, scanSession = 0, noReadSince = 0, farHint = false, lastCode = '', lastAt = 0, cand = { code: '', n: 0, at: 0 }, darkSince = 0, isDark = false, zxPrepared = false;
 const scanCanvas = document.createElement('canvas'), scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
 const scanStatus = s => $('#scanStatus').textContent = s;
 function scanMealUI() {
@@ -428,7 +429,7 @@ async function zxRead(canvas, opts, img) {
 }
 // Second pass for blurry, small, dark or glare-hit codes: grey copy with contrast stretched (0.1 % tails clipped), then a fixed
 // threshold. Synthetic test with real OFF codes: blurred 9 % → 91 %, dark 57 % → 100 %; real photos: no wrong numbers.
-const ZX_FIXED = { ...ZX_OPTS, binarizer: 'FixedThreshold' };
+const ZX_FIXED = { ...ZX_OPTS, binarizer: 'FixedThreshold', tryDownscale: true };
 function stretched(src) {
   const W = src.width, H = src.height, c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0);
@@ -465,7 +466,7 @@ async function openScanner() {
     scanStream = stream; video.srcObject = stream; await video.play();
     if (session !== scanSession) return;
     setupCamera(det.native);
-    scanStatus(t('Barcode in den Rahmen halten'));
+    scanStatus(t('Barcode in den Rahmen halten')); noReadSince = Date.now(); farHint = false;
     scanFrame(session, det.detect, 0);
   } catch (e) { if (session === scanSession) scanStatus(t('{e} – nutze „Nummer eingeben“ oder „Foto“.', { e: e.message || t('Kein Kamerazugriff') })); }
 }
@@ -476,18 +477,21 @@ function setupCamera(native) {
   cam.torchCap = !!caps.torch; $('#scanTorch').style.visibility = cam.torchCap ? 'visible' : 'hidden';
   const z = caps.zoom;
   if (z && z.max > z.min) {
-    // A little zoom lets you hold the phone further away, inside the lens's close-focus range (helps a lot on iPhones).
-    const want = S.settings.scanZoom ?? (native ? z.min : 1.3);
+    // Zoom makes you hold the phone further away, inside the lens's close-focus range: iPhone lenses focus from about
+    // 15–20 cm only, closer than that every frame is blurred (the native apps switch to the macro lens, a web page can't).
+    const want = S.settings.scanZoom2 ?? (native ? z.min : 2);
     cam.zoom = Math.min(z.max, Math.max(z.min, want));
     const r = $('#scanZoom'); Object.assign(r, { min: z.min, max: Math.min(z.max, 8), step: z.step || 0.1, value: cam.zoom }); r.classList.remove('hidden');
   }
   camApply();
 }
-function camApply() {
-  const tr = scanStream?.getVideoTracks()[0]; if (!tr) return Promise.resolve();
-  const adv = []; if (cam.focus) adv.push({ focusMode: 'continuous' }); if (cam.zoom != null) adv.push({ zoom: cam.zoom }); if (cam.torchCap) adv.push({ torch: cam.torch });
-  return adv.length ? tr.applyConstraints({ advanced: adv }).catch(() => {}) : Promise.resolve();
+async function camApply() {
+  const tr = scanStream?.getVideoTracks()[0]; if (!tr) return;
+  const adv = []; if (cam.focus) adv.push({ focusMode: 'continuous' }); if (cam.zoom != null) adv.push({ zoom: cam.zoom });
+  if (adv.length) await tr.applyConstraints({ advanced: adv }).catch(() => {});
+  if (cam.torch) await torchApply(true);
 }
+const torchApply = on => scanStream?.getVideoTracks()[0]?.applyConstraints({ advanced: [{ torch: on }] }).then(() => true, () => false) ?? Promise.resolve(false);
 // The viewfinder rectangle in video pixels (object-fit: cover), with some margin, downscaled for speed.
 function grabFrame(v) {
   const vw = v.videoWidth, vh = v.videoHeight, box = v.getBoundingClientRect(), fr = $('.scan-frame').getBoundingClientRect();
@@ -523,8 +527,10 @@ function scanFrame(session, detect, n) {
   let img; try { img = grabFrame(v); checkLight(img); } catch { return next(250); }
   detect(scanCanvas, img, n).then(code => {
     if (session !== scanSession) return;
+    if (code) { noReadSince = Date.now(); if (farHint) { farHint = false; scanStatus(t('Barcode in den Rahmen halten')); } }
+    else if (!farHint && !isDark && Date.now() - noReadSince > 2500) { farHint = true; scanStatus(t('Unscharf? Handy etwas weiter weg halten – etwa 20 cm')); }
     if (code && confirmRead(code)) onScanned(code);
-    next(code ? 30 : 120);
+    next(code ? 30 : 60);
   }, () => next(250));
 }
 function stopStream() {
@@ -550,18 +556,17 @@ async function serialAdd(code) {
     const pt = defaultPortion(p), meal = ui.targetMeal || mealDefault();
     addEntry(p, pt.g, pt.label, meal, ui.date, { unit: pt.unit, qty: pt.qty });
     $('#scanTray').insertAdjacentHTML('afterbegin', `<div class="tray-item">${I('check')}<span class="grow">${esc(p.name)}</span><b>${de(nutr(p, pt.g).kcal)} kcal</b></div>`);
-    scanStatus(t('Hinzugefügt – nächsten Barcode scannen'));
+    scanStatus(t('Hinzugefügt – nächsten Barcode scannen')); noReadSince = Date.now(); farHint = false;
   } catch { scanStatus(t('Keine Verbindung')); }
 }
 $('#scanClose').onclick = closeScanner;
 $('#scanMode').onclick = () => { S.settings.continuousScan = !S.settings.continuousScan; save(); scanModeUI(); };
 $('#scanTorch').onclick = async () => {
-  if (!scanStream) return; cam.torch = !cam.torch; await camApply();
-  const on = !!scanStream?.getVideoTracks()[0]?.getSettings?.().torch;
-  if (cam.torch && !on) { cam.torch = false; toast(t('Licht nicht unterstützt')); }
+  if (!scanStream) return; cam.torch = !cam.torch;
+  if (!await torchApply(cam.torch) && cam.torch) { cam.torch = false; toast(t('Licht nicht unterstützt')); }
   $('#scanTorch').classList.toggle('on', cam.torch); if (cam.torch && isDark) { isDark = false; scanStatus(t('Barcode in den Rahmen halten')); }
 };
-$('#scanZoom').oninput = e => { cam.zoom = +e.target.value; S.settings.scanZoom = cam.zoom; camApply(); };
+$('#scanZoom').oninput = e => { cam.zoom = +e.target.value; S.settings.scanZoom2 = cam.zoom; camApply(); };
 $('#scanZoom').onchange = () => save();
 $('#scanManual').onclick = () => { closeScanner(); manualBarcode(); };
 $('#scanFile').onchange = async e => {

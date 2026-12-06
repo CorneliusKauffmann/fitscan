@@ -137,7 +137,7 @@ $$('.tabbar [data-tab]').forEach(b => b.onclick = () => b.dataset.tab === 'add' 
 
 // ---------- Add menu (the + in the tab bar) ----------
 // Everything that can be logged for a day, one tap away: weight, a glass of water, a workout, or a meal (which opens the
-// food search with the barcode scanner next to it). Logs to the day shown in the diary, otherwise today.
+// food search with the barcode scanner next to it), a barcode or a photo of the plate. Logs to the day shown in the diary, otherwise today.
 function addMenu() {
   if ($('#addMenu')) return closeAddMenu();
   const d = ui.tab === 'diary' ? ui.date : today();
@@ -148,7 +148,7 @@ function addMenu() {
   el.innerHTML = `<div class="am-grid">
     <div class="am-row">${small.map(([k, ic, l]) => `<button class="am-item sm" data-am="${k}"><span class="am-c ${k}">${I(ic)}</span><span class="am-l">${l}</span></button>`).join('')}</div>
     ${[MEALS.slice(0, 2), MEALS.slice(2)].map(r => `<div class="am-row">${r.map(([k]) => `<button class="am-item" data-am="${k}"><span class="am-c meal-ic ${k}">${I(MEAL_IC[k])}</span><span class="am-l">${mealName(k)}</span></button>`).join('')}</div>`).join('')}
-    <button class="am-scan" data-am="scan">${I('scan')}<span>${t('Barcode scannen')}</span><small>· ${mealName(mealDefault())}</small></button></div>`;
+    <div class="am-pills"><button class="am-scan" data-am="scan">${I('scan')}<span>${t('Barcode')}</span></button><button class="am-scan" data-am="photo">${I('camera')}<span>${t('Foto')}</span></button></div></div>`;
   document.body.appendChild(el); $('#addTab').classList.add('open'); $('#addTab').setAttribute('aria-expanded', 'true');
   el.onclick = e => {
     const b = e.target.closest('[data-am]'); if (!b) return closeAddMenu();
@@ -164,6 +164,7 @@ function addMenu() {
     if (k === 'bodyfat') return bfCamera(d);
     // the meal follows the time of day; it can be changed in the scanner and in the product sheet
     if (k === 'scan') { ui.targetMeal = null; ui.date = d; return openScanner(); }
+    if (k === 'photo') return MS.start({ date: d });
     go('library', { targetMeal: k, query: '' }); $('#lq')?.focus();   // inside the tap, so iOS opens the keyboard
   };
   addEventListener('keydown', amKey);

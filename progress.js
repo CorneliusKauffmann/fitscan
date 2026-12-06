@@ -4,6 +4,7 @@ const MEAS = [['waist', 'Taille'], ['hip', 'Hüfte'], ['chest', 'Brust'], ['arm'
 const measUnit = k => k === 'bf' ? '%' : 'cm';
 const METRICS = [['weight', 'Gewicht'], ['bf', 'Körperfett'], ['kcal', 'Kalorien'], ['tdee', 'Verbrauch'], ['macros', 'Makros'], ['protein', 'Protein'], ['weekly', 'Wochenschnitt'], ['meas', 'Körpermaße'], ['water', 'Wasser']];
 const RANGES = [[7, 'Letzte 7 Tage'], [30, 'Letzte 30 Tage'], [90, 'Letzte 90 Tage'], [365, 'Letztes Jahr']];
+const RANGE_SHORT = { 7: '7 T', 30: '30 T', 90: '3 M', 365: '1 J' };
 let chartObj = null;
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
@@ -52,15 +53,16 @@ function renderProgress(v) {
   // ---- Body fat
   const bh = bfHistory(), lb = bh.at(-1), w = currentWeight();
   if (lb) {
-    const fb = bh[0], dBf = lb.v - fb.v, comp = p ? bodyComp(lb.v, w, p.height) : null, ci = lb.ci;
-    html += `<section class="card metric" id="bfCard"><div class="metric-top"><div class="grow"><span class="metric-l">${I('target')} ${t('Körperfett')}</span>
-      <div class="metric-v"><span data-count="${lb.v}" data-dec="1">${de(lb.v, 1)}</span><small>%</small>${ci ? `<span class="pm">± ${de((ci[1] - ci[0]) / 2, 1)}</span>` : ''}</div></div>
+    const fb = bh[0], comp = p ? bodyComp(lb.v, w, p.height) : null, ci = lb.ci, cam = bfCamChange(bh);
+    const ch = cam || (bh.length > 1 ? { delta: lb.v - fb.v, from: fb.d, sure: true } : null);
+    const chPill = ch && Math.abs(ch.delta) >= 0.1 ? `<span class="pill${!ch.sure ? '' : ch.delta < 0 ? ' good' : ' warn'}" title="${cam ? esc(bfChangeText(cam)) : ''}">${I(ch.delta < 0 ? 'trendDown' : 'trendUp')}${signed(ch.delta, 1)} % ${t('seit {d}', { d: fmtShort(ch.from) })}${ch.sure ? '' : ' · ' + t('Messschwankung')}</span>` : '';
+    html += `<section class="card metric" id="bfCard"><div class="metric-top"><div class="grow"><span class="metric-l">${I('target')} ${t('Körperfett')}<span class="metric-meta">· ${t(BF_METHOD_NAME[lb.m] || 'Messung')}, ${fmtShort(lb.d)}</span></span>
+      <div class="metric-v"><span data-count="${lb.v}" data-dec="1">${de(lb.v, 1)}</span><small>%</small>${ci ? `<span class="pm">± ${de((ci[1] - ci[0]) / 2, 1)}</span>` : ''}</div>
+      <div class="metric-d">${chPill}${p ? `<span class="pill acc">${bfClass(lb.v, p.sex)}</span>` : ''}</div></div>
       <button class="round-btn fill" id="bfAdd" aria-label="${t('Körperfett messen')}">${I('plus')}</button></div>
-      <div class="metric-d">${bh.length > 1 && Math.abs(dBf) >= 0.1 ? `<span class="pill${dBf < 0 ? ' good' : ' warn'}">${I(dBf < 0 ? 'trendDown' : 'trendUp')}${signed(dBf, 1)} % ${t('seit {d}', { d: fmtShort(fb.d) })}</span>` : ''}
-        ${p ? `<span class="pill acc">${bfClass(lb.v, p.sex)}</span>` : ''}<span class="pill">${t(BF_METHOD_NAME[lb.m] || 'Messung')} · ${fmtShort(lb.d)}</span></div>
-      ${(ch => ch ? `<p class="hint flush" style="margin-top:8px">${bfChangeText(ch)}</p>` : '')(bfCamChange(bh))}
-      ${comp ? `<div class="grid2" style="margin-top:16px">${stat(t('Fettmasse'), de(comp.fat, 1), 'kg', bh.length > 1 && fb.d !== lb.d ? signed(comp.fat - fb.v / 100 * (trendAt(ws, fb.d) || w), 1) + ' kg' : '')}${stat(t('Magermasse'), de(comp.lean, 1), 'kg', bh.length > 1 && fb.d !== lb.d ? signed(comp.lean - (1 - fb.v / 100) * (trendAt(ws, fb.d) || w), 1) + ' kg' : '')}</div>` : ''}
-      ${bh.length > 1 ? sparkline(bh.map(x => x.v), { w: 360, h: 64, color: 'var(--p)', dots: true }) : ''}</section>`;
+      ${comp ? `<div class="bf-split"><div class="bf-bar"><i style="width:${Math.min(100, Math.max(0, lb.v))}%"></i></div>
+        <div class="bf-split-l"><span><i class="fat"></i>${t('Fett')} <b>${de(comp.fat, 1)} kg</b></span><span>${t('Mager')} <b>${de(comp.lean, 1)} kg</b><i class="lean"></i></span></div></div>` : ''}
+      ${bh.length > 1 ? sparkline(bh.map(x => x.v), { w: 360, h: 64, color: 'var(--p)', dots: bh.length <= 6 }) : ''}</section>`;
   } else {
     const est = p ? bfBMI(p, w) : null;
     html += `<section class="card metric" id="bfCard"><div class="metric-top"><div class="grow"><span class="metric-l">${I('target')} ${t('Körperfett')}</span>
@@ -76,9 +78,9 @@ function renderProgress(v) {
   // ---- Charts
   html += `<section class="card chart-card">
     <div class="chart-head"><span class="title-pick chart-pick"><span id="cMetricName">${t(METRICS.find(m => m[0] === ui.chart.metric)[1])}</span>${I('chevR', 'title-chev')}<select id="cMetric" aria-label="${t('Diagramm')}">${METRICS.map(([k, l]) => `<option value="${k}" ${ui.chart.metric === k ? 'selected' : ''}>${t(l)}</option>`).join('')}</select></span>
-      <span id="cRangeBox"></span></div>
+      <span id="cHeadOpt"></span></div>
     <div class="chartbox"><canvas id="chart" role="img"></canvas></div>
-    <div class="chart-foot"><p class="hint" id="cInfo"></p><div class="chart-opts" id="cOpts"></div></div></section>`;
+    <div class="chart-foot"><p class="hint" id="cInfo"></p><div id="cRangeBox"></div><div class="chart-opts" id="cOpts"></div></div></section>`;
 
   html += `<div class="sec"><h4>${t('Diese Woche')}</h4><span>${t('{n} von 7 Tagen geloggt', { n: cur.n })}</span></div>
   <section class="card"><div class="grid2 gap">
@@ -146,18 +148,18 @@ function energyCard() {
 }
 
 function chartOptions() {
-  const C = ui.chart, el = $('#cOpts'); if (!el) return;
-  const sel = (id, opts, val) => `<select class="mini-select" id="${id}">${opts.map(([k, l]) => `<option value="${k}" ${k === val ? 'selected' : ''}>${t(l)}</option>`).join('')}</select>`;
-  let html = '';
-  // the average: off by default, over 7, 14 or 30 days
-  const avgPick = () => `<div class="avg-pick"><span>${t('Durchschnitt')}</span>${seg('cAvg', AVGS.map(([k, l]) => [k, t(l)]), chartAvg(), 'sm')}</div>`;
-  if (C.metric === 'weight') html = avgPick();
-  if (['kcal', 'protein'].includes(C.metric)) html = avgPick() + sel('cType', [['line', 'Linie'], ['bar', 'Balken']], C.type);
-  if (C.metric === 'bf') html = sel('cBfm', [['pct', 'Körperfett in %'], ['mass', 'Fett- & Magermasse']], C.bfm || 'pct');
-  if (C.metric === 'meas') { const avail = MEAS.filter(([k]) => Object.values(S.measures).some(m => m[k] != null)); if (avail.length && !avail.some(m => m[0] === C.meas)) C.meas = avail[0][0]; html = avail.length ? sel('cMeas', avail, C.meas) : ''; }
-  el.innerHTML = html;
+  const C = ui.chart, el = $('#cOpts'), head = $('#cHeadOpt'); if (!el || !head) return;
+  const sel = (id, opts, val, label = '') => `<select class="mini-select" id="${id}"${label ? ` aria-label="${label}"` : ''}>${opts.map(([k, l]) => `<option value="${k}" ${String(k) === String(val) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  let top = '', bottom = '';
+  // the average: off by default, over 7, 14 or 30 days – picked at the top right like a view setting
+  const avgPick = () => sel('cAvg', AVGS.map(([k]) => [k, k ? t('Ø {n} Tage', { n: k }) : t('Ø aus')]), chartAvg(), t('Durchschnitt'));
+  if (C.metric === 'weight') top = avgPick();
+  if (['kcal', 'protein'].includes(C.metric)) { top = avgPick(); bottom = sel('cType', [['line', t('Linie')], ['bar', t('Balken')]], C.type); }
+  if (C.metric === 'bf') top = sel('cBfm', [['pct', t('Körperfett in %')], ['mass', t('Fett- & Magermasse')]], C.bfm || 'pct');
+  if (C.metric === 'meas') { const avail = MEAS.filter(([k]) => Object.values(S.measures).some(m => m[k] != null)); if (avail.length && !avail.some(m => m[0] === C.meas)) C.meas = avail[0][0]; top = avail.length ? sel('cMeas', avail.map(([k, l]) => [k, t(l)]), C.meas) : ''; }
+  head.innerHTML = top; el.innerHTML = bottom;
   if ($('#cType')) $('#cType').onchange = e => { C.type = e.target.value; drawChart(); };
-  if ($('#cAvg')) bindSeg(el, 'cAvg', x => { S.settings.chartAvg = +x; save(); drawChart(); });
+  if ($('#cAvg')) $('#cAvg').onchange = e => { S.settings.chartAvg = +e.target.value; save(); drawChart(); };
   if ($('#cMeas')) $('#cMeas').onchange = e => { C.meas = e.target.value; drawChart(); };
   if ($('#cBfm')) $('#cBfm').onchange = e => { C.bfm = e.target.value; drawChart(); };
 }
@@ -187,15 +189,15 @@ function chartFirstDay(metric) {
   if (metric === 'tdee') { const a = logged(), b = first(Object.keys(S.weights)); return a && b ? (a > b ? a : b) : null; }   // needs both
   return logged();
 }
-// The period pick: only periods shorter than the data there is, plus "since the start". With little data just the start day.
+// The period pick below the chart: only periods shorter than the data there is, plus "since the start". With data of a
+// few days only, there is nothing to pick.
 const fmtYearShort = d => new Date(d + 'T12:00:00').toLocaleDateString(LOC(), { day: 'numeric', month: 'numeric', year: '2-digit' });
 function chartRange(first, end) {
   const C = ui.chart, span = first ? daysBetween(first, end) + 1 : 0, avail = RANGES.filter(([k]) => k < span);
   const range = avail.some(([k]) => k === C.range) ? C.range : 0, el = $('#cRangeBox');
   if (el) {
-    el.innerHTML = !first ? '' : avail.length ? `<select class="mini-select" id="cRange" aria-label="${t('Zeitraum')}">${avail.map(([k, l]) => `<option value="${k}" ${k === range ? 'selected' : ''}>${t(l)}</option>`).join('')}<option value="0" ${range ? '' : 'selected'}>${t('Seit Anfang')}</option></select>`
-      : `<span class="chart-since">${t('Seit Anfang')}</span>`;
-    if ($('#cRange')) $('#cRange').onchange = e => { C.range = +e.target.value; drawChart(); };
+    el.innerHTML = first && avail.length ? seg('cRange', [...avail.map(([k]) => [k, t(RANGE_SHORT[k])]), [0, t('Seit Anfang')]], range, 'sm range-seg') : '';
+    if ($('#cRange')) { $('#cRange').setAttribute('aria-label', t('Zeitraum')); bindSeg(el, 'cRange', x => { C.range = +x; drawChart(); }); }
   }
   return range;
 }
