@@ -888,10 +888,15 @@ a.btn { text-decoration: none; }
 .ms-logo .ic { width: 30px; height: 30px; }
 .ms-logo.fs { background: var(--grad); }
 .ms-logo.cl { background: #d97757; }
+.ms-logo.gm { background: linear-gradient(135deg, #4285f4, #9b72cb 60%, #d96570); }
+a.row-item { color: inherit; text-decoration: none; transition: background .15s; }
+a.row-item:active { background: var(--fill); }
 .ms-link { width: 64px; height: 4px; margin: 0 10px; border-radius: 2px; background: repeating-linear-gradient(90deg, var(--acc) 0 8px, transparent 8px 14px); background-size: 14px 4px; animation: msLink .8s linear infinite; }
 @keyframes msLink { to { background-position: 14px 0; } }
 .ms-facts .row-item { align-items: flex-start; }
 .ms-facts .sub { white-space: normal; line-height: 1.4; }
+.ms-other { text-align: center; margin-top: 4px; }
+button.link { background: none; border: 0; padding: 6px 4px; font: inherit; font-size: 14px; color: var(--mut); font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .ms-keyin { height: 52px; }
 .ms-keyin input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; }
 .ms-kmsg { min-height: 20px; margin: 0 4px; font-size: 14px; font-weight: 600; color: var(--mut); }
@@ -910,3 +915,48 @@ a.btn { text-decoration: none; }
 .bf-split-l i { width: 8px; height: 8px; border-radius: 50%; }
 .bf-split-l i.fat { background: var(--p); }
 .bf-split-l i.lean { background: var(--fill2); }
+
+/* profile: your data – the backup with its state, moving over from another app as a tile */
+.bk-top { display: flex; align-items: center; gap: 14px; }
+.bk-top b { display: block; font-size: 17px; font-weight: 700; letter-spacing: -.012em; }
+.bk-st { display: block; margin-top: 1px; font-size: 14px; font-weight: 600; color: var(--flame); }
+.bk-card.ok .bk-st { color: var(--good); }
+.bk-ic { width: 46px; height: 46px; border-radius: 15px; flex: none; display: flex; align-items: center; justify-content: center; background: rgba(255, 149, 0, .13); color: var(--flame); }
+.bk-card.ok .bk-ic { background: var(--good-soft); color: var(--good); }
+.bk-ic .ic { width: 23px; height: 23px; }
+.bk-txt { margin: 12px 0 0; font-size: 14px; line-height: 1.45; color: var(--mut); }
+.bk-btns { display: flex; gap: 10px; margin-top: 16px; }
+.bk-btns .btn { flex: 1 1 0; min-width: 0; height: 44px; font-size: 15px; cursor: pointer; }
+.imp-card { display: flex; align-items: center; gap: 14px; width: 100%; border: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; transition: transform .15s var(--ease); }
+.imp-card:active { transform: scale(.985); }
+.imp-card b { display: block; font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+.imp-card .sub { display: block; margin-top: 3px; font-size: 13.5px; line-height: 1.4; color: var(--mut); white-space: normal; }
+.imp-art { display: flex; align-items: center; flex: none; }
+.imp-app { width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: var(--fill2); color: var(--mut); }
+.imp-app .ic { width: 20px; height: 20px; }
+.imp-art .imp-arr { width: 15px; height: 15px; margin: 0 1px; color: var(--mut2); }
+.imp-art img { width: 40px; height: 40px; border-radius: 12px; box-shadow: 0 6px 14px -6px rgba(37, 99, 235, .55); }
+.imp-card > .chev { flex: none; color: var(--mut2); }
+
+/* weight chart: switch the lean-mass line on and off */
+.opt-chip { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 13px; border-radius: 999px; border: 1.5px solid var(--fill2); background: none; color: var(--mut); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
+.opt-chip i { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--f); box-sizing: border-box; }
+.opt-chip.on { background: color-mix(in srgb, var(--f) 13%, transparent); border-color: transparent; color: var(--f); }
+.opt-chip.on i { background: var(--f); }
+
+/* backup: title row opens the guide; the coach above the iOS share sheet */
+button.bk-top { width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.bk-top > .chev { flex: none; color: var(--mut2); }
+.bk-rem { margin: 12px 2px 0; font-size: 12.5px; color: var(--mut); text-align: center; }
+.ms-logo.bk-cl { background: linear-gradient(135deg, #38bdf8, #2563eb); }
+.grow-seg { flex: 1; }
+.grow-seg button { flex: 1; }
+.bk-coach { position: fixed; z-index: 9999; left: 50%; top: calc(env(safe-area-inset-top) + 12px); transform: translate(-50%, -16px); opacity: 0; transition: opacity .25s, transform .25s var(--ease);
+  display: flex; align-items: center; gap: 12px; width: min(92vw, 420px); padding: 12px 14px; border-radius: 18px; background: var(--card); color: var(--txt); box-shadow: 0 14px 40px -12px rgba(15, 23, 42, .45); pointer-events: none; }
+.bk-coach.in { opacity: 1; transform: translate(-50%, 0); }
+.bk-coach-ic { width: 38px; height: 38px; border-radius: 12px; flex: none; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(135deg, #38bdf8, #2563eb); }
+.bk-coach-ic .ic { width: 21px; height: 21px; }
+.bk-coach small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--mut); }
+
+.bk-rem.left { text-align: left; margin-top: 10px; padding-left: 60px; }
+.onb-hero .onb-restore { display: block; margin: 18px auto 0; }

@@ -14,6 +14,7 @@ function renderDiary(v) {
   // Week strip: every day carries a small ring – how full that day was.
   const mon = addDays(d, -((new Date(d + 'T12:00:00').getDay() + 6) % 7));
   const week = Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+  let bk = null;
   let html = `<nav class="week"><button class="wk-nav" id="wkPrev" aria-label="${t('Vorherige Woche')}">${I('chevL')}</button>
     ${week.map(x => { const k = isLogged(x) ? dayTotals(x).kcal : 0;
       return `<button class="wd${x === d ? ' on' : ''}${x === today() ? ' today' : ''}${x > today() ? ' future' : ''}" data-day="${x}"><span class="wd-l">${new Date(x + 'T12:00:00').toLocaleDateString(LOC(), { weekday: 'short' }).replace('.', '').slice(0, 2)}</span><span class="wd-n">${ring(k, dayGoal(x), 36, 3, 'var(--acc)', { over: 'var(--c)' })}${+x.slice(8)}</span></button>`; }).join('')}
@@ -29,10 +30,12 @@ function renderDiary(v) {
     <div class="hero-mac">${MACROS.map(([k, l]) => `<div${tt[k] > g[k] * 1.05 ? ' class="over"' : ''}><span class="l">${t(l)}</span><div class="bar"><i style="width:${Math.min(100, g[k] ? tt[k] / g[k] * 100 : 0)}%"></i></div><span class="v"><b>${r0(tt[k])}</b> / ${g[k]} g</span></div>`).join('')}</div></section>`;
 
   // One nudge at a time, most important first
-  if (!S.profile) html += `<button class="card banner" id="setupBanner"><span class="grow"><b>${t('Ziele festlegen')}</b><span class="sub">${t('Persönliche Kalorien- und Makroziele in einer Minute')}</span></span>${I('chevR', 'chev')}</button>`;
+  const bkHtml = b => `<div class="card banner"><button class="banner-main" id="bkBanner"><span class="banner-ic">${I('cloud')}</span><span class="grow"><b>${b.title}</b><span class="sub">${b.sub}</span></span></button><button class="icon-plain" id="bkBannerX" aria-label="${t('Später')}">${I('x')}</button></div>`;
+  if (d === today() && (bk = backupBanner())?.urgent) html += bkHtml(bk);
+  else if (!S.profile) html += `<button class="card banner" id="setupBanner"><span class="grow"><b>${t('Ziele festlegen')}</b><span class="sub">${t('Persönliche Kalorien- und Makroziele in einer Minute')}</span></span>${I('chevR', 'chev')}</button>`;
   else if (d === today() && importPending()) html += `<div class="card banner"><button class="banner-main" id="imBanner"><span class="grow"><b>${t('MyFitnessPal-Import fortsetzen')}</b><span class="sub">${importResumeText(importPending())}</span></span></button><button class="icon-plain" id="imBannerX" aria-label="${t('Schließen')}">${I('x')}</button></div>`;
   else if (d === today() && checkinDue()) html += `<button class="card banner" id="ciBanner"><span class="grow"><b>${t('Wöchentlicher Check-in')}</b><span class="sub">${t('Ziele an deinen echten Verbrauch anpassen')}</span></span>${I('chevR', 'chev')}</button>`;
-  else if (d === today() && backupDue()) html += `<div class="card banner"><button class="banner-main" id="bkBanner"><span class="grow"><b>${t('Backup sichern')}</b><span class="sub">${t('Deine Daten liegen nur auf diesem Gerät. Sichere sie in iCloud Drive – dauert 10 Sekunden.')}</span></span></button><button class="icon-plain" id="bkBannerX" aria-label="${t('Später')}">${I('x')}</button></div>`;
+  else if (d === today() && (bk = backupBanner())) html += bkHtml(bk);
 
   if (!es.length && isLogged(addDays(d, -1))) html += `<button class="btn secondary block" id="copyDay">${I('undo')}${t('Ganzen Tag von gestern kopieren')}</button>`;
 
@@ -57,7 +60,7 @@ function renderDiary(v) {
   if ($('#setupBanner')) $('#setupBanner').onclick = () => onboarding(1);
   if ($('#ciBanner')) $('#ciBanner').onclick = checkinSheet;
   if ($('#imBanner')) { $('#imBanner').onclick = resumeImport; $('#imBannerX').onclick = () => { setPending(null); rerender(); }; }
-  if ($('#bkBanner')) { $('#bkBanner').onclick = exportBackup; $('#bkBannerX').onclick = () => { S.settings.backupNag = today(); save(); rerender(); }; }
+  if ($('#bkBanner')) { $('#bkBanner').onclick = bk.act; $('#bkBannerX').onclick = () => { S.settings.backupNag = today(); save(); rerender(); }; }
   $('#sum').onclick = () => dayDetailSheet(d);
   $('#sum').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); dayDetailSheet(d); } };
   if ($('#copyDay')) $('#copyDay').onclick = () => copyEntries(S.entries[addDays(d, -1)], d);

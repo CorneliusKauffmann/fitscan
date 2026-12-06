@@ -58,7 +58,7 @@ function sanitize(o) {
   return s;
 }
 function load() { try { return sanitize(JSON.parse(localStorage.getItem(KEY))); } catch { return DEFAULT(); } }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast(t('Speicher voll – bitte Backup exportieren')); } }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast(t('Speicher voll – bitte Backup exportieren')); } if (typeof GD !== 'undefined') GD.changed(); }
 let S = load();
 
 // ---------- Nutrition ----------

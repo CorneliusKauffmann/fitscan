@@ -19,25 +19,24 @@ function renderProfile(v) {
     ${navRow('pGoals', 'target', t('Tagesziele anpassen'), t('Kalorien und Makros manuell festlegen'))}
     ${navRow('pCheckin', 'calendar', t('Wöchentlicher Check-in'), checkinDue() ? t('Fällig') : lc ? t('Zuletzt {d}', { d: fmtDate(lc.date) }) : t('Ziel an echten Verbrauch anpassen'))}</div>
 
+  <div class="sec"><h4>${t('Deine Daten')}</h4></div>
+  ${dataCards(st)}
+
   <div class="sec"><h4>${t('Tagebuch')}</h4></div>
   <div class="card list">${switchRow('sWater', t('Wasser-Tracker'), st.showWater)}${inputRow('sWG', t('Wasserziel'), st.waterGoal, 'ml')}${inputRow('sGl', t('Glasgröße'), st.glass, 'ml')}
     ${switchRow('sFast', t('Intervallfasten'), st.showFasting, t('Fasten-Timer im Tagebuch anzeigen'))}</div>
 
   <div class="sec"><h4>${t('Scanner')}</h4></div>
   <div class="card list">${switchRow('sBeep', t('Ton beim Scannen'), st.beep)}${switchRow('sCont', t('Serienscan'), st.continuousScan, t('Produkte direkt hinzufügen, Kamera bleibt offen'))}
-    ${navRow('sPhoto', 'camera', t('Mahlzeit per Foto'), MS.connected() ? t('Mit Claude verbunden') : t('Nicht verbunden – mit deinem Claude-Konto'))}</div>
+    ${navRow('sPhoto', 'camera', t('Mahlzeit per Foto'), MS.status())}</div>
 
   <div class="sec"><h4>${t('Darstellung')}</h4></div>
   <div class="card list"><div class="row-item"><span class="grow nm">${t('Design')}</span>${seg('sTheme', [['light', t('Hell')], ['dark', t('Dunkel')], ['system', t('Auto')]], st.theme, 'sm')}</div>
     <div class="row-item"><span class="grow nm">${t('Sprache')}</span>${seg('sLang', [['de', 'Deutsch'], ['en', 'English']], LANG, 'sm')}</div></div>
 
-  <div class="sec"><h4>${t('Daten')}</h4></div>
-  <div class="card list">${navRow('exJson', 'download', t('Backup exportieren'), st.lastBackup ? t('Zuletzt gesichert: {d}', { d: fmtDate(st.lastBackup) }) : t('Noch nie gesichert – empfohlen'))}
-    <label class="row-item nav"><span class="row-ic">${I('upload')}</span><span class="grow"><span class="nm">${t('Backup importieren')}</span><span class="sub">${t('Ersetzt die aktuellen Daten')}</span></span>${I('chevR', 'chev')}<input type="file" id="imJson" accept=".json,application/json" hidden></label>
-    ${navRow('imOtherBtn', 'upload', t('Aus anderer App importieren'), t('MyFitnessPal, Apple Health, Withings, Fitbit, CSV – ergänzt deine Daten'))}
-    ${navRow('exCsv', 'file', t('Tagebuch als CSV'))}${navRow('exCsvW', 'file', t('Körperdaten als CSV'), t('Gewicht, Wasser und Maße'))}
+  <div class="sec"><h4>${t('Mehr')}</h4></div>
+  <div class="card list">${navRow('exCsvBtn', 'file', t('Als Tabelle exportieren'), t('Tagebuch oder Körperdaten als CSV'))}
     ${navRow('demo', 'flask', t('Demo-Daten laden'), t('Sechs Wochen Beispieldaten'))}${navRow('sOnb', 'compass', t('Einrichtung erneut starten'))}</div>
-  <p class="hint">${t('Updates behalten deine Daten. Verloren gehen sie nur, wenn du FitScan vom Home-Bildschirm löschst oder das Gerät wechselst – sichere deshalb ab und zu ein Backup in iCloud Drive.')}</p>
   <div class="card list"><button class="row-item danger-row" id="wipe">${t('Alle Daten löschen')}</button></div>
   <p class="foot">${t('Alles bleibt auf diesem Gerät – kein Konto, keine Cloud, keine Paywall.')}<br>${t('{p} Produkte offline · {b} Lebensmittel & Gerichte eingebaut', { p: Object.keys(S.products).length, b: BASE_FOODS.length + CHAIN_FOODS.length })} · <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a><br>${t('Version {v}', { v: APP_VERSION })}</p>`;
 
@@ -54,23 +53,12 @@ function renderProfile(v) {
   $$('#sWater,#sFast,#sBeep,#sCont,#sWG,#sGl', v).forEach(i => i.onchange = sv);
   bindSeg(v, 'sTheme', th => { st.theme = th; save(); applyTheme(); });
   bindSeg(v, 'sLang', l => { setLang(l); save(); rerender(); });
-  $('#exJson').onclick = exportBackup;
-  $('#exCsv').onclick = () => {
-    const rows = [['Datum', 'Mahlzeit', 'Lebensmittel', 'Marke', 'Menge (g)', 'kcal', 'Protein (g)', 'Kohlenhydrate (g)', 'Fett (g)', 'Zucker (g)', 'Ballaststoffe (g)', 'Salz (g)'].map(x => t(x))];
-    for (const d of Object.keys(S.entries).sort()) for (const e of S.entries[d]) { const n = nutr(e.food, e.g); rows.push([d, mealName(e.meal), e.food.name, e.food.brand, r1(e.g), r0(n.kcal), r1(n.p), r1(n.c), r1(n.f), r1(n.sug), r1(n.fib), r1(n.salt)]); }
-    download(`fitscan-diary-${today()}.csv`, csv(rows), 'text/csv');
-  };
-  $('#exCsvW').onclick = () => {
-    const ws = weightSeries(), ds = [...new Set([...Object.keys(S.weights), ...Object.keys(S.measures), ...Object.keys(S.water)])].sort();
-    download(`fitscan-body-${today()}.csv`, csv([[t('Datum'), t('Gewicht (kg)'), t('Trend (kg)'), t('Wasser (ml)'), ...MEAS.map(m => `${t(m[1])} (${measUnit(m[0])})`)],
-      ...ds.map(d => [d, S.weights[d] ?? '', S.weights[d] != null ? r1(trendAt(ws, d)) : '', S.water[d] ?? '', ...MEAS.map(m => S.measures[d]?.[m[0]] ?? '')])]), 'text/csv');
-  };
-  $('#imJson').onchange = async e => {
-    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-    let data; try { const j = JSON.parse(await f.text()); data = j.data || j; if (!data.entries || !data.goals) throw 0; } catch { return toast(t('Ungültige Backup-Datei')); }
-    if (!await confirmSheet({ title: t('Backup importieren?'), text: t('Deine aktuellen Daten werden durch das Backup ersetzt.'), ok: t('Importieren') })) return;
-    const keepLang = S.settings.lang; S = sanitize(data); S.settings.lang ||= keepLang; save(); setLang(S.settings.lang || LANG); applyTheme(); rerender(); toast(t('Backup importiert'));
-  };
+  if (GD.available()) {
+    $('#bkOpen').onclick = () => GD.connected() ? driveSheet() : driveConnectSheet();
+    if ($('#gdGo')) $('#gdGo').onclick = () => !GD.connected() ? driveConnectSheet() : GD.needsLogin() ? GD.authorize(false) : GD.clash() ? clashSheet() : GD.setOn(true);
+  } else { $('#exJson').onclick = backupNow; $('#bkOpen').onclick = backupSheet; }
+  if ($('#imJson')) $('#imJson').onclick = restoreSheet;
+  $('#exCsvBtn').onclick = csvSheet;
   $('#imOtherBtn').onclick = importHelpSheet;
   $('#demo').onclick = async () => {
     if (Object.keys(S.entries).length && !await confirmSheet({ title: t('Demo-Daten laden?'), text: t('Die letzten sechs Wochen im Tagebuch werden mit Beispieldaten überschrieben.'), ok: t('Laden') })) return;
@@ -83,24 +71,232 @@ function renderProfile(v) {
   };
 }
 
+// The backup with its state: green when everything is saved (or the next reminder is not due yet), orange otherwise.
+// Tapping the title opens the guide and the reminder setting. Below it, moving over from another app – shown as what
+// it is, the history going from one app into FitScan.
+function dataCards(st) {
+  const p = importPending();
+  return `${GD.available() ? driveCard() : fileCard()}
+  <button class="card imp-card" id="imOtherBtn"><span class="imp-art" aria-hidden="true"><span class="imp-app">${I('utensils')}</span>${I('chevR', 'imp-arr')}<img src="icons/icon-192.png" alt=""></span>
+    <span class="grow"><b>${t('Von einer anderen App umziehen')}</b><span class="sub">${p ? importResumeText(p) : t('MyFitnessPal, Apple Health, Withings, Fitbit oder CSV – dein Verlauf kommt mit')}</span></span>${I('chevR', 'chev')}</button>`;
+}
+// Automatic backup in Google Drive: off (with what it would do), on (green, when it last saved), or waiting for sign-in.
+function driveCard() {
+  const g = GD.info(), ok = g.on && !g.needsLogin && !g.clash;
+  const when = g.busy ? t('Wird gesichert …') : !g.pending && g.at ? t('Gesichert {t}', { t: relTime(g.at) }) : g.pending ? t('Neues wird gleich gesichert') : t('An');
+  const state = !g.connected ? t('Aus – deine Daten liegen nur auf diesem Gerät') : !g.on ? t('Ausgeschaltet') : g.needsLogin ? t('Pausiert – Google-Anmeldung nötig') : g.clash ? t('Wartet – Backup in Google Drive gefunden') : when;
+  return `<section class="card bk-card${ok ? ' ok' : ''}">
+    <button class="bk-top" id="bkOpen"><span class="bk-ic">${I(ok ? 'check' : 'cloud')}</span><span class="grow"><b>${t('Automatisches Backup')}</b>
+      <span class="bk-st">${state}</span></span>${I('chevR', 'chev')}</button>
+    ${!g.connected ? `<p class="bk-txt">${t('Einmal mit deinem Google-Konto verbinden – danach sichert FitScan jede Änderung von selbst in dein Google Drive.')}</p>
+      <div class="bk-btns"><button class="btn sm" id="gdGo">${I('cloud')}${t('Mit Google verbinden')}</button><button class="btn sm secondary" id="imJson">${I('upload')}${t('Wiederherstellen')}</button></div>`
+      : g.needsLogin ? `<div class="bk-btns"><button class="btn sm" id="gdGo">${t('Neu anmelden')}</button></div>`
+      : g.clash ? `<div class="bk-btns"><button class="btn sm" id="gdGo">${t('Entscheiden')}</button></div>`
+      : !g.on ? `<div class="bk-btns"><button class="btn sm" id="gdGo">${t('Einschalten')}</button></div>`
+      : `<p class="bk-rem left">${t('Google Drive · {e}', { e: esc(g.email) })}</p>`}</section>`;
+}
+// Without Google: the backup file in iCloud Drive through the share sheet.
+function fileCard() {
+  const b = backupState(), every = backupEvery();
+  return `<section class="card bk-card${b.ok ? ' ok' : ''}">
+    <button class="bk-top" id="bkOpen"><span class="bk-ic">${I(b.ok ? 'check' : 'cloud')}</span><span class="grow"><b>${t('Backup in iCloud Drive')}</b>
+      <span class="bk-st">${backupAgeText(b)}</span></span>${I('chevR', 'chev')}</button>
+    ${b.ok ? '' : `<p class="bk-txt">${b.never ? t('Deine Daten liegen nur auf diesem Gerät. Ein Backup in iCloud Drive übersteht auch das Löschen der App oder einen Handywechsel.') : t('Seitdem ist Neues dazugekommen – drei Tipps, dann ist alles wieder in iCloud.')}</p>`}
+    <div class="bk-btns"><button class="btn sm" id="exJson">${I('cloud')}${b.never ? t('Einrichten') : t('Jetzt sichern')}</button>
+      <button class="btn sm secondary" id="imJson">${I('upload')}${t('Wiederherstellen')}</button></div>
+    <p class="bk-rem">${every ? t('Erinnerung: {x}, nur bei neuen Daten', { x: every === 7 ? t('wöchentlich') : t('monatlich') }) : t('Erinnerung aus')}</p></section>`;
+}
+const relTime = ms => { const m = Math.round((Date.now() - ms) / 60000), d = new Date(ms);
+  return m < 1 ? t('gerade eben') : m < 60 ? t('vor {n} Min.', { n: m }) : d.toDateString() === new Date().toDateString() ? t('heute, {h} Uhr', { h: d.toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' }) }) : fmtShort(d.toISOString().slice(0, 10)); };
+function csvSheet() {
+  openSheet(`${sheetHead(t('Als Tabelle exportieren'), t('CSV – öffnet in Excel, Numbers und Google Sheets'))}
+    <div class="card list">${navRow('exCsv', 'book', t('Tagebuch'), t('Jede Mahlzeit mit Nährwerten'))}${navRow('exCsvW', 'scale', t('Körperdaten'), t('Gewicht, Wasser und Maße'))}</div>`, sh => {
+    $('#exCsv', sh).onclick = () => { closeSheet(); exportDiaryCsv(); };
+    $('#exCsvW', sh).onclick = () => { closeSheet(); exportBodyCsv(); };
+  });
+}
+function exportDiaryCsv() {
+  const rows = [['Datum', 'Mahlzeit', 'Lebensmittel', 'Marke', 'Menge (g)', 'kcal', 'Protein (g)', 'Kohlenhydrate (g)', 'Fett (g)', 'Zucker (g)', 'Ballaststoffe (g)', 'Salz (g)'].map(x => t(x))];
+  for (const d of Object.keys(S.entries).sort()) for (const e of S.entries[d]) { const n = nutr(e.food, e.g); rows.push([d, mealName(e.meal), e.food.name, e.food.brand, r1(e.g), r0(n.kcal), r1(n.p), r1(n.c), r1(n.f), r1(n.sug), r1(n.fib), r1(n.salt)]); }
+  download(`fitscan-diary-${today()}.csv`, csv(rows), 'text/csv');
+}
+function exportBodyCsv() {
+  const ws = weightSeries(), ds = [...new Set([...Object.keys(S.weights), ...Object.keys(S.measures), ...Object.keys(S.water)])].sort();
+  download(`fitscan-body-${today()}.csv`, csv([[t('Datum'), t('Gewicht (kg)'), t('Trend (kg)'), t('Wasser (ml)'), ...MEAS.map(m => `${t(m[1])} (${measUnit(m[0])})`)],
+    ...ds.map(d => [d, S.weights[d] ?? '', S.weights[d] != null ? r1(trendAt(ws, d)) : '', S.water[d] ?? '', ...MEAS.map(m => S.measures[d]?.[m[0]] ?? '')])]), 'text/csv');
+}
+
 // ---------- Backup ----------
-// On phones the share sheet offers „Save to Files“ (iCloud Drive), which survives deleting the app; elsewhere it downloads.
+// A web app on the iPhone cannot write to iCloud Drive by itself – only through the share sheet, with the user's tap.
+// So the backup is made as easy as that allows:
+// - always the same file name: iOS replaces the old file, there is one current backup in iCloud Drive;
+// - a guide the first time; after that, iOS remembers the folder, and a hint at the top of the screen shows where to
+//   tap while the share sheet is open;
+// - a reminder in the diary only when something changed since the last backup (weekly by default, or monthly, or never).
+// Elsewhere (a computer) the file is downloaded.
+const BACKUP_NAME = 'FitScan-Backup.json';
+const iosSave = () => LANG === 'en' ? 'Save' : 'Sichern';   // the button in iOS's save dialog
+const canShareFiles = () => matchMedia('(pointer: coarse)').matches && !!navigator.canShare?.({ files: [new File(['{}'], BACKUP_NAME, { type: 'application/json' })] });
+// A fingerprint of everything worth keeping (not the settings), to know whether there is something new to back up.
+function dataHash(d = S) {
+  const s = JSON.stringify([d.entries, d.weights, d.measures, d.foods, d.recipes, d.water, d.goals, d.profile, d.checkins, d.workouts]);
+  let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) | 0;
+  return h;
+}
+const backupEvery = () => S.settings.backupEvery ?? 7;
+function backupState() {
+  const st = S.settings; if (!st.lastBackup) return { never: true };
+  const age = daysBetween(st.lastBackup, today()), fresh = st.backupHash === dataHash();
+  return { age, fresh, ok: fresh || !backupEvery() || age < backupEvery() };
+}
+const backupAgeText = b => b.never ? t('Noch nie gesichert') : b.fresh ? t('Alles gesichert') + ' · ' + (b.age ? fmtShort(S.settings.lastBackup) : t('heute'))
+  : b.age === 0 ? t('Heute gesichert') : t('Zuletzt gesichert: {d}', { d: fmtShort(S.settings.lastBackup) });
+
+// The share sheet covers the lower half of the screen; above it, FitScan shows where to tap.
+function backupCoach() {
+  const el = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'bk-coach', role: 'status' }));
+  el.innerHTML = `<span class="bk-coach-ic">${I('cloud')}</span><span>${tapPath(t('In Dateien sichern'), 'iCloud Drive', iosSave())}<small>${t('Fragt iOS nach: „Ersetzen“')}</small></span>`;
+  requestAnimationFrame(() => el.classList.add('in'));
+  return () => { el.classList.remove('in'); setTimeout(() => el.remove(), 300); };
+}
+const backupText = () => JSON.stringify({ app: 'fitscan', version: 3, exported: new Date().toISOString(), data: S }, null, 1);
 async function exportBackup() {
-  const name = `fitscan-backup-${today()}.json`, text = JSON.stringify({ app: 'fitscan', version: 3, exported: new Date().toISOString(), data: S }, null, 1);
-  const file = new File([text], name, { type: 'application/json' });
+  const text = backupText();
+  const file = new File([text], BACKUP_NAME, { type: 'application/json' });
   let shared = false;
-  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); shared = true; } catch (e) { if (e.name === 'AbortError') return; }
+  if (canShareFiles()) {
+    const done = backupCoach();
+    try { await navigator.share({ files: [file] }); shared = true; } catch (e) { if (e.name === 'AbortError') { done(); return; } }
+    done();
   }
-  if (!shared) download(name, text, 'application/json');
-  S.settings.lastBackup = today(); save(); rerender();
+  if (!shared) download(BACKUP_NAME, text, 'application/json');
+  Object.assign(S.settings, { lastBackup: today(), backupHash: dataHash() }); delete S.settings.backupNag; save(); rerender();
   toast(t(shared ? 'Backup gesichert' : 'Backup heruntergeladen'));
 }
-// Remind after 30 days without a backup (and at most every 14 days), once there is something worth keeping.
+// The first time: the guide. After that one tap (the coach shows the rest).
+const backupNow = () => S.settings.lastBackup ? exportBackup() : backupSheet();
+
+function backupSheet() {
+  const ios = canShareFiles(), b = backupState();
+  openSheet(`${sheetHead(t('Backup in iCloud Drive'), b.never ? t('Einmal einrichten – danach reichen drei Tipps') : backupAgeText(b))}
+    <div class="ms-conn" aria-hidden="true"><span class="ms-logo fs">${I('database')}</span><i class="ms-link"></i><span class="ms-logo bk-cl">${I('cloud')}</span></div>
+    ${ios ? guideList([
+      [t('„Jetzt sichern“ tippen'), t('Das Teilen-Menü von iOS geht auf.')],
+      [t('„In Dateien sichern“ wählen'), `${tapPath(t('In Dateien sichern'))}<br>${t('Steht in der unteren Reihe – falls nicht zu sehen, nach links wischen.')}`],
+      [t('iCloud Drive wählen und sichern'), `${tapPath('iCloud Drive', iosSave())}<br>${t('iOS merkt sich den Ort – beim nächsten Mal ist iCloud Drive schon ausgewählt.')}`],
+      [t('Fragt iOS nach: „Ersetzen“ tippen'), t('So liegt dort immer genau ein aktuelles Backup: {n}', { n: `<b>${BACKUP_NAME}</b>` })]])
+    : guideList([[t('„Jetzt sichern“ tippen'), t('Die Datei {n} wird heruntergeladen.', { n: `<b>${BACKUP_NAME}</b>` })], [t('In einen Cloud-Ordner legen'), t('Zum Beispiel iCloud Drive, OneDrive oder Google Drive – dann übersteht sie auch einen Gerätewechsel.')]])}
+    <div class="card list"><div class="row-item"><span class="grow"><span class="nm">${t('Erinnern')}</span><span class="sub">${t('Nur wenn es Neues gibt – als kleiner Hinweis im Tagebuch')}</span></span></div>
+      <div class="row-item">${seg('bkEvery', [[7, t('Wöchentlich')], [30, t('Monatlich')], [0, t('Nie')]], backupEvery(), 'sm grow-seg')}</div></div>
+    <div class="stack"><button class="btn block big" id="bkGo">${I('cloud')}${t('Jetzt sichern')}</button>
+      <button class="btn plain block" id="bkRestore">${t('Backup wiederherstellen')}</button></div>`, sh => {
+    bindSeg(sh, 'bkEvery', v => { S.settings.backupEvery = +v; save(); rerender(); });
+    $('#bkGo', sh).onclick = () => { closeSheet(); exportBackup(); };
+    $('#bkRestore', sh).onclick = restoreSheet;
+  });
+}
+// Google Drive: connecting, explained in three steps like the imports.
+function driveConnectSheet() {
+  openSheet(`${sheetHead(t('Automatisches Backup'), t('Mit deinem Google-Konto'))}
+    <div class="ms-conn" aria-hidden="true"><span class="ms-logo fs">${I('database')}</span><i class="ms-link"></i><span class="ms-logo bk-cl">${I('cloud')}</span></div>
+    ${guideList([
+      [t('„Mit Google verbinden“ tippen'), t('Google fragt nach deinem Konto – zum Beispiel dasselbe wie für Gemini.')],
+      [t('Zugriff erlauben'), t('FitScan darf nur seine eigene Backup-Datei anlegen und lesen – nichts anderes in deinem Drive.')],
+      [t('Fertig'), t('Ab jetzt sichert FitScan jede Änderung von selbst. Ausschalten kannst du es jederzeit im Profil.')]])}
+    <div class="stack"><button class="btn block big" id="gdConnect">${I('cloud')}${t('Mit Google verbinden')}</button>
+      <button class="btn plain block" id="gdFile">${t('Lieber als Datei in iCloud Drive sichern')}</button></div>
+    <p class="hint">${t('Die Datei {n} liegt in deinem Google Drive im Ordner „FitScan“. Auch auf einem neuen Handy holst du dort alles zurück.', { n: BACKUP_NAME })}</p>`, sh => {
+    $('#gdConnect', sh).onclick = () => GD.authorize(false, 'connect');
+    $('#gdFile', sh).onclick = backupSheet;
+  });
+}
+function driveSheet() {
+  const g = GD.info();
+  openSheet(`${sheetHead(t('Automatisches Backup'), t('Google Drive · {e}', { e: esc(g.email) }))}
+    <div class="card list">${switchRow('gdOn', t('Automatisch sichern'), g.on, t('Jede Änderung, ohne Tippen'))}</div>
+    ${g.needsLogin ? `<button class="card banner" id="gdLogin"><span class="banner-ic">${I('cloud')}</span><span class="grow"><b>${t('Google-Anmeldung nötig')}</b><span class="sub">${t('Google möchte, dass du dich kurz neu anmeldest. Danach geht es wieder von selbst.')}</span></span>${I('chevR', 'chev')}</button>` : ''}
+    <div class="card list">${navRow('gdNow', 'cloud', t('Jetzt sichern'), g.at ? t('Zuletzt: {t}', { t: relTime(g.at) }) : '')}
+      ${navRow('gdRestore', 'download', t('Aus Google Drive wiederherstellen'), t('Ersetzt die Daten auf diesem Gerät'))}
+      ${navRow('gdFile', 'share', t('Zusätzlich als Datei sichern'), t('Zum Beispiel in iCloud Drive'))}</div>
+    <p class="hint">${t('Die Datei {n} liegt in deinem Google Drive im Ordner „FitScan“. FitScan sieht nur Dateien, die es selbst angelegt hat.', { n: BACKUP_NAME })}</p>
+    <div class="card list"><button class="row-item danger-row" id="gdOff">${t('Google-Konto trennen')}</button></div>`, sh => {
+    $('#gdOn', sh).onchange = e => GD.setOn(e.target.checked);
+    if ($('#gdLogin', sh)) $('#gdLogin', sh).onclick = () => GD.authorize(false);
+    $('#gdNow', sh).onclick = async () => { if (!GD.on()) return toast(t('Automatisches Backup ist aus')); closeSheet(); if (!await GD.sync({ force: true, quiet: false }) && !GD.info().busy) GD.authorize(false); };
+    $('#gdRestore', sh).onclick = () => GD.restore();
+    $('#gdFile', sh).onclick = backupSheet;
+    $('#gdOff', sh).onclick = async () => { if (await confirmSheet({ title: t('Google-Konto trennen?'), text: t('FitScan sichert dann nicht mehr automatisch. Das Backup in deinem Google Drive bleibt erhalten.'), ok: t('Trennen'), danger: true })) { GD.disconnect(); closeSheet(); toast(t('Getrennt')); } };
+  });
+}
+function restoreSheet() {
+  if (GD.available()) return openSheet(`${sheetHead(t('Backup wiederherstellen'), t('Zum Beispiel auf einem neuen iPhone'))}
+    <div class="card list">${navRow('rsDrive', 'cloud', t('Aus Google Drive'), t('Das automatische Backup – mit deinem Google-Konto anmelden'))}${navRow('rsFile', 'file', t('Aus einer Datei'), t('Zum Beispiel aus iCloud Drive'))}</div>
+    <p class="hint">${t('Die Daten auf diesem Gerät werden durch das Backup ersetzt – Tagebuch, Gewicht, Ziele und eigene Lebensmittel.')}</p>`, sh => {
+    $('#rsDrive', sh).onclick = () => GD.restore();
+    $('#rsFile', sh).onclick = restoreFileSheet;
+  });
+  restoreFileSheet();
+}
+function restoreFileSheet() {
+  openSheet(`${sheetHead(t('Backup wiederherstellen'), t('Zum Beispiel auf einem neuen iPhone'))}
+    ${guideList([
+      [t('„Backup auswählen“ tippen'), canShareFiles() ? tapPath(t('Durchsuchen'), 'iCloud Drive', BACKUP_NAME) : t('Die Datei {n} auswählen.', { n: `<b>${BACKUP_NAME}</b>` })],
+      [t('Bestätigen'), t('Die Daten auf diesem Gerät werden durch das Backup ersetzt – Tagebuch, Gewicht, Ziele und eigene Lebensmittel.')]])}
+    <div class="stack"><label class="btn block big">${I('upload')}${t('Backup auswählen')}<input type="file" class="bkFile" accept=".json,application/json" hidden></label></div>`, sh => {
+    $('.bkFile', sh).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) restoreBackup(f); };
+  });
+}
+const restoreBackup = async f => restoreBackupText(await f.text());
+async function restoreBackupText(text, confirmed = false) {
+  let data; try { const j = JSON.parse(text); data = j.data || j; if (!data.entries || !data.goals) throw 0; } catch { return toast(t('Ungültige Backup-Datei')); }
+  if (!confirmed && !await confirmSheet({ title: t('Backup importieren?'), text: t('Deine aktuellen Daten werden durch das Backup ersetzt.'), ok: t('Importieren') })) return;
+  const keepLang = S.settings.lang; S = sanitize(data); S.settings.lang ||= keepLang;
+  if (GD.connected()) GD.adopt();   // from now on this device keeps the Drive backup up to date
+  save(); setLang(S.settings.lang || LANG); applyTheme(); rerender(); toast(t('Backup importiert')); return true;
+}
+// A backup is already in Google Drive (another phone, or this one before): FitScan never overwrites it unasked.
+async function clashSheet() {
+  let info = '';
+  try { const j = JSON.parse(await GD.remote()), d = j.data || j;
+    const e = Object.keys(d.entries || {}).length, w = Object.keys(d.weights || {}).length;
+    info = [t('Gesichert {t}', { t: relTime(Date.parse(j.exported)) }), e ? t('{n} Tage Tagebuch', { n: e }) : '', w ? t('{n} Gewichtswerte', { n: w }) : ''].filter(Boolean).join(' · '); } catch {}
+  openSheet(`${sheetHead(t('Backup in Google Drive gefunden'), info)}
+    <p class="lead">${t('Hast du FitScan schon auf einem anderen Handy benutzt? Dann hol dir hier deine Daten zurück. Ungefragt überschreibt FitScan das Backup nicht.')}</p>
+    <div class="stack"><button class="btn block" id="clRestore">${I('download')}${t('Backup wiederherstellen')}</button>
+      <button class="btn block secondary" id="clMine">${t('Durch dieses Gerät ersetzen')}</button></div>
+    <p class="hint">${t('Wiederherstellen ersetzt die Daten auf diesem Gerät, „Ersetzen“ das Backup in Google Drive. Bis du entscheidest, sichert FitScan nicht.')}</p>`, sh => {
+    $('#clRestore', sh).onclick = () => { closeSheet(); GD.restore(true); };
+    $('#clMine', sh).onclick = async () => {
+      if (!await confirmSheet({ title: t('Backup in Google Drive ersetzen?'), text: t('Das Backup dort wird durch die Daten auf diesem Gerät ersetzt.'), ok: t('Ersetzen'), danger: true })) return;
+      GD.adopt(); rerender();
+      if (!GD.tokenOk()) return GD.authorize(false);
+      await GD.sync({ force: true, quiet: false }); rerender();
+    };
+  });
+}
+// The diary's note. With Google: set up the automatic backup (not again for two weeks after "later", never once it was
+// switched off on purpose); urgent – shown first, "later" only for today – when Google wants a new sign-in or a backup
+// found in the Drive waits for a decision. Without Google: the file reminder below.
+function backupBanner() {
+  if (GD.available()) {
+    const later = S.settings.backupNag === today();
+    if (GD.needsLogin()) return later ? null : { urgent: true, title: t('Backup pausiert'), sub: t('Google möchte, dass du dich kurz neu anmeldest – ein Tipp, dann geht es wieder von selbst.'), act: () => GD.authorize(false) };
+    if (GD.clash()) return later ? null : { urgent: true, title: t('Backup in Google Drive gefunden'), sub: t('Wiederherstellen oder durch dieses Gerät ersetzen? Bis dahin sichert FitScan nicht.'), act: clashSheet };
+    const st = S.settings, enough = Object.keys(S.entries).length + Object.keys(S.weights).length >= 7;
+    if (GD.connected() || !enough || backupState().ok || (st.backupNag && daysBetween(st.backupNag, today()) < 14)) return null;
+    return { title: t('Automatisches Backup einrichten'), sub: t('Deine Daten liegen nur auf diesem Gerät. Einmal mit Google verbinden – danach sichert FitScan von selbst.'), act: driveConnectSheet };
+  }
+  if (!backupDue()) return null;
+  const nb = !S.settings.lastBackup;
+  return { title: t(nb ? 'Backup in iCloud einrichten' : 'Backup aktualisieren'), sub: nb ? t('Deine Daten liegen nur auf diesem Gerät. Einmal einrichten, dauert eine Minute.') : t('Neues seit {d} – drei Tipps, dann ist alles in iCloud.', { d: fmtShort(S.settings.lastBackup) }), act: backupNow };
+}
+// The file reminder: once there is something worth keeping, then only when something changed since the last
+// backup and the chosen interval has passed. "Later" hides it for a few days.
 function backupDue() {
-  const st = S.settings, enough = Object.keys(S.entries).length + Object.keys(S.weights).length >= 14;
-  const old = d => !d || daysBetween(d, today()) >= 30;
-  return enough && old(st.lastBackup) && (!st.backupNag || daysBetween(st.backupNag, today()) >= 14);
+  const st = S.settings, every = backupEvery(); if (!every) return false;
+  if (st.backupNag && daysBetween(st.backupNag, today()) < Math.min(every, 7)) return false;
+  if (!st.lastBackup) return Object.keys(S.entries).length + Object.keys(S.weights).length >= 7;
+  return daysBetween(st.lastBackup, today()) >= every && st.backupHash !== dataHash();
 }
 
 // ---------- Profile & goals sheets ----------
@@ -180,7 +376,7 @@ function onboarding(step = 0, d = null) {
   const el = $('#onb') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'onb', className: 'onb' }));
   const steps = 4, opt = (v, title, sub, on) => `<button class="row-item opt${on ? ' on' : ''}" data-v="${v}"><span class="grow"><span class="nm">${title}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</span><span class="ck${on ? ' on' : ''}">${I('check')}</span></button>`;
   let body = '', next = t('Weiter');
-  if (step === 0) { body = `<div class="onb-hero"><img src="icons/icon-192.png" alt=""><h1>FitScan</h1><p class="lead">${t('Kalorien und Makros tracken. Unbegrenzt scannen, ohne Konto – deine Daten bleiben auf deinem Gerät.')}</p>${seg('oLang', [['de', 'Deutsch'], ['en', 'English']], LANG, 'sm')}</div>`; next = t("Los geht's"); }
+  if (step === 0) { body = `<div class="onb-hero"><img src="icons/icon-192.png" alt=""><h1>FitScan</h1><p class="lead">${t('Kalorien und Makros tracken. Unbegrenzt scannen, ohne Konto – deine Daten bleiben auf deinem Gerät.')}</p>${seg('oLang', [['de', 'Deutsch'], ['en', 'English']], LANG, 'sm')}<button class="link onb-restore" id="oRestore">${t('Schon FitScan benutzt? Backup wiederherstellen')}</button></div>`; next = t("Los geht's"); }
   if (step === 1) body = `<h1>${t('Was ist dein Ziel?')}</h1><div class="card list">${GOALS.map(([k, l, s]) => opt(k, t(l), t(s), d.goal === k)).join('')}</div>`;
   if (step === 2) body = `<h1>${t('Über dich')}</h1><p class="lead">${t('Für die erste Schätzung deines Verbrauchs. Danach lernt FitScan aus deinen echten Daten.')}</p><div class="form">${profileForm(d)}</div>`;
   if (step === 3) body = `<h1>${t('Wie aktiv bist du?')}</h1><div class="card list">${ACT.map(([k, l, s]) => opt(k, t(l), t(s), +d.activity === k)).join('')}</div>`;
@@ -202,6 +398,7 @@ function onboarding(step = 0, d = null) {
   if (step === 4) { plan(); if (q('#oRate')) q('#oRate').oninput = e => { d.rate = +e.target.value; plan(); }; }
   if (q('#oB')) q('#oB').onclick = () => { read(); onboarding(step - 1, d); };
   q('#oSkip').onclick = () => { S.settings.onboarded = true; save(); el.remove(); render(); };
+  if (q('#oRestore')) q('#oRestore').onclick = () => { S.settings.onboarded = true; save(); el.remove(); render(); restoreSheet(); };
   q('#oN').onclick = () => {
     read();
     if (step === 2 && !validProfile(d)) return toast(t(validBorn(d.born) ? 'Bitte Größe und Gewicht prüfen' : 'Bitte Geburtsdatum eingeben'));
@@ -224,11 +421,13 @@ render();
   const wait = Math.max(0, 800 - performance.now());
   setTimeout(() => { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); }, wait); })();
 // A shared dish opened via link goes first; onboarding can wait (the goals banner stays in the diary).
-if (!checkShareLink() && !resumeMfpWizard()) {
+if (!GD.returning() && !checkShareLink() && !resumeMfpWizard()) {
   if (!S.settings.onboarded && !S.profile) onboarding(0);
   // Profiles from before name and birth date existed: ask once.
   else if (S.profile && (!S.profile.name || !S.profile.born) && !S.settings.profileAsked) setTimeout(() => completeProfileSheet(true), 400);
 }
+// Back from Google (connecting, restoring), or a quiet new sign-in when there is something new to back up.
+GD.boot();
 // Ask the browser to keep FitScan's storage even when the device runs low on space.
 navigator.storage?.persisted?.().then(p => p || navigator.storage.persist()).catch(() => {});
 // Updates: sw.js is checked without the browser cache, again whenever the app comes back to the front. When a new version
