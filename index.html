@@ -34,7 +34,7 @@ try { const th = (/"theme":"(\w+)"/.exec(localStorage.getItem('fitscan.v1') || '
 <script>
 // The version this page belongs to – raise it together with V in sw.js. The page comes from the offline cache,
 // so the launch screen shows the version that is actually running.
-const APP_VERSION = 28;
+const APP_VERSION = 29;
 document.getElementById('splashVer').textContent = 'Version ' + APP_VERSION;
 </script>
 <div id="app">
@@ -45,10 +45,9 @@ document.getElementById('splashVer').textContent = 'Version ' + APP_VERSION;
   <main id="view"></main>
   <nav class="tabbar">
     <button data-tab="diary" class="active"><span data-ic="book"></span><span data-t="Tagebuch">Tagebuch</span></button>
-    <button data-tab="library"><span data-ic="search"></span><span data-t="Lebensmittel">Lebensmittel</span></button>
-    <button data-tab="add" class="scan-tab" id="addTab" data-tl="Hinzufügen" aria-label="Hinzufügen" aria-expanded="false"><span class="scan-btn" data-ic="plus"></span></button>
     <button data-tab="progress"><span data-ic="chart"></span><span data-t="Fortschritt">Fortschritt</span></button>
     <button data-tab="profile"><span data-ic="user"></span><span data-t="Profil">Profil</span></button>
+    <button data-tab="add" class="scan-tab" id="addTab" data-tl="Hinzufügen" aria-label="Hinzufügen" aria-expanded="false"><span class="scan-btn" data-ic="plus"></span></button>
   </nav>
 </div>
 <div id="sheetBackdrop" class="backdrop hidden"></div>

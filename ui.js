@@ -66,7 +66,7 @@ function go(tab, opts = {}) { closeAddMenu(); if (tab !== 'library') { endMulti(
 // enter = the tab was just opened: cards rise in, numbers count up and rings fill. Plain re-renders (a glass of water, an edit) stay still.
 let firstRender = true;
 function render(enter = false) {
-  $$('.tabbar [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === ui.tab));
+  $$('.tabbar [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === (ui.tab === 'library' ? 'diary' : ui.tab)));
   $('#pageTitle').textContent = t(TITLES[ui.tab]); $('#pageSub').textContent = ''; $('#topActions').innerHTML = '';
   const v = $('#view'); enter ||= firstRender; firstRender = false;
   ({ diary: renderDiary, library: renderLibrary, progress: renderProgress, profile: renderProfile })[ui.tab](v);
