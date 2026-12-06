@@ -50,15 +50,22 @@ const BS = (() => {
   // ---------- Live checks (landmarks only) ----------
   const L = { nose: 0, earL: 7, earR: 8, mouthL: 9, mouthR: 10, shL: 11, shR: 12, elL: 13, elR: 14, wrL: 15, wrR: 16, hipL: 23, hipR: 24, kneeL: 25, kneeR: 26, anL: 27, anR: 28, heelL: 29, heelR: 30 };
   const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-  // view: 'front' | 'side'. opt: { upper } = head to mid-thigh is enough (no feet), { mirror } = one hand holds the
-  // phone in front of a mirror. Returns { ok, code } – code names the first thing to fix.
+  // view: 'front' | 'side'. opt: { upper } = head to mid-thigh is enough (no feet), { ai } = shoulders to just below the
+  // hips is enough (the photos go to the AI, which never sees the head), { mirror } = one hand holds the phone in front of
+  // a mirror. Returns { ok, code } – code names the first thing to fix.
   function check(f, view, aspect, opt = {}) {
     if (!f) return { ok: false, code: 'none' };
     const p = f.lm, sh = mid(p[L.shL], p[L.shR]), hip = mid(p[L.hipL], p[L.hipR]);
     const top = Math.min(p[L.nose].y, p[L.earL].y, p[L.earR].y), torso = Math.max(0.01, hip.y - sh.y);
     const seen = pairs => pairs.every(([a, b]) => Math.max(p[a].v, p[b].v) > 0.4);
     let span;
-    if (opt.upper) {
+    if (opt.ai) {
+      // what the AI judges lies between the shoulders and the hips: the head may be cut off (it is removed anyway), so in
+      // a small room one can stand about half as far away as for head to mid-thigh – and the body fills more pixels
+      if (!seen([[L.shL, L.shR], [L.hipL, L.hipR]]) || hip.y + torso * 0.15 > 0.99) return { ok: false, code: 'hips' };
+      if (sh.y - torso * 0.12 < 0) return { ok: false, code: 'shoulders' };
+      if (torso < 0.2) return { ok: false, code: 'tooFar' };
+    } else if (opt.upper) {
       // the hips plus a bit of thigh must be in the picture (the hip is measured just below the hip joints)
       if (!seen([[L.shL, L.shR], [L.hipL, L.hipR]]) || hip.y + torso * 0.4 > 0.98) return { ok: false, code: 'hips' };
       if (top < 0.05) return { ok: false, code: 'head' };
@@ -73,7 +80,8 @@ const BS = (() => {
       if (span < 0.45) return { ok: false, code: 'tooFar' };
     }
     // legs below the picture are only guessed by the model: don't let them count when only the upper body is needed
-    const xs = (opt.upper ? p.slice(0, 25) : p).map(q => q.x);
+    // (AI: hands and elbows may reach out of the picture when standing close; shoulders and hips must be in)
+    const xs = (opt.ai ? [L.shL, L.shR, L.hipL, L.hipR].map(i => p[i]) : opt.upper ? p.slice(0, 25) : p).map(q => q.x);
     if (Math.min(...xs) < 0.02 || Math.max(...xs) > 0.98) return { ok: false, code: 'center' };
     const wide = Math.abs(p[L.shL].x - p[L.shR].x) * aspect / torso;
     // in front of a mirror one hand holds the phone (next to the head, or at chest height from the side): that arm is
@@ -81,6 +89,8 @@ const BS = (() => {
     const holds = (wr, el) => opt.mirror && p[wr].y < sh.y + torso * 0.4 && p[el].y < sh.y + torso * 0.6;
     if (view === 'front') {
       if (wide < 0.5) return { ok: false, code: 'turnFront' };
+      // AI: arms simply hang down, as one stands naturally (the "A" below was for measuring the waist's width)
+      if (opt.ai) { if (Math.max(p[L.wrL].y, p[L.wrR].y) < sh.y + torso * 0.5) return { ok: false, code: 'armsDown' }; return { ok: true, code: 'ok' }; }
       // arms like an "A": wrists clearly away from the hips
       const aPose = (wr, el, hp, s) => Math.abs(p[wr].x - p[hp].x) * aspect / torso >= 0.32 && Math.abs(p[el].x - p[s].x) * aspect / torso >= 0.12 && p[wr].y > sh.y;
       const armL = aPose(L.wrL, L.elL, L.hipL, L.shL) || holds(L.wrL, L.elL), armR = aPose(L.wrR, L.elR, L.hipR, L.shR) || holds(L.wrR, L.elR);
@@ -439,14 +449,14 @@ const BS_STEPS_MIRROR = [
 ];
 // For the AI analysis (bodyai.js): front, side and back – what a person would look at to judge body fat.
 const BS_STEPS_AI = [
-  { k: 'front', view: 'front', title: 'Von vorne', say: 'Stell dich frontal zur Kamera, vom Kopf bis zur Mitte der Oberschenkel im Bild. Arme locker, eine Handbreit vom Körper. Normal atmen, Bauch nicht einziehen.', hint: 'Frontal · Arme eine Handbreit vom Körper' },
+  { k: 'front', view: 'front', title: 'Von vorne', say: 'Stell dich frontal zur Kamera, von den Schultern bis zur Hüfte im Bild. Arme locker hängen lassen. Ganz entspannt stehen – nicht anspannen, Bauch nicht einziehen.', hint: 'Frontal · Schultern bis Hüfte im Bild · entspannt stehen' },
   { k: 'side', view: 'side', title: 'Von der Seite', say: 'Super. Jetzt eine Vierteldrehung zur Seite. Arme locker nach unten hängen lassen.', hint: 'Seitlich · Arme locker nach unten' },
-  { k: 'back', view: 'front', title: 'Von hinten', say: 'Und noch eine Vierteldrehung, Rücken zur Kamera. Arme wieder eine Handbreit vom Körper.', hint: 'Rücken zur Kamera · Arme eine Handbreit vom Körper' },
+  { k: 'back', view: 'front', title: 'Von hinten', say: 'Und noch eine Vierteldrehung, Rücken zur Kamera. Arme wieder locker hängen lassen.', hint: 'Rücken zur Kamera · Arme locker' },
 ];
 const bsSteps = s => s.ai ? BS_STEPS_AI : s.cam === 'mirror' ? BS_STEPS_MIRROR : BS_STEPS;
 const BS_MSG = {
   none: 'Ich sehe dich noch nicht – stell dich ganz ins Bild.', feet: 'Deine Füße fehlen – geh einen Schritt zurück.', head: 'Dein Kopf ist angeschnitten – geh etwas zurück.',
-  hips: 'Deine Hüfte fehlt – geh einen Schritt zurück.', armsMirror: 'Halte das Handy neben dem Kopf und die freie Hand etwas vom Körper weg.',
+  hips: 'Deine Hüfte fehlt – geh einen Schritt zurück.', shoulders: 'Deine Schultern sind angeschnitten – geh etwas zurück oder stell das Handy höher.', armsMirror: 'Halte das Handy neben dem Kopf und die freie Hand etwas vom Körper weg.',
   tooClose: 'Geh einen Schritt zurück.', tooFar: 'Komm einen Schritt näher.', center: 'Stell dich in die Mitte des Bildes.',
   turnFront: 'Dreh dich mit der Brust zur Kamera.', turnBack: 'Dreh dich mit dem Rücken zur Kamera.', turnSide: 'Dreh dich seitlich zur Kamera.',
   armsOut: 'Arme etwas weiter vom Körper weg – wie ein A.', armsDown: 'Lass die Arme locker hängen.',
@@ -515,6 +525,7 @@ function bsTips(cam, upper) {
 }
 const BS_HELLO = {
   user: 'Okay. Stell das Handy aufrecht hin und geh zwei, drei Schritte zurück.', userUpper: 'Okay. Stell das Handy aufrecht hin, etwa auf Brusthöhe, und geh ein, zwei Schritte zurück.',
+  ai: 'Okay. Stell das Handy aufrecht hin, etwa auf Brusthöhe. Dein Kopf muss nicht ins Bild – Schultern bis Hüfte reichen. Steh ganz entspannt, so wie im Alltag.',
   mirror: 'Okay. Stell dich vor den Spiegel und richte die Rückkamera auf den Spiegel.', environment: 'Okay. Die andere Person hält das Handy aufrecht und geht ein paar Schritte zurück.',
 };
 // The camera's whole field of view, as sharp as possible. Asking for a picture shape the camera doesn't have (e.g. 9:16
@@ -549,7 +560,7 @@ function bsStart(cam, upper = false, ai = false) {
     <div class="bs-card"><span class="bs-step" id="bsStep">${t('Einen Moment')}</span><b id="bsTitle">${t('Kamera wird gestartet …')}</b><span class="bs-msg" id="bsMsg">${BS.ready ? '' : t('Beim ersten Mal lädt FitScan die Körpererkennung (einmalig etwa 25 MB).')}</span></div>`;
   $('#bsClose', el).onclick = () => bsStop();
   $('#bsVoice', el).onclick = e => { s.voice = !s.voice; S.settings.bsVoice = s.voice; save(); e.currentTarget.classList.toggle('on', s.voice); if (!s.voice) try { speechSynthesis.cancel(); } catch {} };
-  bsSay(s, t(BS_HELLO[cam === 'user' && upper ? 'userUpper' : cam]), true);
+  bsSay(s, t(BS_HELLO[ai && cam === 'user' ? 'ai' : cam === 'user' && upper ? 'userUpper' : cam]), true);
   (async () => {
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('no camera'), { name: 'NotFoundError' });
@@ -646,7 +657,7 @@ function bsTick(s) {
     const st = s.steps[s.step], aspect = v.videoWidth / v.videoHeight, f = BS.detect(bsGrab(s, v), true);
     let chk = BS.check(f, st.view, aspect, s);
     // front/back: the outline shows whether an arm touches the waist (the landmarks alone can't tell)
-    if (chk.ok && st.view === 'front' && !BS.armsFree(f, s.upper)) chk = { ok: false, code: 'armsGap' };
+    if (chk.ok && !s.ai && st.view === 'front' && !BS.armsFree(f, s.upper)) chk = { ok: false, code: 'armsGap' };
     if (chk.ok && !s.upper && BS.feetHidden(f)) chk = { ok: false, code: 'feetHidden' };
     if (chk.ok && !s.ai && bsTilted(s)) chk = { ok: false, code: 'tilt' };
     // no motion sensor (iOS: not allowed) – the tilt can then neither be checked nor corrected: say so once
@@ -695,7 +706,7 @@ async function bsCapture(s) {
     const chk = BS.check(f, st.view, v.videoWidth / v.videoHeight, s), g = f?.mask ? BS.geometry(f, s.upper) : null;
     if (f) { f.up = bsUp(s, v); if (s.fk) f.fk = s.fk; }
     // the first good frame of each view keeps its picture (in memory only) for the optional AI view
-    if (chk.ok && g && !g.cut && g.top >= 0 && (st.view !== 'front' || BS.armsFree(f, s.upper)) && (s.upper || !BS.feetHidden(f)) && (s.ai || !bsTilted(s))) { if (!frames.length) f.img = bsCopy(s.frame); frames.push(f); }
+    if (chk.ok && g && (s.ai || !g.cut && g.top >= 0) && (s.ai || st.view !== 'front' || BS.armsFree(f, s.upper)) && (s.upper || !BS.feetHidden(f)) && (s.ai || !bsTilted(s))) { if (!frames.length) f.img = bsCopy(s.frame); frames.push(f); }
   }
   s.busy = false;
   if (s.closed) return;

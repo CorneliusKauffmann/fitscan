@@ -1169,3 +1169,5 @@ button.bk-top { width: 100%; padding: 0; border: 0; background: none; font: inhe
 .ba-seen-h { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .ba-seen p { margin: 4px 0 8px; font-size: 14.5px; line-height: 1.45; }
 @media (prefers-reduced-motion: reduce) { .ba-hero-scan { display: none; } }
+.ba-scale { font-size: 12.5px; line-height: 1.4; color: var(--mut); margin-top: -4px; }
+.ba-scale b { font-weight: 650; color: var(--txt); white-space: nowrap; }

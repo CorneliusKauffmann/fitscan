@@ -76,6 +76,51 @@ const BA = (() => {
 
   // ---------- Privacy: the picture that may leave the phone ----------
   const BG = [217, 221, 227], BAR = '#3f4650', EDGE = 1024;
+  // Mean over a (2r+1)² box, edges repeated: two passes of running sums, so the cost does not grow with r. out may be src.
+  function boxMean(src, W, H, r, out, tmp) {
+    for (let y = 0; y < H; y++) {
+      const o = y * W; let s = 0;
+      for (let x = -r; x <= r; x++) s += src[o + Math.min(W - 1, Math.max(0, x))];
+      for (let x = 0; x < W; x++) { tmp[o + x] = s; s += src[o + Math.min(W - 1, x + r + 1)] - src[o + Math.max(0, x - r)]; }
+    }
+    const k = 1 / (2 * r + 1) ** 2;
+    for (let x = 0; x < W; x++) {
+      let s = 0;
+      for (let y = -r; y <= r; y++) s += tmp[Math.min(H - 1, Math.max(0, y)) * W + x];
+      for (let y = 0; y < H; y++) { out[y * W + x] = s * k; s += tmp[Math.min(H - 1, y + r + 1) * W + x] - tmp[Math.max(0, y - r) * W + x]; }
+    }
+    return out;
+  }
+  // MediaPipe computes the person mask coarsely and scales it up: its edge runs in steps and sits a few pixels off the
+  // real outline – in the sent picture that looked like a jagged cut-out. A guided filter (He, Sun & Tang 2013) with
+  // the photo's brightness as guide moves the edge onto the outline the photo shows and smooths the steps away; inside
+  // the body and in the background (mask flat) it changes nothing. A narrow smoothstep then gives a clean edge of a
+  // few pixels. Returns the mask at picture size, 0…1.
+  function refine(img, mask, mw, mh, W, H) {
+    const N = W * H, I = new Float32Array(N), p = new Float32Array(N), px = img.getContext('2d').getImageData(0, 0, W, H).data;
+    for (let i = 0, j = 0; i < N; i++, j += 4) I[i] = (0.299 * px[j] + 0.587 * px[j + 1] + 0.114 * px[j + 2]) / 255;
+    if (mw === W && mh === H) for (let i = 0; i < N; i++) p[i] = mask[i] / 255;
+    else {
+      const sx = (mw - 1) / Math.max(1, W - 1), sy = (mh - 1) / Math.max(1, H - 1);
+      for (let y = 0; y < H; y++) {
+        const fy = y * sy, y0 = fy | 0, y1 = Math.min(mh - 1, y0 + 1), ty = fy - y0;
+        for (let x = 0; x < W; x++) {
+          const fx = x * sx, x0 = fx | 0, x1 = Math.min(mw - 1, x0 + 1), tx = fx - x0;
+          p[y * W + x] = ((mask[y0 * mw + x0] * (1 - tx) + mask[y0 * mw + x1] * tx) * (1 - ty) + (mask[y1 * mw + x0] * (1 - tx) + mask[y1 * mw + x1] * tx) * ty) / 255;
+        }
+      }
+    }
+    const r = Math.max(3, Math.round(Math.min(W, H) / 70)), eps = 0.004, tmp = new Float32Array(N);
+    const mI = boxMean(I, W, H, r, new Float32Array(N), tmp), mP = boxMean(p, W, H, r, new Float32Array(N), tmp);
+    const A = new Float32Array(N), B = new Float32Array(N);
+    for (let i = 0; i < N; i++) { A[i] = I[i] * I[i]; B[i] = I[i] * p[i]; }
+    boxMean(A, W, H, r, A, tmp); boxMean(B, W, H, r, B, tmp);
+    for (let i = 0; i < N; i++) { const a = (B[i] - mI[i] * mP[i]) / (A[i] - mI[i] * mI[i] + eps); A[i] = a; B[i] = mP[i] - a * mI[i]; }
+    boxMean(A, W, H, r, A, tmp); boxMean(B, W, H, r, B, tmp);
+    for (let i = 0; i < N; i++) { const q = Math.min(1, Math.max(0, (A[i] * I[i] + B[i] - 0.35) / 0.3)); p[i] = q * q * (3 - 2 * q); }
+    return p;
+  }
+
   const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
   // v: { img: canvas, lm: landmarks 0–1, mask: bytes 0–255 (any size), w, h }. kind: 'front' | 'side' | 'back'.
   // opt.chest: cover the chest too. Returns { canvas, data (base64 JPEG), url, cut, bars, box } or null.
@@ -89,13 +134,9 @@ const BA = (() => {
     const face = Math.max(P[0].y, (P[9].y + P[10].y) / 2, P[7].y, P[8].y);
     let cut = sh.y - face > torso * 0.1 ? face + 0.55 * (sh.y - face) : sh.y - 0.2 * torso;
     cut = Math.min(cut, sh.y - 0.04 * torso);
-    // soft person mask (0…1), nothing above the neck line (a short ramp, no hard edge)
-    const a = new Float32Array(W * H), mx = mw / W, my = mh / H;
-    for (let y = 0; y < H; y++) {
-      const fy = Math.min(1, Math.max(0, (y - cut) / 6)); if (!fy) continue;
-      const row = Math.min(mh - 1, Math.floor(y * my)) * mw;
-      for (let x = 0; x < W; x++) { const m = v.mask[row + Math.min(mw - 1, Math.floor(x * mx))]; if (m > 60) a[y * W + x] = Math.min(1, (m - 60) / 120) * fy; }
-    }
+    // soft person mask (0…1) with a clean edge (refine), nothing above the neck line (a short ramp, no hard edge)
+    const a = refine(v.img, v.mask, mw, mh, W, H);
+    for (let y = 0; y < H; y++) { const fy = Math.min(1, Math.max(0, (y - cut) / 6)); if (fy < 1) for (let x = 0; x < W; x++) a[y * W + x] *= fy; }
     // Where the body is between two heights, near a centre: the union of the mask's runs that come within R of cx.
     const span = (y0, y1, cx, R) => {
       let l = Infinity, r = -Infinity;
@@ -156,7 +197,9 @@ const BA = (() => {
   });
   const SYSTEM = `You estimate a person's whole-body fat percentage as a DXA scan would measure it, from privacy-processed photos and the person's data, for a fitness app. Your estimate is the app's result. Judge from what is visible how lean and how muscular this body is, and check it against what sex, age, height, weight and activity make likely.
 
-The pictures show the same person from the front, the side and the back (some may be missing), taken seconds apart, usually from the head down to mid-thigh. They were processed on the phone before sending: everything above the neck is removed, the background is replaced by flat light grey, and dark grey bars cover the groin and buttocks (sometimes also the chest). The bars are not clothing or body parts: ignore them and do not guess what is under them.
+The pictures show the same person from the front, the side and the back (some may be missing), taken seconds apart, showing the torso – from the neck down to the hips or thighs (the head is never shown). They were processed on the phone before sending: everything above the neck is removed, the background is replaced by flat light grey, and dark grey bars cover the groin and buttocks (sometimes also the chest). The bars are not clothing or body parts: ignore them and do not guess what is under them.
+
+The person was asked to stand relaxed on purpose – not tensing, not sucking in, arms hanging loosely – because that can be repeated the same way every time. Relaxed muscles look softer and less defined than in the flexed poses of typical fitness photos: do not read missing tension as fat. Judge the fat from what tension cannot hide: the outline of waist and flanks, especially from the side and the back, the lower belly, folds, fat over the lower back.
 
 How to judge:
 1. Check the photos: lighting (harsh light from above exaggerates definition; dim or flat light hides it), clothing (loose clothes hide the shape), pose (tensing, sucking in), sharpness.
@@ -183,7 +226,7 @@ Write problems, each cue's "seen" and the summary {LANG}, short and plain (a cue
     if (!B) return { bf: NaN, problems: [...new Set(res.outs.flatMap(o => o?.problems || []))].slice(0, 2), model: res.model };
     return { ...B, model: res.model, cents: res.cents, answers: res.outs.length };
   }
-  return { ERR, pool, combine, repeat, anonymize, ask, SCHEMA, _system: () => SYSTEM };
+  return { ERR, pool, combine, repeat, anonymize, ask, SCHEMA, _system: () => SYSTEM, _refine: refine };
 })();
 
 // ---------- UI (in the scan's result sheet) ----------
@@ -292,7 +335,7 @@ function bfAi(d = today()) {
   openSheet(`${sheetHead(t('Körperfett per KI'), t('Drei Fotos, etwa eine Minute'))}
     <div class="ba-hero" aria-hidden="true"><div class="ba-hero-figs">${fig('front', t('Vorne'))}${fig('side', t('Seite'))}${fig('front', t('Hinten'), 'back')}</div><i class="ba-hero-scan"></i></div>
     <div class="ba-tips">
-      ${row('camera', t('Handy auf Brusthöhe hinstellen'), t('An ein Regal oder eine Wand lehnen, dann ein, zwei Schritte zurück.'))}
+      ${row('camera', t('Handy auf Brusthöhe hinstellen'), t('Schultern bis Hüfte müssen ins Bild, der Kopf nicht – das klappt auch im kleinen Bad.'))}
       ${row('person', t('Enge Kleidung oder Unterwäsche'), t('So sieht die KI deine Form.'))}
       ${row('volume', t('Ton an'), t('FitScan sagt dir, wann du dich drehst, und löst selbst aus.'))}
     </div>
@@ -340,7 +383,7 @@ function baAnalyze(job) {
   const failed = (msg, retry) => { clearInterval(tick); el.classList.remove('think'); el.classList.add('done', 'fail'); li2.className = 'bad'; $('#baErrT', el).textContent = msg; $('#baErr', el).classList.remove('hidden'); $('#baRetry', el).classList.toggle('hidden', !retry); };
   (async () => {
     let r;
-    try { r = await BA.ask(job.pics, D.p, D.wt, { upper: job.upper, activity: BA_ACT_EN[+D.p.activity] || '', waist: D.tape }, signal); }
+    try { r = await BA.ask(job.pics, D.p, D.wt, { activity: BA_ACT_EN[+D.p.activity] || '', waist: D.tape }, signal); }
     catch (e) { if (signal.aborted) return; return failed(MS.errText(e), ['timeout', 'net', 'http', 'cut', 'rate', 'quota'].includes(e.kind)); }
     if (signal.aborted) return;
     if (!Number.isFinite(r.bf)) return failed(t('Die KI konnte deinen Körper auf diesen Fotos nicht gut genug sehen.') + (r.problems?.length ? ' ' + r.problems[0] : ''), false);
@@ -360,6 +403,7 @@ function baResult(job) {
     <div class="ba-res">
       <div class="ba-num"><span class="metric-l">${t('Körperfett')}</span>
         <div class="metric-v"><span data-count="${r.bf}" data-dec="1">${de(r.bf, 1)}</span><small>%</small></div>
+        <span class="ba-scale">${t('DEXA-Skala')}<br>${t('≈ {r} in Fitness-Tabellen', { r: `<b>${de(baChart(r.bf, p.sex)[0], 0)}–${de(baChart(r.bf, p.sex)[1], 0)} %</b>` })}</span>
         <span class="pill acc">${bfClass(r.bf, p.sex)}</span></div>
       <div class="ba-thumbs">${Object.values(pics).map(x => `<img src="${x.url}" alt="">`).join('')}</div>
     </div>
@@ -376,6 +420,8 @@ function baResult(job) {
       <p>${t('Nur die drei Bilder oben – ohne Kopf, mit grauem Hintergrund, Intimbereich abgedeckt, ohne Ort und Gerätedaten – und: {d}. Kein Name, keine E-Mail. FitScan speichert keine Fotos.', { d: esc(baData(d).line) })}</p>
       <p>${MS.provider() === 'gemini' ? t('Google nutzt die Bilder in der EU nicht zum Trainieren und speichert sie nur begrenzte Zeit, um Missbrauch zu erkennen.') : t('Anthropic nutzt die Bilder nicht zum Trainieren und löscht sie nach spätestens 30 Tagen.')}</p>
       <div class="card list">${switchRow('baChest', t('Brust zusätzlich abdecken'), !!S.settings.bsAiChest, t('Gilt ab der nächsten Aufnahme · etwas weniger genau'))}</div></details>
+    <details class="explain"><summary>${t('Warum zeigen Fitness-Tabellen weniger?')}</summary>
+      <p>${t('FitScan rechnet auf der Skala einer DEXA-Messung (Röntgenscan, erfasst alles Fett, auch im Bauchraum und in den Muskeln). Die meisten Fitness-Tabellen, Bildtafeln und Caliper-Messungen erfassen nur das Fett unter der Haut und rechnen hoch – bei schlanken Menschen kommen sie meist 2–4 Prozentpunkte niedriger heraus. Beides beschreibt denselben Körper. Für deinen Verlauf zählt: immer dieselbe Skala.')}</p></details>
     <details class="explain"><summary>${t('Wie genau ist das?')}</summary>
       <p>${t('{ai} schätzt aus deinen Fotos und Daten, wie viel Fett und wie viele Muskeln dein Körper hat – auf der Skala einer DEXA-Messung. Wie genau eine allgemeine KI das kann, hat noch keine Studie mit DEXA geprüft; spezialisierte Foto-Apps liegen im Schnitt 1,5–3 Prozentpunkte daneben.', { ai })}</p>
       <p>${t('Am aussagekräftigsten ist der Verlauf: gleiche Tageszeit (am besten morgens), gleiche Kleidung, gleiches Licht. Ein Maßband-Wert der Taille vom selben Tag geht automatisch mit an die KI.')}</p></details>`, sh => {
@@ -392,4 +438,7 @@ function baResult(job) {
     };
   });
 }
+// DEXA → the scale of most fitness charts (skinfold-based): DEXA reads higher, in lean people typically by 2–4 points,
+// less at higher body fat. Shown as a range, because the gap differs from person to person.
+const baChart = (bf, sex) => { const lean = bf < (sex === 'f' ? 30 : 22), lo = lean ? 4 : 3, hi = lean ? 2 : 1; return [Math.max(3, bf - lo), Math.max(3, bf - hi)]; };
 const BA_MUSC_SHORT = ['', 'deutlich weniger', 'etwas weniger', 'durchschnittlich', 'etwas mehr', 'deutlich mehr'];
