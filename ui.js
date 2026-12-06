@@ -51,6 +51,54 @@ function confirmSheet({ title, text = '', ok, danger = false }) {
   });
 }
 
+// A number typed on our own pad, in a panel over the sheet: the phone keyboard never opens, so nothing covers the
+// number, and "Fertig" always takes it. Typing starts a new number; −/+ move in steps. Close, backdrop or Esc: nothing changes.
+function numPad({ title, value, unit = '', step = 1, min = 0, max = 1e5, digits = 5, info, reset, onDone }) {
+  closeNumPad(true);
+  let v = Math.round(value) || 0, fresh = true;
+  const bd = document.createElement('div'), pd = document.createElement('div');
+  bd.className = 'backdrop pad-bd'; pd.className = 'pad'; pd.setAttribute('role', 'dialog'); pd.setAttribute('aria-modal', 'true'); pd.setAttribute('aria-label', title);
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'];
+  pd.innerHTML = `<div class="grab"></div><header class="pad-head"><span class="pad-t">${title}</span><button class="close" data-pad-x aria-label="${t('Schließen')}">${I('x')}</button></header>
+    <div class="pad-val"><button class="round-btn" data-pad-s="-1" aria-label="−${step}">${I('minus')}</button><output aria-live="polite"><b id="padV"></b>${unit ? `<span>${unit}</span>` : ''}</output><button class="round-btn" data-pad-s="1" aria-label="+${step}">${I('plus')}</button></div>
+    <p class="pad-info" id="padInfo"></p>
+    <div class="pad-keys">${keys.map(k => k === '' ? '<span></span>' : k === 'del' ? `<button data-pad-k="del" aria-label="${t('Löschen')}">${I('bksp')}</button>` : `<button data-pad-k="${k}">${k}</button>`).join('')}</div>
+    <button class="btn block" id="padOk">${t('Fertig')}</button>`;
+  document.body.append(bd, pd);
+  const show = () => {
+    $('#padV', pd).textContent = v ? de(v) : '0'; $('#padV', pd).classList.toggle('zero', !v);
+    const r = reset && v !== reset.value ? `<button class="link-btn inline" id="padReset">${reset.label}</button>` : '';
+    $('#padInfo', pd).innerHTML = [v && info ? info(v) : '', r].filter(Boolean).join(' · ');
+    if ($('#padReset', pd)) $('#padReset', pd).onclick = () => { v = reset.value; fresh = true; show(); };
+  };
+  const key = k => {
+    if (k === 'del') v = Math.floor(v / 10);
+    else { const s = (fresh ? '' : String(v)) + k; if (s.replace(/^0+/, '').length <= digits) v = +s; }
+    fresh = false; show();
+  };
+  const ok = () => {
+    if (v < min || v > max) return toast(t('Bitte einen Wert zwischen {a} und {b}', { a: de(min), b: de(max) }) + (unit ? ' ' + unit : ''));
+    closeNumPad(); onDone(v);
+  };
+  $$('[data-pad-k]', pd).forEach(b => b.onclick = () => key(b.dataset.padK));
+  $$('[data-pad-s]', pd).forEach(b => b.onclick = () => { const d = +b.dataset.padS; v = Math.max(0, d > 0 ? Math.floor(v / step) * step + step : Math.ceil(v / step) * step - step); fresh = true; show(); });
+  $('[data-pad-x]', pd).onclick = () => closeNumPad(); bd.onclick = () => closeNumPad();
+  $('#padOk', pd).onclick = ok;
+  // a real keyboard (desktop) works too
+  pd._key = e => {
+    if (/^[0-9]$/.test(e.key)) key(e.key); else if (e.key === 'Backspace') key('del'); else if (e.key === 'Enter') ok(); else if (e.key === 'Escape') closeNumPad(); else return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  };
+  window.addEventListener('keydown', pd._key, true);
+  show(); $('#padOk', pd).focus({ preventScroll: true });
+}
+function closeNumPad(now = false) {
+  const pd = $('.pad:not(.closing)'), bd = $('.pad-bd:not(.closing)'); if (!pd) return;
+  window.removeEventListener('keydown', pd._key, true);
+  if (now) { pd.remove(); bd?.remove(); return; }
+  pd.classList.add('closing'); bd?.classList.add('closing'); setTimeout(() => { pd.remove(); bd?.remove(); }, 200);
+}
+
 // ---------- Theme ----------
 const mqDark = matchMedia('(prefers-color-scheme: dark)');
 function applyTheme() {

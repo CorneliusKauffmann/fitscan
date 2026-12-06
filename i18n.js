@@ -39,7 +39,7 @@ const EN = {
   // Foods
   'Zuletzt': 'Recent', 'Favoriten': 'Favorites', 'Scans': 'Scans', 'Eigene': 'Custom', 'Gerichte': 'Recipes', 'Basis': 'Basics', 'Eigenes': 'Custom', 'Gericht': 'Recipe',
   'Bereich {a}–{b} %': 'Range {a}–{b} %', 'Gemessen': 'Measured', 'Per Kamera scannen': 'Scan with the camera', 'Körperfett scannen': 'Scan body fat',
-  'Kalorienziel': 'Calorie goal', 'Berechnet': 'Calculated', 'Berechnet: {k} kcal': 'Calculated: {k} kcal', 'Ziele übernehmen': 'Apply goals',
+  'Kalorienziel': 'Calorie goal', 'Kalorienziel ändern': 'Change calorie goal', 'Bitte einen Wert zwischen {a} und {b}': 'Please enter a value between {a} and {b}', 'Berechnet': 'Calculated', 'Berechnet: {k} kcal': 'Calculated: {k} kcal', 'Ziele übernehmen': 'Apply goals',
   'Damit hältst du etwa dein Gewicht.': 'That roughly keeps your weight.', 'Damit ≈ {r} kg weniger pro Woche': 'That is ≈ {r} kg less per week', 'Damit ≈ {r} kg mehr pro Woche': 'That is ≈ {r} kg more per week',
   'Bitte einen Wert zwischen 800 und 8000 kcal': 'Please enter 800 to 8000 kcal',
   'Version {v}': 'Version {v}', 'Neue Version geladen': 'New version loaded', 'Neu laden': 'Reload', 'Barcode scannen': 'Scan barcode', 'Tägliche Zufuhr': 'Daily intake', 'Das Gleiche wie gestern?': 'Same as yesterday?', 'Kürzlich': 'Recent', 'Bibliothek': 'Library', 'Gescannt': 'Scanned', 'Eigene Lebensmittel': 'Custom foods',
@@ -77,7 +77,8 @@ const EN = {
   // Progress
   'Wiegen': 'Weigh in', 'Zuletzt {d} · {k} kcal': 'Last {d} · {k} kcal',
   'Passt dein Kalorienziel jede Woche an': 'Adjusts your calorie target every week', 'Trendgewicht': 'Trend weight', 'Waage': 'Scale', 'Pro Woche': 'Per week',
-  'Wochenschnitt': 'Weekly avg', 'Körpermaße': 'Body', '7T': '7D', '30T': '30D', '90T': '90D', '1J': '1Y', 'Alles': 'All',
+  'Wochenschnitt': 'Weekly avg', 'Körpermaße': 'Body', 'Letzte 7 Tage': 'Last 7 days', 'Letzte 30 Tage': 'Last 30 days', 'Letzte 90 Tage': 'Last 90 days', 'Letztes Jahr': 'Last year', 'Seit {d}': 'Since {d}', 'Diagramm': 'Chart', 'Zeitraum': 'Period',
+  '7T': '7D', '30T': '30D', '90T': '90D', '1J': '1Y', 'Alles': 'All',
   'Diese Woche': 'This week', '{n} von 7 Tagen geloggt': '{n} of 7 days logged', 'Ø Kalorien': 'Avg calories', '{d} vs. Vorwoche': '{d} vs. last week', 'Ø Protein': 'Avg protein',
   'Ziel {g} g': 'Goal {g} g', 'Im Zielbereich': 'On target', 'Tage ±10 % vom Kalorienziel': 'Days within ±10% of calorie goal', 'Proteinziel erreicht': 'Protein goal hit', 'Tage · Serie {s}': 'Days · streak {s}',
   'Energieverbrauch': 'Energy expenditure', 'adaptiv': 'adaptive', 'Geschätzter Verbrauch (letzte {n} Tage)': 'Estimated expenditure (last {n} days)',

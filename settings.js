@@ -125,32 +125,30 @@ function profileSheet() {
     ${seg('pGoal', GOALS.map(([k, l]) => [k, t(l)]), p.goal)}
     <div id="pRateBox"><div class="range-l"><span>${t('Tempo')}</span><b id="pRateL"></b></div><input id="pRate" type="range" min="0.1" max="1" step="0.05" value="${p.rate}"></div>
     <div class="card goal-card"><div class="gc-top"><span class="gc-l">${t('Tagesziel')}</span><span class="gc-state" id="pState"></span></div>
-      <label class="gc-k"><input id="pK" type="text" inputmode="numeric" autocomplete="off" aria-label="${t('Kalorienziel')}"><i class="gc-measure" aria-hidden="true"></i><span>kcal</span>${I('pencil')}</label>
+      <button class="gc-k" id="pK" aria-label="${t('Kalorienziel ändern')}"><b id="pKv"></b><span>kcal</span>${I('pencil')}</button>
       <div class="gc-mac" id="pMac"></div><p class="gc-sub" id="pSub"></p></div>
     <button class="btn block" id="pSave">${t('Ziele übernehmen')}</button></div>`, sh => {
-    const ki = $('#pK', sh), mz = $('.gc-measure', sh), fit = () => { mz.textContent = ki.value || '000'; ki.style.width = mz.offsetWidth + 4 + 'px'; };
     const kcalNow = c => custom ?? c.kcal;
+    const effect = (kcal, c) => { const diff = kcal - c.tdee, wk = Math.abs(diff) * 7 / 7700;
+      return wk < 0.05 ? t('Damit hältst du etwa dein Gewicht.') : t(diff < 0 ? 'Damit ≈ {r} kg weniger pro Woche' : 'Damit ≈ {r} kg mehr pro Woche', { r: de(wk, 2) }); };
     const upd = () => {
       readProfileForm(sh, p); p.activity = +$('#pAct').value; p.goal = segVal(sh, 'pGoal'); p.rate = +$('#pRate').value;
       const c = computeGoals(p), kcal = kcalNow(c), m = macrosFor(kcal, p.weight, p.goal);
       $('#pRateBox').classList.toggle('hidden', p.goal === 'maintain'); $('#pRateL').textContent = t('{r} kg pro Woche', { r: de(p.rate, 2) });
-      if (document.activeElement !== ki) { ki.value = de(kcal); fit(); }
+      $('#pKv').textContent = de(kcal);
       $('#pState').innerHTML = custom != null ? `<button class="link-btn inline" id="pReset">${t('Berechnet: {k} kcal', { k: de(c.kcal) })}</button>` : t('Berechnet');
       if ($('#pReset')) $('#pReset').onclick = () => { custom = null; upd(); };
       $('#pMac').innerHTML = MACROS.map(([k, l]) => `<div><span><i class="dot" style="background:var(--${k})"></i>${t(l)}</span><b>${m[k]} g</b></div>`).join('');
-      const diff = kcal - c.tdee, wk = Math.abs(diff) * 7 / 7700;
-      $('#pSub').innerHTML = t('Grundumsatz {b} kcal · Gesamtumsatz ≈ {t} kcal', { b: de(c.bmr), t: de(c.tdee) })
-        + (custom != null ? '<br>' + (wk < 0.05 ? t('Damit hältst du etwa dein Gewicht.') : t(diff < 0 ? 'Damit ≈ {r} kg weniger pro Woche' : 'Damit ≈ {r} kg mehr pro Woche', { r: de(wk, 2) })) : '');
+      $('#pSub').innerHTML = t('Grundumsatz {b} kcal · Gesamtumsatz ≈ {t} kcal', { b: de(c.bmr), t: de(c.tdee) }) + (custom != null ? '<br>' + effect(kcal, c) : '');
     };
-    $$('input,select', sh).forEach(i => { if (i !== ki) i.oninput = upd; });
+    $$('input,select', sh).forEach(i => i.oninput = upd);
     bindSeg(sh, 'pSex', upd);
     // moving the tempo or picking another goal means: calculate again
     bindSeg(sh, 'pGoal', () => { custom = null; upd(); });
     $('#pRate').oninput = () => { custom = null; upd(); };
-    ki.onfocus = () => { ki.value = ki.value.replace(/\D/g, ''); fit(); ki.select(); };
-    ki.oninput = () => { ki.value = ki.value.replace(/\D/g, '').slice(0, 5); fit(); const v = +ki.value; custom = v || null; upd(); };
-    ki.onblur = () => { if (custom === computeGoals(p).kcal) custom = null; upd(); };
-    ki.onkeydown = e => { if (e.key === 'Enter') ki.blur(); };
+    $('#pK').onclick = () => { upd(); const c = computeGoals(p);
+      numPad({ title: t('Kalorienziel'), value: kcalNow(c), unit: 'kcal', step: 50, min: 800, max: 8000, info: v => effect(v, c),
+        reset: { value: c.kcal, label: t('Berechnet: {k} kcal', { k: de(c.kcal) }) }, onDone: v => { custom = v === computeGoals(p).kcal ? null : v; upd(); } }); };
     upd();
     $('#pSave').onclick = () => { upd(); if (!validProfile(p)) return toast(t(validBorn(p.born) ? 'Bitte Größe und Gewicht prüfen' : 'Bitte Geburtsdatum eingeben'));
       const c = computeGoals(p), kcal = kcalNow(c);

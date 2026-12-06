@@ -3,7 +3,7 @@
 const MEAS = [['waist', 'Taille'], ['hip', 'Hüfte'], ['chest', 'Brust'], ['arm', 'Oberarm'], ['thigh', 'Oberschenkel'], ['neck', 'Hals'], ['bf', 'Körperfett']];
 const measUnit = k => k === 'bf' ? '%' : 'cm';
 const METRICS = [['weight', 'Gewicht'], ['bf', 'Körperfett'], ['kcal', 'Kalorien'], ['tdee', 'Verbrauch'], ['macros', 'Makros'], ['protein', 'Protein'], ['weekly', 'Wochenschnitt'], ['meas', 'Körpermaße'], ['water', 'Wasser']];
-const RANGES = [[7, '7T'], [30, '30T'], [90, '90T'], [365, '1J'], [0, 'Alles']];
+const RANGES = [[7, 'Letzte 7 Tage'], [30, 'Letzte 30 Tage'], [90, 'Letzte 90 Tage'], [365, 'Letztes Jahr']];
 let chartObj = null;
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
@@ -74,8 +74,8 @@ function renderProgress(v) {
 
   // ---- Charts
   html += `<section class="card chart-card">
-    <div class="chips" id="cMetric">${METRICS.map(([k, l]) => `<button class="chip${ui.chart.metric === k ? ' on' : ''}" data-cm="${k}">${t(l)}</button>`).join('')}</div>
-    ${seg('cRange', RANGES.map(([k, l]) => [k, t(l)]), ui.chart.range, 'sm')}
+    <div class="chart-head"><span class="title-pick chart-pick"><span id="cMetricName">${t(METRICS.find(m => m[0] === ui.chart.metric)[1])}</span>${I('chevR', 'title-chev')}<select id="cMetric" aria-label="${t('Diagramm')}">${METRICS.map(([k, l]) => `<option value="${k}" ${ui.chart.metric === k ? 'selected' : ''}>${t(l)}</option>`).join('')}</select></span>
+      <span id="cRangeBox"></span></div>
     <div class="chartbox"><canvas id="chart" role="img"></canvas></div>
     <div class="chart-foot"><p class="hint" id="cInfo"></p><div class="chart-opts" id="cOpts"></div></div></section>`;
 
@@ -102,8 +102,7 @@ function renderProgress(v) {
   $('#mAdd').onclick = () => measureSheet();
   if ($('#wAll')) $('#wAll').onclick = () => { ui.allW = !ui.allW; rerender(); };
   if ($('#enInfo')) $('#enInfo').onclick = checkinSheet;
-  $$('[data-cm]', v).forEach(b => b.onclick = () => { ui.chart.metric = b.dataset.cm; $$('[data-cm]', v).forEach(x => x.classList.toggle('on', x === b)); drawChart(); });
-  bindSeg(v, 'cRange', r => { ui.chart.range = +r; drawChart(); });
+  $('#cMetric', v).onchange = e => { ui.chart.metric = e.target.value; $('#cMetricName', v).textContent = t(METRICS.find(m => m[0] === e.target.value)[1]); drawChart(); };
   $$('[data-wd]', v).forEach(el => el.onclick = () => weightSheet(el.dataset.wd));
   drawChart();
 }
@@ -154,11 +153,32 @@ function smoothArr(arr, mode) {
   if (mode === 'ema') { let tr = null; return arr.map(x => { if (x != null) tr = tr == null ? x : tr + 0.15 * (x - tr); return tr; }); }
   return arr;
 }
+// The first day with data for a chart: it starts there, never with empty weeks before.
+function chartFirstDay(metric) {
+  const first = a => a.filter(Boolean).sort()[0] || null, logged = () => first(Object.keys(S.entries).filter(isLogged));
+  if (metric === 'weight') return first(Object.keys(S.weights));
+  if (metric === 'bf') return first(Object.keys(S.measures).filter(d => S.measures[d].bf != null));
+  if (metric === 'meas') return first(Object.keys(S.measures).filter(d => S.measures[d][ui.chart.meas] != null));
+  if (metric === 'water') return first(Object.keys(S.water).filter(d => S.water[d] > 0));
+  if (metric === 'tdee') { const a = logged(), b = first(Object.keys(S.weights)); return a && b ? (a > b ? a : b) : null; }   // needs both
+  return logged();
+}
+// The period pick: only periods shorter than the data there is, plus "since the start". With little data just the start day.
+function chartRange(first, end) {
+  const C = ui.chart, span = first ? daysBetween(first, end) + 1 : 0, avail = RANGES.filter(([k]) => k < span);
+  const range = avail.some(([k]) => k === C.range) ? C.range : 0, el = $('#cRangeBox');
+  if (el) {
+    el.innerHTML = !first ? '' : avail.length ? `<select class="mini-select" id="cRange" aria-label="${t('Zeitraum')}">${avail.map(([k, l]) => `<option value="${k}" ${k === range ? 'selected' : ''}>${t(l)}</option>`).join('')}<option value="0" ${range ? '' : 'selected'}>${t('Seit {d}', { d: fmtShort(first) })}</option></select>`
+      : `<span class="chart-since">${t('Seit {d}', { d: fmtShort(first) })}</span>`;
+    if ($('#cRange')) $('#cRange').onchange = e => { C.range = +e.target.value; drawChart(); };
+  }
+  return range;
+}
 function drawChart() {
   const C = ui.chart, cv = $('#chart'); if (!cv) return; chartObj?.destroy(); chartOptions();
-  const all = [...Object.keys(S.weights), ...Object.keys(S.entries).filter(isLogged), ...Object.keys(S.water), ...Object.keys(S.measures)].sort();
-  const end = today(); let start = C.range ? addDays(end, -C.range + 1) : (all[0] || addDays(end, -29));
-  if (start > end) start = addDays(end, -29);
+  // from the first day with data (no data yet: the last 7 days, empty)
+  const end = today(), fd = chartFirstDay(C.metric), has = fd && fd <= end, first = has ? fd : addDays(end, -6), range = chartRange(has ? fd : null, end);
+  let start = range ? addDays(end, -range + 1) : first; if (start < first) start = first;
   const days = []; for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
   const col = { mut: css('--mut'), mut2: css('--mut2'), line: css('--line'), ink: css('--txt'), acc: css('--acc'), p: css('--p'), c: css('--c'), f: css('--f'), surf: css('--fill'), bg: css('--bg') };
   const fade = c => { const g = cv.getContext('2d').createLinearGradient(0, 0, 0, 240); g.addColorStop(0, c + '30'); g.addColorStop(1, c + '00'); return g; };
