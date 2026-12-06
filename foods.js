@@ -104,7 +104,7 @@ Vollkornmehl|Getreide|340|13|61.3|2.5|10.7|0.4|100|
 Grieß|Getreide|360|12.7|73|1.1|3.9|0|50|
 Toastbrot|Brot|265|9|49|3.2|2.7|5|28|1 Scheibe
 Vollkorntoast|Brot|247|13|34|3.4|7|6|30|1 Scheibe
-Weizenbrötchen|Brot|276|9.4|54|1.9|3|3|55|1 Brötchen
+Weizenbrötchen (Semmel, Schrippe)|Brot|276|9.4|54|1.9|3|3|55|1 Brötchen
 Vollkornbrötchen|Brot|250|10|37|3.5|7|3|60|1 Brötchen
 Mischbrot|Brot|228|6.5|46|1.3|5|2|50|1 Scheibe
 Vollkornbrot|Brot|214|7|39|1.6|8|2|50|1 Scheibe
@@ -1049,6 +1049,9 @@ Süßer Senf|Saucen|180|2|33.5|3.5|1.5|30|20|1 Portion
 Glühwein|Getränke|95|0|11|0|0|10|200|1 Tasse
 Federweißer|Getränke|65|0.3|8|0|0|7.5|200|1 Glas
 Apfelwein|Getränke|40|0|1.5|0|0|1|300|1 Glas
+Kaisersemmel|Brot|278|9|55|1.8|2.8|3|60|1 Semmel
+Mohnsemmel|Brot|292|10|50|5|3.5|3|60|1 Semmel
+Sesambrötchen|Brot|292|10|49|5.5|3.5|3|60|1 Brötchen
 `.trim();
 
 const BASE_FOODS = BASE_FOODS_RAW.split('\n').map((l, i) => {

@@ -296,7 +296,8 @@ const SYN = [['roh', 'ungekocht', 'trocken', 'uncooked'], ['gekocht', 'gegart', 
   ['nudel', 'pasta', 'teigwaren', 'spaghetti', 'penne', 'fusilli', 'makkaroni', 'maccheroni', 'tagliatelle', 'farfalle', 'rigatoni', 'linguine'],
   ['kartoffel', 'erdapfel'], ['hahnchen', 'huhn', 'huhnchen', 'chicken', 'geflugel'], ['hackfleisch', 'hack'], ['joghurt', 'jogurt', 'yoghurt'],
   ['quark', 'topfen'], ['haferflocken', 'oats', 'porridge'], ['mohre', 'karotte', 'rubli'], ['blumenkohl', 'karfiol'],
-  ['sahne', 'rahm'], ['brotchen', 'semmel', 'schrippe', 'weckle'], ['pfannkuchen', 'eierkuchen', 'palatschinken'], ['frikadelle', 'bulette', 'fleischpflanzerl']];
+  ['sahne', 'rahm'], ['brotchen', 'semmel', 'schrippe', 'weckle', 'weckerl', 'rundstuck'],
+  ['laugenbrotchen', 'brezelbrotchen', 'laugensemmel', 'laugenweckle', 'laugenweckerl'], ['pfannkuchen', 'eierkuchen', 'palatschinken'], ['frikadelle', 'bulette', 'fleischpflanzerl']];
 const SYN_MAP = new Map(); for (const g of SYN) for (const w of g) SYN_MAP.set(w, g);
 // Each query word becomes its alternatives: itself, simple singulars (Nudeln → nudel, Möhren → mohre) and their synonyms.
 const singulars = w => { const a = [w]; for (const e of ['n', 'en', 'e', 's']) if (w.endsWith(e) && w.length - e.length >= 4) a.push(w.slice(0, -e.length)); return a; };
@@ -310,10 +311,24 @@ function queryWords(q) {
 const wordHits = (text, qw) => qw.reduce((n, alts) => n + (alts.some(a => text.includes(a)) ? 1 : 0), 0);
 // How a basic is prepared; ignored when checking whether a food simply *is* what was searched ("Nudeln roh" for "Spaghetti").
 const PREP = new Set(['roh', 'ungekocht', 'trocken', 'uncooked', 'gekocht', 'gegart', 'cooked', 'gebraten']);
+// German compounds name the thing by their last part: a "Weizenbrötchen" is a Brötchen, a "Semmelknödel" is a Knödel.
+// So a name whose first word merely starts with the query ("Semmel" → Semmelknödel) is only a loose match – unless the
+// rest names just a part or form of the same thing (Hähnchenbrust, Rinderhack, Toastbrot, Eigelb) – and one whose first
+// word ends with it or a synonym ("Semmel" → Kaisersemmel, Weizenbrötchen) is the thing that was searched.
+const PART = new Set(['brust', 'brustfilet', 'filet', 'schenkel', 'flugel', 'keule', 'hack', 'steak', 'schnitzel', 'fleisch', 'braten', 'gelb', 'weiss', 'brot', 'scheiben', 'streifen', 'wurfel']);
+const looseCompound = (first, nq) => {
+  if (nq.includes(' ') || !first.startsWith(nq) || first.length <= nq.length + 2) return false;   // "nudeln" for "nudel" is the same word
+  const rest = first.slice(nq.length);
+  return !PART.has(rest) && !PART.has(rest.replace(/^(en|er|es|n|s|e)/, ''));
+};
 function scoreFood(f, q) {
-  const nq = norm(q).trim(), name = norm(f.name), brand = norm(f.brand), qw = queryWords(q);
+  const nq = norm(q).trim(), name = norm(f.name), brand = norm(f.brand), qw = queryWords(q), first = name.split(/\s+/)[0];
   let s = 0;
-  if (name === nq) s += 100; else if (name.startsWith(nq)) s += 60; else if (new RegExp('\\b' + nq.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(name)) s += 40;
+  if (name === nq) s += 100; else if (name.startsWith(nq)) s += looseCompound(first, nq) ? 25 : 60; else if (new RegExp('\\b' + nq.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(name)) s += 40;
+  else if (qw.length === 1) {   // inside a word only: as its last part it is the thing itself
+    const own = singulars(nq), head = qw[0].filter(a => a.length >= 4 && first.length > a.length && first.endsWith(a));
+    if (head.length) s += (head.some(a => own.includes(a)) ? 45 : 40) * (f.cat === 'Gerichte' ? 0.5 : 1);
+  }
   if (wordHits(name + ' ' + brand, qw) === qw.length) s += 25;
   if (f.src === 'base' && !f.brand) {
     s += 15;   // plain basics (rice, pasta, apple) before branded and restaurant items
