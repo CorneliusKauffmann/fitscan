@@ -1,15 +1,14 @@
 'use strict';
-/* FitScan – progress: weight trend, charts, weekly insights, expenditure, body measurements. */
+/* FitScan – progress: an overview, then weight, body fat, body measurements, nutrition, expenditure and water, each with its chart. */
 const MEAS = [['waist', 'Taille'], ['hip', 'Hüfte'], ['chest', 'Brust'], ['arm', 'Oberarm'], ['thigh', 'Oberschenkel'], ['neck', 'Hals'], ['bf', 'Körperfett']];
 const measUnit = k => k === 'bf' ? '%' : 'cm';
 const METRICS = [['weight', 'Gewicht'], ['bf', 'Körperfett'], ['kcal', 'Kalorien'], ['tdee', 'Verbrauch'], ['macros', 'Makros'], ['protein', 'Protein'], ['weekly', 'Wochenschnitt'], ['meas', 'Körpermaße'], ['water', 'Wasser']];
 const RANGES = [[7, 'Letzte 7 Tage'], [30, 'Letzte 30 Tage'], [90, 'Letzte 90 Tage'], [365, 'Letztes Jahr']];
 const RANGE_SHORT = { 7: '7 T', 30: '30 T', 90: '3 M', 365: '1 J' };
-let chartObj = null;
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 // Body-fat history: every day with a value, oldest first.
-const bfHistory = () => Object.keys(S.measures).filter(d => S.measures[d].bf != null).sort().map(d => ({ d, v: S.measures[d].bf, m: S.measures[d].bfm || '', ci: S.measures[d].bfci || null, ver: S.measures[d].bfv || 0 }));
+const bfHistory = () => Object.keys(S.measures).filter(d => S.measures[d].bf != null).sort().map(d => ({ d, v: S.measures[d].bf, m: S.measures[d].bfm || '', ci: S.measures[d].bfci || null, ver: S.measures[d].bfv || 0, ai: S.measures[d].bfai || null }));
 // Camera scans of the current model only (v5: each scan on its own, see bsObs; scans of model v4 were recomputed with
 // it once, older ones used other formulas).
 const bfCamScans = (hist = bfHistory()) => hist.filter(x => x.m === 'cam' && x.ver >= 5);
@@ -17,96 +16,137 @@ const bfCamScans = (hist = bfHistory()) => hist.filter(x => x.m === 'cam' && x.v
 // one person it is off in about the same way every time; what varies from one result to the next is much smaller
 // (simulated with BodyM's camera errors: about 0.5 points for men, 0.25 for women). If the person's own results
 // scatter more, that is used.
-// Compares the first scan with the latest one – each on its own, nothing averaged.
+// Compares the first scan with the latest one – each on its own, nothing averaged. With the AI view only scans of the
+// same kind are compared (with or without it): the two see a person differently, and the AI's answers vary more.
 function bfCamChange(hist = bfHistory()) {
-  const cam = bfCamScans(hist); if (cam.length < 2) return null;
-  const g1 = cam[0], g2 = cam.at(-1);
+  const g2 = bfCamScans(hist).at(-1), cam = bfCamScans(hist).filter(x => !!(x.ai?.w > 0) === !!(g2?.ai?.w > 0)); if (cam.length < 2) return null;
+  const g1 = cam[0], rep = x => BA.repeat(BS.scanSd(S.profile?.sex), x.ai?.w > 0 ? x.ai : null);
   // own scatter from successive scans (a real change in between only makes this larger, never smaller)
   const diffs = cam.slice(1).map((x, i) => x.v - cam[i].v), own = cam.length >= 4 ? Math.sqrt(avg(diffs.map(x => x * x)) / 2) : 0;
-  const sd = Math.max(BS.scanSd(S.profile?.sex), own), delta = g2.v - g1.v, ci = 1.96 * sd * Math.SQRT2;
+  const sd = Math.max(rep(g1), rep(g2), own), delta = g2.v - g1.v, ci = 1.96 * sd * Math.SQRT2;
   return { delta, ci, from: g1.d, to: g2.d, n: cam.length, sure: Math.abs(delta) > ci };
 }
 const bfChangeText = ch => t('Kamera-Verlauf seit {d}: {x} % (± {ci})', { d: fmtShort(ch.from), x: signed(ch.delta, 1), ci: de(ch.ci, 1) }) + ' · '
   + t(ch.sure ? (ch.delta < 0 ? 'sicher gesunken' : 'sicher gestiegen') : 'noch innerhalb der Messschwankung');
 
+// The page: first where you stand now (four tiles), then one section per topic – weight, body fat, body measurements,
+// nutrition, expenditure, water – each with its numbers and its own chart. A tile scrolls to its section.
+const charts = {};
+let chartIO = null;
+const CHART_DEF = { weight: { range: 90 }, bf: { range: 0, bfm: 'pct' }, meas: { range: 0, meas: 'waist' }, food: { range: 30, sub: 'kcal', type: 'line' }, tdee: { range: 90 }, water: { range: 30 } };
+const cstate = k => ui.charts[k] ||= { ...CHART_DEF[k] };
+const secHead = (icon, title, color, right = '') => `<div class="psec-head"><h3 style="--sec-c:${color}">${I(icon)}<span>${title}</span></h3>${right}</div>`;
+const chartHtml = () => `<div class="chartbox"><canvas role="img"></canvas></div>
+  <div class="chart-foot"><p class="hint c-info"></p><div class="c-range"></div><div class="chart-opts c-opts"></div></div>`;
+const addBtn = (id, label) => `<button class="round-btn fill" id="${id}" aria-label="${label}">${I('plus')}</button>`;
+const countNum = (x, d = 0) => `<span data-count="${d ? r1(x) : Math.round(x)}"${d ? ` data-dec="${d}"` : ''}>${de(x, d)}</span>`;
+
 function renderProgress(v) {
+  for (const k in charts) { charts[k].destroy(); delete charts[k]; }
+  chartIO?.disconnect();
   const ws = weightSeries(), last = ws.at(-1), rate = weeklyRate(ws), p = S.profile, wd = Object.keys(S.weights).sort();
-  const { cur, prev } = insights(), due = checkinDue(), dk = cur.kcal - prev.kcal;
-  const md = Object.keys(S.measures).sort(), lastM = md.length ? S.measures[md.at(-1)] : {}, firstM = md.length ? S.measures[md[0]] : {};
+  const { cur, prev } = insights(), bh = bfHistory(), lb = bh.at(-1), w = currentWeight(), est = estimateTDEE();
   topAction(t('Wiegen'), () => weightSheet());
-  let html = due ? `<button class="card banner" id="ciOpen"><span class="banner-ic">${I('calendar')}</span><span class="grow"><b>${t('Wöchentlicher Check-in')}</b><span class="sub">${t('Ziele an deinen echten Verbrauch anpassen')}</span></span><span class="badge">${t('Fällig')}</span>${I('chevR', 'chev')}</button>` : '';
-
-  // ---- Weight
-  if (last) {
-    const startW = S.weights[wd[0]], delta = last.t - startW, goalDir = p?.goal === 'gain' ? 1 : p?.goal === 'maintain' ? 0 : -1;
-    const good = goalDir ? Math.sign(delta) === goalDir : Math.abs(delta) < 1;
-    const gw = p?.goalWeight, prog = gw && startW !== gw ? Math.max(0, Math.min(1, (startW - last.t) / (startW - gw))) : null;
-    html += `<section class="card metric" id="wCard"><div class="metric-top"><div class="grow"><span class="metric-l">${I('scale')} ${t('Trendgewicht')}</span>
-      <div class="metric-v"><span data-count="${r1(last.t)}" data-dec="1">${de(last.t, 1)}</span><small>kg</small></div>
-      <div class="metric-d">${Math.abs(delta) >= 0.05 ? `<span class="pill${good ? ' good' : ''}">${I(delta < 0 ? 'trendDown' : 'trendUp')}${signed(delta, 1)} kg ${t('seit {d}', { d: wd[0].slice(0, 4) === today().slice(0, 4) ? fmtShort(wd[0]) : fmtYearShort(wd[0]) })}</span>` : ''}
-        ${rate != null ? `<span class="pill acc">${signed(rate, 2)} kg/${t('Woche')}</span>` : ''}</div></div>
-      <button class="round-btn fill" id="wAdd" aria-label="${t('Wiegen')}">${I('plus')}</button></div>
-      ${prog != null ? `<div class="goalbar"><div class="bar"><i style="width:${prog * 100}%"></i></div><div class="goalbar-l"><span>${t('Start')} <b>${de(startW, 1)}</b></span><span>${Math.abs(last.t - gw) < 0.1 ? t('Ziel erreicht!') : t('noch {k} kg', { k: de(Math.abs(last.t - gw), 1) })}</span><span>${t('Ziel')} <b>${de(gw, 1)}</b></span></div></div>` : ''}
-      ${sparkline(ws.slice(-120).map((x, i, a) => x.w != null || i === a.length - 1 ? x.t : null), { w: 360, h: 74 })}</section>`;
-  } else html += `<section class="card metric"><span class="metric-l">${I('scale')} ${t('Gewicht')}</span><p class="hint flush" style="margin-top:8px">${t('Wiege dich morgens nach dem Aufstehen – FitScan glättet die Schwankungen zu einem Trend.')}</p><button class="btn block" id="wAdd" style="margin-top:14px">${I('plus')}${t('Gewicht eintragen')}</button></section>`;
-
-  // ---- Body fat
-  const bh = bfHistory(), lb = bh.at(-1), w = currentWeight();
-  if (lb) {
-    const fb = bh[0], comp = p ? bodyComp(lb.v, w, p.height) : null, ci = lb.ci, cam = bfCamChange(bh);
-    const ch = cam || (bh.length > 1 ? { delta: lb.v - fb.v, from: fb.d, sure: true } : null);
-    const chPill = ch && Math.abs(ch.delta) >= 0.1 ? `<span class="pill${!ch.sure ? '' : ch.delta < 0 ? ' good' : ' warn'}" title="${cam ? esc(bfChangeText(cam)) : ''}">${I(ch.delta < 0 ? 'trendDown' : 'trendUp')}${signed(ch.delta, 1)} % ${t('seit {d}', { d: fmtShort(ch.from) })}${ch.sure ? '' : ' · ' + t('Messschwankung')}</span>` : '';
-    html += `<section class="card metric" id="bfCard"><div class="metric-top"><div class="grow"><span class="metric-l">${I('target')} ${t('Körperfett')}<span class="metric-meta">· ${t(BF_METHOD_NAME[lb.m] || 'Messung')}, ${fmtShort(lb.d)}</span></span>
-      <div class="metric-v"><span data-count="${lb.v}" data-dec="1">${de(lb.v, 1)}</span><small>%</small>${ci ? `<span class="pm">± ${de((ci[1] - ci[0]) / 2, 1)}</span>` : ''}</div>
-      <div class="metric-d">${chPill}${p ? `<span class="pill acc">${bfClass(lb.v, p.sex)}</span>` : ''}</div></div>
-      <button class="round-btn fill" id="bfAdd" aria-label="${t('Körperfett messen')}">${I('plus')}</button></div>
-      ${comp ? `<div class="bf-split"><div class="bf-bar"><i style="width:${Math.min(100, Math.max(0, lb.v))}%"></i></div>
-        <div class="bf-split-l"><span><i class="fat"></i>${t('Fett')} <b>${de(comp.fat, 1)} kg</b></span><span>${t('Mager')} <b>${de(comp.lean, 1)} kg</b><i class="lean"></i></span></div></div>` : ''}
-      ${bh.length > 1 ? sparkline(bh.map(x => x.v), { w: 360, h: 64, color: 'var(--p)', dots: bh.length <= 6 }) : ''}</section>`;
-  } else {
-    const est = p ? bfBMI(p, w) : null;
-    html += `<section class="card metric" id="bfCard"><div class="metric-top"><div class="grow"><span class="metric-l">${I('target')} ${t('Körperfett')}</span>
-      <div class="metric-v">${est != null ? `≈ ${de(est, 0)}<small>%</small>` : '–'}</div></div>
-      <button class="round-btn fill" id="bfAdd" aria-label="${t('Körperfett messen')}">${I('plus')}</button></div>
-      <p class="hint flush" style="margin-top:6px">${est != null ? t('Nur grob aus BMI geschätzt. Lass die Kamera schätzen oder miss mit dem Maßband – dann siehst du hier, wie dein Körperfett sinkt.') : t('Lass die Kamera schätzen oder miss mit dem Maßband – dann siehst du hier, wie dein Körperfett sinkt.')}</p>
-      </section>`;
-  }
-
-  // ---- Energy expenditure
-  html += energyCard();
-
-  // ---- Charts
-  html += `<section class="card chart-card">
-    <div class="chart-head"><span class="title-pick chart-pick"><span id="cMetricName">${t(METRICS.find(m => m[0] === ui.chart.metric)[1])}</span>${I('chevR', 'title-chev')}<select id="cMetric" aria-label="${t('Diagramm')}">${METRICS.map(([k, l]) => `<option value="${k}" ${ui.chart.metric === k ? 'selected' : ''}>${t(l)}</option>`).join('')}</select></span>
-      <span id="cHeadOpt"></span></div>
-    <div class="chartbox"><canvas id="chart" role="img"></canvas></div>
-    <div class="chart-foot"><p class="hint" id="cInfo"></p><div id="cRangeBox"></div><div class="chart-opts" id="cOpts"></div></div></section>`;
-
-  html += `<div class="sec"><h4>${t('Diese Woche')}</h4><span>${t('{n} von 7 Tagen geloggt', { n: cur.n })}</span></div>
-  <section class="card"><div class="grid2 gap">
-    ${stat(t('Ø Kalorien'), cur.n ? de(cur.kcal) : '–', cur.n ? 'kcal' : '', prev.n && cur.n ? t('{d} vs. Vorwoche', { d: signed(dk) }) : '')}
-    ${stat(t('Ø Protein'), cur.n ? r0(cur.p) : '–', cur.n ? 'g' : '', t('Ziel {g} g', { g: S.goals.p }))}
-    ${stat(t('Im Zielbereich'), `${cur.adh}/${cur.n}`, '', t('Tage ±10 % vom Kalorienziel'))}
-    ${stat(t('Proteinziel erreicht'), `${cur.ph}/${cur.n}`, '', t('Tage · Serie {s}', { s: streak() }))}</div></section>
-
-  <div class="sec"><h4>${t('Körpermaße')}</h4><span><button class="link-btn" id="mAdd">${I('plus')}${t('Messen')}</button></span></div>
-  <section class="card">${md.some(d => MEAS.some(([k]) => k !== 'bf' && S.measures[d][k] != null)) ? `<div class="grid3 gap">${MEAS.filter(([k]) => k !== 'bf' && lastM[k] != null).map(([k, l]) => { const dlt = firstM[k] != null && md.length > 1 ? lastM[k] - firstM[k] : null;
-      return stat(t(l), de(lastM[k], 1), measUnit(k), dlt == null ? '' : signed(dlt, 1)); }).join('')}</div><p class="hint">${t('Zuletzt {a} · Veränderung seit {b}', { a: fmtDate(md.at(-1)), b: fmtDate(md[0]) })}</p>`
-    : `<p class="hint flush">${t('Taille, Hüfte, Brust & Co. zeigen Fortschritt, den die Waage nicht sieht.')}</p>`}</section>
-
-  <div class="sec"><h4>${t('Wiegungen')}</h4>${wd.length > 6 ? `<span><button class="link-btn" id="wAll">${ui.allW ? t('Weniger') : t('Alle {n}', { n: wd.length })}</button></span>` : ''}</div>
-  <section class="card list">${wd.slice().reverse().slice(0, ui.allW ? 400 : 6).map(d => `<button class="row-item" data-wd="${d}"><span class="grow">${fmtDate(d)}</span><span class="sub">${t('Trend')} ${de(trendAt(ws, d), 1)}</span><b class="row-val">${de(S.weights[d], 1)} kg</b></button>`).join('') || `<p class="hint pad">${t('Noch keine Einträge')}</p>`}</section>`;
+  let html = checkinDue() ? `<button class="card banner" id="ciOpen"><span class="banner-ic">${I('calendar')}</span><span class="grow"><b>${t('Wöchentlicher Check-in')}</b><span class="sub">${t('Ziele an deinen echten Verbrauch anpassen')}</span></span><span class="badge">${t('Fällig')}</span>${I('chevR', 'chev')}</button>` : '';
+  html += overviewHtml({ last, rate, p, lb, w, est, cur });
+  html += weightSec(ws, last, p, wd) + bfSec(bh, lb, w, p) + measSec() + foodSec(cur, prev) + energySec(est);
+  if (Object.values(S.water).some(x => x > 0)) html += `<section class="card psec" id="secWa" data-chart="water">${secHead('drop', t('Wasser'), 'var(--acc)')}${chartHtml()}</section>`;
   v.innerHTML = html;
 
   if ($('#ciOpen')) $('#ciOpen').onclick = checkinSheet;
   $('#wAdd').onclick = () => weightSheet();
   $('#bfAdd').onclick = () => bfAddSheet();
   $('#mAdd').onclick = () => measureSheet();
-  if ($('#wAll')) $('#wAll').onclick = () => { ui.allW = !ui.allW; rerender(); };
-  if ($('#enInfo')) $('#enInfo').onclick = checkinSheet;
-  $('#cMetric', v).onchange = e => { ui.chart.metric = e.target.value; $('#cMetricName', v).textContent = t(METRICS.find(m => m[0] === e.target.value)[1]); drawChart(); };
-  $$('[data-wd]', v).forEach(el => el.onclick = () => weightSheet(el.dataset.wd));
-  drawChart();
+  if ($('#wAll')) $('#wAll').onclick = weighInsSheet;
+  $$('[data-go]', v).forEach(b => b.onclick = () => $('#' + b.dataset.go)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }));
+  $$('[data-meas]', v).forEach(b => b.onclick = () => { cstate('meas').meas = b.dataset.meas; $$('[data-meas]', v).forEach(x => x.classList.toggle('on', x === b)); drawChart('meas'); });
+  if ($('#foodSub')) bindSeg(v, 'foodSub', s => { cstate('food').sub = s; drawChart('food'); });
+  // A chart is drawn when its section comes near the screen: six at once would hold up the page.
+  const secs = $$('[data-chart]', v);
+  if ('IntersectionObserver' in window) {
+    chartIO = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { chartIO.unobserve(e.target); drawChart(e.target.dataset.chart); } }), { rootMargin: '300px 0px' });
+    secs.forEach(s => chartIO.observe(s));
+  } else secs.forEach(s => drawChart(s.dataset.chart));
+}
+
+// Where you stand: weight, body fat, nutrition of the last 7 days, expenditure.
+function overviewHtml({ last, rate, p, lb, w, est, cur }) {
+  const tile = (go, icon, color, label, val, unit, sub, cls = '') => `<button class="card ov" data-go="${go}"><span class="ov-l" style="--ov-c:${color}">${I(icon)}${label}</span>
+    <b class="ov-v">${val}${unit ? `<small>${unit}</small>` : ''}</b><span class="ov-s ${cls}">${sub}</span></button>`;
+  const goalDir = p?.goal === 'gain' ? 1 : p?.goal === 'maintain' ? 0 : -1, wGood = rate != null && (goalDir ? Math.sign(rate) === goalDir : Math.abs(rate) < 0.1);
+  const wT = last ? tile('secW', 'scale', 'var(--acc)', t('Gewicht'), countNum(last.t, 1), 'kg', rate != null ? `${signed(rate, 2)} kg/${t('Woche')}` : t('Trendgewicht'), wGood ? 'good' : '')
+    : tile('secW', 'scale', 'var(--acc)', t('Gewicht'), '–', '', t('Noch nicht gewogen'));
+  const comp = lb && p && w ? bodyComp(lb.v, w, p.height) : null, bmiEst = !lb && p && w ? bfBMI(p, w) : null;
+  const bT = lb ? tile('secB', 'target', 'var(--p)', t('Körperfett'), countNum(lb.v, 1), '%', comp ? t('Fett {k} kg', { k: de(comp.fat, 1) }) : bfMethodName(lb))
+    : tile('secB', 'target', 'var(--p)', t('Körperfett'), bmiEst != null ? '≈ ' + de(bmiEst, 0) : '–', bmiEst != null ? '%' : '', t(bmiEst != null ? 'Nur aus BMI geschätzt' : 'Noch nicht gemessen'));
+  const nT = tile('secN', 'utensils', 'var(--c)', t('Ernährung'), cur.n ? countNum(cur.kcal) : '–', cur.n ? 'kcal' : '', cur.n ? t('Ø letzte 7 Tage') : t('Noch nichts geloggt'));
+  const f = !est && p ? computeGoals({ ...p, weight: w || p.weight }) : null;
+  const eT = est ? tile('secE', 'flame', 'var(--flame)', t('Verbrauch'), countNum(est.tdee), 'kcal', t('gemessen aus {n} Tagen', { n: est.N }), 'good')
+    : tile('secE', 'flame', 'var(--flame)', t('Verbrauch'), f ? '≈ ' + de(f.tdee) : '–', f ? 'kcal' : '', t('Formel · {k}/14 Tage', { k: Math.min(14, tdeeProgress().logged) }));
+  return `<div class="ov-grid">${wT}${bT}${nT}${eT}</div>`;
+}
+
+function weightSec(ws, last, p, wd) {
+  if (!last) return `<section class="card psec" id="secW">${secHead('scale', t('Gewicht'), 'var(--acc)', addBtn('wAdd', t('Wiegen')))}
+    <p class="hint flush">${t('Wiege dich morgens nach dem Aufstehen – FitScan glättet die Schwankungen zu einem Trend.')}</p></section>`;
+  const startW = S.weights[wd[0]], delta = last.t - startW, goalDir = p?.goal === 'gain' ? 1 : p?.goal === 'maintain' ? 0 : -1;
+  const good = goalDir ? Math.sign(delta) === goalDir : Math.abs(delta) < 1;
+  const gw = p?.goalWeight, prog = gw && startW !== gw ? Math.max(0, Math.min(1, (startW - last.t) / (startW - gw))) : null;
+  return `<section class="card psec" id="secW" data-chart="weight">${secHead('scale', t('Gewicht'), 'var(--acc)', `<span class="c-head-opt"></span>${addBtn('wAdd', t('Wiegen'))}`)}
+    <div class="metric-d">${Math.abs(delta) >= 0.05 ? `<span class="pill${good ? ' good' : ''}">${I(delta < 0 ? 'trendDown' : 'trendUp')}${signed(delta, 1)} kg ${t('seit {d}', { d: wd[0].slice(0, 4) === today().slice(0, 4) ? fmtShort(wd[0]) : fmtYearShort(wd[0]) })}</span>` : ''}</div>
+    ${prog != null ? `<div class="goalbar"><div class="bar"><i style="width:${prog * 100}%"></i></div><div class="goalbar-l"><span>${t('Start')} <b>${de(startW, 1)}</b></span><span>${Math.abs(last.t - gw) < 0.1 ? t('Ziel erreicht!') : t('noch {k} kg', { k: de(Math.abs(last.t - gw), 1) })}</span><span>${t('Ziel')} <b>${de(gw, 1)}</b></span></div></div>` : ''}
+    ${chartHtml()}
+    <button class="psec-more" id="wAll"><span class="grow">${t('Alle Wiegungen')}</span><span class="sub">${de(wd.length)}</span>${I('chevR', 'chev')}</button></section>`;
+}
+function weighInsSheet() {
+  const ws = weightSeries(), wd = Object.keys(S.weights).sort().reverse();
+  openSheet(`${sheetHead(t('Alle Wiegungen'), t(wd.length === 1 ? '{n} Eintrag' : '{n} Einträge', { n: de(wd.length) }))}
+    <div class="card list">${wd.map(d => `<button class="row-item" data-wd="${d}"><span class="grow">${fmtDate(d)}${d.slice(0, 4) !== today().slice(0, 4) ? ' ' + d.slice(0, 4) : ''}</span><span class="sub">${t('Trend')} ${de(trendAt(ws, d), 1)}</span><b class="row-val">${de(S.weights[d], 1)} kg</b></button>`).join('')}</div>`, sh => {
+    $$('[data-wd]', sh).forEach(el => el.onclick = () => weightSheet(el.dataset.wd));
+  });
+}
+
+function bfSec(bh, lb, w, p) {
+  const add = addBtn('bfAdd', t('Körperfett messen'));
+  if (!lb) return `<section class="card psec" id="secB">${secHead('target', t('Körperfett'), 'var(--p)', add)}
+    <p class="hint flush">${t('Lass die Kamera schätzen oder miss mit dem Maßband – dann siehst du hier, wie dein Körperfett sinkt.')}</p></section>`;
+  const fb = bh[0], comp = p && w ? bodyComp(lb.v, w, p.height) : null, ci = lb.ci, cam = bfCamChange(bh);
+  const ch = cam || (bh.length > 1 ? { delta: lb.v - fb.v, from: fb.d, sure: true } : null);
+  const chPill = ch && Math.abs(ch.delta) >= 0.1 ? `<span class="pill${!ch.sure ? '' : ch.delta < 0 ? ' good' : ' warn'}" title="${cam ? esc(bfChangeText(cam)) : ''}">${I(ch.delta < 0 ? 'trendDown' : 'trendUp')}${signed(ch.delta, 1)} % ${t('seit {d}', { d: fmtShort(ch.from) })}${ch.sure ? '' : ' · ' + t('Messschwankung')}</span>` : '';
+  return `<section class="card psec" id="secB" data-chart="bf">${secHead('target', t('Körperfett'), 'var(--p)', add)}
+    <p class="psec-meta">${bfMethodName(lb)}, ${fmtShort(lb.d)}${ci ? ` · ± ${de((ci[1] - ci[0]) / 2, 1)} %` : ''}</p>
+    <div class="metric-d">${chPill}${p ? `<span class="pill acc">${bfClass(lb.v, p.sex)}</span>` : ''}</div>
+    ${comp ? `<div class="bf-split"><div class="bf-bar"><i style="width:${Math.min(100, Math.max(0, lb.v))}%"></i></div>
+      <div class="bf-split-l"><span><i class="fat"></i>${t('Fett')} <b>${de(comp.fat, 1)} kg</b></span><span>${t('Mager')} <b>${de(comp.lean, 1)} kg</b><i class="lean"></i></span></div></div>` : ''}
+    ${chartHtml()}</section>`;
+}
+
+// Body measurements: the latest value of each, tapping one shows it in the chart. Body fat has its own section.
+function measSec() {
+  const md = Object.keys(S.measures).filter(d => MEAS.some(([k]) => k !== 'bf' && S.measures[d][k] != null)).sort(), add = addBtn('mAdd', t('Messen'));
+  if (!md.length) return `<section class="card psec" id="secM">${secHead('ruler', t('Körpermaße'), 'var(--f)', add)}
+    <p class="hint flush">${t('Taille, Hüfte, Brust & Co. zeigen Fortschritt, den die Waage nicht sieht.')}</p></section>`;
+  const vals = MEAS.filter(([k]) => k !== 'bf').map(([k, l]) => { const ds = md.filter(d => S.measures[d][k] != null); return ds.length ? { k, l, v: S.measures[ds.at(-1)][k], dl: ds.length > 1 ? S.measures[ds.at(-1)][k] - S.measures[ds[0]][k] : null } : null; }).filter(Boolean);
+  const C = cstate('meas'); if (!vals.some(x => x.k === C.meas)) C.meas = vals[0].k;
+  return `<section class="card psec" id="secM" data-chart="meas">${secHead('ruler', t('Körpermaße'), 'var(--f)', add)}
+    <p class="psec-meta">${t('Zuletzt {a}', { a: fmtDate(md.at(-1)) })}</p>
+    <div class="meas-tiles">${vals.map(x => `<button class="meas-t${x.k === C.meas ? ' on' : ''}" data-meas="${x.k}"><span>${t(x.l)}</span><b>${de(x.v, 1)}<small>cm</small></b><em>${x.dl != null ? signed(x.dl, 1) + ' cm' : '&nbsp;'}</em></button>`).join('')}</div>
+    ${chartHtml()}</section>`;
+}
+
+function foodSec(cur, prev) {
+  const dk = cur.kcal - prev.kcal, C = cstate('food');
+  if (!Object.keys(S.entries).some(isLogged)) return `<section class="card psec" id="secN">${secHead('utensils', t('Ernährung'), 'var(--c)')}
+    <p class="hint flush">${t('Sobald du Mahlzeiten einträgst, siehst du hier Kalorien, Protein und Makros im Verlauf.')}</p></section>`;
+  return `<section class="card psec" id="secN" data-chart="food">${secHead('utensils', t('Ernährung'), 'var(--c)', '<span class="c-head-opt"></span>')}
+    <p class="psec-meta">${t('Letzte 7 Tage')} · ${t('{n} von 7 Tagen geloggt', { n: cur.n })}</p>
+    <div class="grid2 gap pc-stats psec-stats">
+      ${stat(t('Ø Kalorien'), cur.n ? de(cur.kcal) : '–', cur.n ? 'kcal' : '', prev.n && cur.n ? t('{d} vs. Vorwoche', { d: signed(dk) }) : t('Ziel {g}', { g: de(S.goals.kcal) }))}
+      ${stat(t('Ø Protein'), cur.n ? r0(cur.p) : '–', cur.n ? 'g' : '', t('Ziel {g} g', { g: S.goals.p }))}
+      ${stat(t('Im Zielbereich'), `${cur.adh}/${cur.n}`, '', t('Tage ±10 % vom Kalorienziel'))}
+      ${stat(t('Proteinziel erreicht'), `${cur.ph}/${cur.n}`, '', t('Tage · Serie {s}', { s: streak() }))}</div>
+    ${seg('foodSub', [['kcal', t('Kalorien')], ['protein', t('Protein')], ['macros', t('Makros')]], C.sub, 'sm psec-seg')}
+    ${chartHtml()}</section>`;
 }
 
 // The + on the body-fat card: estimate with the camera or measure (tape, caliper, scale …).
@@ -119,20 +159,20 @@ function bfAddSheet() {
   });
 }
 
-// Energy card: measured expenditure (with its uncertainty), split into resting rate and activity, against what was eaten.
-function energyCard() {
-  const est = estimateTDEE(), rr = restingRate(), p = S.profile;
-  const head = `<span class="metric-l">${I('flame')} ${t('Dein Verbrauch pro Tag')}</span>`;
+// Expenditure: measured (with its uncertainty), split into resting rate and activity, against what was eaten, and how
+// it developed. Until there is enough data: how far along it is, and the formula.
+function energySec(est) {
+  const rr = restingRate(), p = S.profile, head = secHead('flame', t('Verbrauch'), 'var(--flame)');
   if (!est) {
     const pr = tdeeProgress(), f = p ? computeGoals({ ...p, weight: currentWeight() || p.weight }) : null, k = Math.min(pr.logged, pr.need);
-    return `<section class="card metric" id="enCard">${head}
+    return `<section class="card psec" id="secE">${head}
       <div class="mini-ring-row" style="margin-top:12px"><div class="ring">${ring(k, pr.need, 64, 7, 'var(--flame)')}<div class="center"><b style="font-size:15px">${k}/${pr.need}</b></div></div>
       <p class="hint flush grow">${t('Logge etwa zwei Wochen lang dein Essen und wiege dich regelmäßig. Dann berechnet FitScan aus deinen echten Daten, wie viel du wirklich verbrauchst – genauer als jede Formel.')}</p></div>
       ${f ? `<div class="grid2" style="margin-top:16px">${stat(t('Grundumsatz (Formel)'), de(f.bmr), 'kcal')}${stat(t('Gesamt (Formel)'), '≈ ' + de(f.tdee), 'kcal')}</div>` : ''}</section>`;
   }
   const bmr = rr ? Math.min(rr.kcal, est.tdee) : null, act = bmr != null ? est.tdee - bmr : null, max = Math.max(est.tdee, est.avgIn) || 1, bal = est.avgIn - est.tdee;
   const pct = x => (Math.max(0, x) / max * 100).toFixed(1) + '%';
-  return `<section class="card metric" id="enCard">${head}
+  return `<section class="card psec metric" id="secE" data-chart="tdee">${head}
     <div class="metric-v"><span data-count="${est.tdee}">${de(est.tdee)}</span><small>kcal</small><span class="pm">± ${de(Math.round(1.645 * est.se / 10) * 10)}</span></div>
     <div class="metric-d"><span class="pill acc">${t('gemessen aus {n} Tagen', { n: est.N })}</span><span class="pill">${t('90 %-Bereich {a}–{b}', { a: de(est.lo), b: de(est.hi) })}</span></div>
     <div class="energy">
@@ -141,32 +181,35 @@ function energyCard() {
       ${bmr != null ? `<div class="legend" style="margin-top:2px"><span><i class="dot" style="background:var(--acc)"></i>${t('Grundumsatz')} <b>${de(bmr)}</b></span><span><i class="dot" style="background:var(--acc2);opacity:.55"></i>${t('Alltag & Sport')} <b>${de(act)}</b></span></div>` : ''}
     </div>
     <div class="metric-d" style="margin-top:12px"><span class="pill ${bal < -50 ? 'good' : bal > 50 ? 'warn' : ''}">${Math.abs(bal) <= 50 ? t('Ausgeglichen – Gewicht stabil') : t(bal < 0 ? 'Defizit {k} kcal/Tag ≈ {r} kg/Woche' : 'Überschuss {k} kcal/Tag ≈ {r} kg/Woche', { k: de(Math.abs(bal)), r: signed(bal * 7 / 7700, 2) })}</span></div>
+    ${chartHtml()}
     <details class="explain"><summary>${t('Wie wird das berechnet?')}</summary>
       <p>${t('In den letzten {n} Tagen hast du im Schnitt {i} kcal gegessen ({l} Tage geloggt) und dein Gewicht hat sich um {c} kg verändert ({w} Wiegungen, Ausgleichsgerade durch alle Werte). 1 kg Körpermasse entspricht etwa 7.700 kcal. Verbrauch = Aufnahme − gespeicherte Energie.', { n: est.N, i: de(est.avgIn), l: est.logged, c: signed(est.change, 2), w: est.weighed })}</p>
       <p>${rr?.how === 'lean' ? t('Der Grundumsatz (Ruhe, Katch-McArdle) stammt aus deiner Magermasse – dafür nutzt FitScan deinen Körperfettwert.') : t('Der Grundumsatz (Ruhe) ist mit der Mifflin-St-Jeor-Formel geschätzt. Mit einem Körperfettwert wird er genauer.')} ${t('Der Bereich wird enger, je länger und regelmäßiger du loggst und dich wiegst.')}</p></details>
   </section>`;
 }
 
-function chartOptions() {
-  const C = ui.chart, el = $('#cOpts'), head = $('#cHeadOpt'); if (!el || !head) return;
-  const sel = (id, opts, val, label = '') => `<select class="mini-select" id="${id}"${label ? ` aria-label="${label}"` : ''}>${opts.map(([k, l]) => `<option value="${k}" ${String(k) === String(val) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+// The options of one chart: the average at the top right (a view setting), the rest below the chart.
+function chartOptions(key, root) {
+  const C = cstate(key), el = $('.c-opts', root), head = $('.c-head-opt', root);
+  const sel = (id, opts, val, label = '') => `<select class="mini-select" id="${key}-${id}"${label ? ` aria-label="${label}"` : ''}>${opts.map(([k, l]) => `<option value="${k}" ${String(k) === String(val) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  const avgPick = s => sel('avg', AVGS.map(([k]) => [k, k ? t('Ø {n} Tage', { n: k }) : t('Ø aus')]), chartAvg(s), t('Durchschnitt'));
   let top = '', bottom = '';
-  // the average: off by default, over 7, 14 or 30 days – picked at the top right like a view setting
-  const avgPick = () => sel('cAvg', AVGS.map(([k]) => [k, k ? t('Ø {n} Tage', { n: k }) : t('Ø aus')]), chartAvg(), t('Durchschnitt'));
-  if (C.metric === 'weight') { top = avgPick(); if (hasBf()) bottom = `<button class="opt-chip${S.settings.chartLean ? ' on' : ''}" id="cLean" aria-pressed="${!!S.settings.chartLean}"><i></i>${t('Magermasse')}</button>`; }
-  if (['kcal', 'protein'].includes(C.metric)) { top = avgPick(); bottom = sel('cType', [['line', t('Linie')], ['bar', t('Balken')]], C.type); }
-  if (C.metric === 'bf') top = sel('cBfm', [['pct', t('Körperfett in %')], ['mass', t('Fett- & Magermasse')]], C.bfm || 'pct');
-  if (C.metric === 'meas') { const avail = MEAS.filter(([k]) => Object.values(S.measures).some(m => m[k] != null)); if (avail.length && !avail.some(m => m[0] === C.meas)) C.meas = avail[0][0]; top = avail.length ? sel('cMeas', avail.map(([k, l]) => [k, t(l)]), C.meas) : ''; }
-  head.innerHTML = top; el.innerHTML = bottom;
-  if ($('#cType')) $('#cType').onchange = e => { C.type = e.target.value; drawChart(); };
-  if ($('#cAvg')) $('#cAvg').onchange = e => { S.settings.chartAvg = +e.target.value; save(); drawChart(); };
-  if ($('#cMeas')) $('#cMeas').onchange = e => { C.meas = e.target.value; drawChart(); };
-  if ($('#cBfm')) $('#cBfm').onchange = e => { C.bfm = e.target.value; drawChart(); };
-  if ($('#cLean')) $('#cLean').onclick = () => { S.settings.chartLean = !S.settings.chartLean; save(); drawChart(); };
+  if (key === 'weight') { top = avgPick('chartAvg'); if (hasBf()) bottom = `<button class="opt-chip${S.settings.chartLean ? ' on' : ''}" id="weight-lean" aria-pressed="${!!S.settings.chartLean}"><i></i>${t('Magermasse')}</button>`; }
+  if (key === 'food' && C.sub !== 'macros') {
+    if (!(C.sub === 'kcal' && C.type === 'week')) top = avgPick('chartAvgFood');
+    bottom = sel('type', [['line', t('Linie')], ['bar', t('Balken')], ...(C.sub === 'kcal' ? [['week', t('Pro Woche')]] : [])], C.sub !== 'kcal' && C.type === 'week' ? 'line' : C.type);
+  }
+  if (key === 'bf') bottom = sel('bfm', [['pct', t('Körperfett in %')], ['mass', t('Fett- & Magermasse')]], C.bfm || 'pct');
+  if (head) head.innerHTML = top; if (el) el.innerHTML = bottom;
+  const on = (id, ev, fn) => { const x = $(`#${key}-${id}`, root); if (x) x[ev] = fn; };
+  on('type', 'onchange', e => { C.type = e.target.value; drawChart(key); });
+  on('avg', 'onchange', e => { S.settings[key === 'food' ? 'chartAvgFood' : 'chartAvg'] = +e.target.value; save(); drawChart(key); });
+  on('bfm', 'onchange', e => { C.bfm = e.target.value; drawChart(key); });
+  on('lean', 'onclick', () => { S.settings.chartLean = !S.settings.chartLean; save(); drawChart(key); });
 }
 const hasBf = () => Object.values(S.measures).some(m => m.bf != null);
 const AVGS = [[0, 'Aus'], [7, '7 T'], [14, '14 T'], [30, '30 T']];
-const chartAvg = () => AVGS.some(([k]) => k === S.settings.chartAvg) ? S.settings.chartAvg : 0;
+const chartAvg = (s = 'chartAvg') => AVGS.some(([k]) => k === S.settings[s]) ? S.settings[s] : 0;
 // The average over n days, centred on each day (the window shrinks at the edges), so the line runs through the middle
 // of the points instead of trailing behind them. Days between two values (up to 3 weeks apart) count with the straight
 // line between them: weighed once a week, "7 days" still means 7 days and not just one weigh-in. get(d) gives the value or null.
@@ -186,7 +229,7 @@ function chartFirstDay(metric) {
   const first = a => a.filter(Boolean).sort()[0] || null, logged = () => first(Object.keys(S.entries).filter(isLogged));
   if (metric === 'weight') return first(Object.keys(S.weights));
   if (metric === 'bf') return first(Object.keys(S.measures).filter(d => S.measures[d].bf != null));
-  if (metric === 'meas') return first(Object.keys(S.measures).filter(d => S.measures[d][ui.chart.meas] != null));
+  if (metric === 'meas') return first(Object.keys(S.measures).filter(d => S.measures[d][cstate('meas').meas] != null));
   if (metric === 'water') return first(Object.keys(S.water).filter(d => S.water[d] > 0));
   if (metric === 'tdee') { const a = logged(), b = first(Object.keys(S.weights)); return a && b ? (a > b ? a : b) : null; }   // needs both
   return logged();
@@ -194,19 +237,21 @@ function chartFirstDay(metric) {
 // The period pick below the chart: only periods shorter than the data there is, plus "since the start". With data of a
 // few days only, there is nothing to pick.
 const fmtYearShort = d => new Date(d + 'T12:00:00').toLocaleDateString(LOC(), { day: 'numeric', month: 'numeric', year: '2-digit' });
-function chartRange(first, end) {
-  const C = ui.chart, span = first ? daysBetween(first, end) + 1 : 0, avail = RANGES.filter(([k]) => k < span);
-  const range = avail.some(([k]) => k === C.range) ? C.range : 0, el = $('#cRangeBox');
+function chartRange(key, root, first, end) {
+  const C = cstate(key), span = first ? daysBetween(first, end) + 1 : 0, avail = RANGES.filter(([k]) => k < span);
+  const range = avail.some(([k]) => k === C.range) ? C.range : 0, el = $('.c-range', root);
   if (el) {
-    el.innerHTML = first && avail.length ? seg('cRange', [...avail.map(([k]) => [k, t(RANGE_SHORT[k])]), [0, t('Seit Anfang')]], range, 'sm range-seg') : '';
-    if ($('#cRange')) { $('#cRange').setAttribute('aria-label', t('Zeitraum')); bindSeg(el, 'cRange', x => { C.range = +x; drawChart(); }); }
+    el.innerHTML = first && avail.length ? seg(key + '-range', [...avail.map(([k]) => [k, t(RANGE_SHORT[k])]), [0, t('Seit Anfang')]], range, 'sm range-seg') : '';
+    const s = $(`#${key}-range`, el); if (s) { s.setAttribute('aria-label', t('Zeitraum')); bindSeg(el, key + '-range', x => { C.range = +x; drawChart(key); }); }
   }
   return range;
 }
-function drawChart() {
-  const C = ui.chart, cv = $('#chart'); if (!cv) return; chartObj?.destroy(); chartOptions();
+function drawChart(key) {
+  const root = $(`[data-chart="${key}"]`), cv = root && $('canvas', root); if (!cv) return;
+  charts[key]?.destroy(); delete charts[key]; chartOptions(key, root);
+  const C = cstate(key), metric = key === 'food' ? (C.sub === 'kcal' && C.type === 'week' ? 'weekly' : C.sub) : key;
   // from the first day with data (no data yet: the last 7 days, empty)
-  const end = today(), fd = chartFirstDay(C.metric), has = fd && fd <= end, first = has ? fd : addDays(end, -6), range = chartRange(has ? fd : null, end);
+  const end = today(), fd = chartFirstDay(metric), has = fd && fd <= end, first = has ? fd : addDays(end, -6), range = chartRange(key, root, has ? fd : null, end);
   let start = range ? addDays(end, -range + 1) : first; if (start < first) start = first;
   const days = []; for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
   const col = { mut: css('--mut'), mut2: css('--mut2'), line: css('--line'), ink: css('--txt'), acc: css('--acc'), p: css('--p'), c: css('--c'), f: css('--f'), surf: css('--fill'), bg: css('--bg') };
@@ -215,7 +260,7 @@ function drawChart() {
   const tot = {}; const totals = d => tot[d] ||= dayTotals(d);
   const long = days.length > 270, monthYear = d => new Date(d + 'T12:00:00').toLocaleDateString(LOC(), { month: 'short', year: '2-digit' });
   let datasets = [], labels = days.map(long ? monthYear : fmtShort), info = '', stacked = false, unit = '', dec = 0, byDay = true, yLim = null, y2Lim = null;
-  if (C.metric === 'weight') {
+  if (metric === 'weight') {
     // every weigh-in, joined by a line; the average on top when picked (then the weigh-ins step back)
     const raw = days.map(d => S.weights[d] ?? null), n = raw.filter(x => x != null).length, a = chartAvg(), dot = n > 150 ? 0 : n > 60 ? 2 : 3;
     datasets = [{ type: 'line', label: t('Gewicht'), data: raw, order: 2, borderColor: a ? col.mut2 : col.acc, backgroundColor: a ? col.mut2 : fade(col.acc), fill: !a, borderWidth: a ? 1.25 : 2.25,
@@ -240,7 +285,7 @@ function drawChart() {
         info += ' · ' + (lv.length > 1 ? t('Magermasse {v} kg ({d} kg seit {date})', { v: de(lv.at(-1), 1), d: signed(dl, 1), date: fmtShort(days[lb]) }) : t('Magermasse {v} kg', { v: de(lv[0], 1) }));
       } else info += ' · ' + t('Keine Körperfettmessung in diesem Zeitraum.');
     }
-  } else if (C.metric === 'bf') {
+  } else if (metric === 'bf') {
     // Body fat: % with the camera's confidence band, or fat vs. lean mass in kg (is the loss fat or muscle?)
     const ws = weightSeries(), bf = days.map(d => S.measures[d]?.bf ?? null), n = bf.filter(x => x != null).length; dec = 1;
     if (C.bfm === 'mass') {
@@ -258,46 +303,49 @@ function drawChart() {
       const vals = bf.filter(x => x != null);
       info = vals.length > 1 ? t('{n} Messungen · {d} % im Zeitraum', { n: vals.length, d: signed(vals.at(-1) - vals[0], 1) }) + (days.some(d => S.measures[d]?.bfci) ? ' · ' + t('Fläche = Unsicherheit der Kamera-Schätzung') : '') : vals.length ? t('Eine Messung im Zeitraum – miss regelmäßig, z. B. jede Woche.') : t('Noch keine Körperfettwerte in diesem Zeitraum.');
     }
-  } else if (C.metric === 'kcal' || C.metric === 'protein') {
-    const k = C.metric === 'kcal' ? 'kcal' : 'p', c = k === 'kcal' ? col.acc : col.p, raw = days.map(d => isLogged(d) ? r0(totals(d)[k]) : null);
-    datasets = [{ type: C.type, label: t(k === 'kcal' ? 'Kalorien' : 'Protein'), data: raw, borderColor: c, backgroundColor: C.type === 'bar' ? c : fade(c), fill: C.type === 'line', borderWidth: 2, borderRadius: 4, maxBarThickness: 18, tension: .3, pointRadius: 0, pointHoverRadius: 4, spanGaps: true }, goalLine(S.goals[k])];
-    const a = chartAvg(); if (a) datasets.push({ type: 'line', label: t('Ø {n} Tage', { n: a }), data: movingAvg(days, a, d => isLogged(d) ? totals(d)[k] : null).map(x => x == null ? null : r0(x)), borderColor: col.ink, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: .4, spanGaps: true });
+  } else if (metric === 'kcal' || metric === 'protein') {
+    const k = metric === 'kcal' ? 'kcal' : 'p', c = k === 'kcal' ? col.acc : col.p, typ = C.type === 'bar' ? 'bar' : 'line', raw = days.map(d => isLogged(d) ? r0(totals(d)[k]) : null);
+    datasets = [{ type: typ, label: t(k === 'kcal' ? 'Kalorien' : 'Protein'), data: raw, borderColor: c, backgroundColor: typ === 'bar' ? c : fade(c), fill: typ === 'line', borderWidth: 2, borderRadius: 4, maxBarThickness: 18, tension: .3, pointRadius: 0, pointHoverRadius: 4, spanGaps: true }, goalLine(S.goals[k])];
+    const a = chartAvg('chartAvgFood'); if (a) datasets.push({ type: 'line', label: t('Ø {n} Tage', { n: a }), data: movingAvg(days, a, d => isLogged(d) ? totals(d)[k] : null).map(x => x == null ? null : r0(x)), borderColor: col.ink, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: .4, spanGaps: true });
     const vals = raw.filter(x => x != null); unit = k === 'kcal' ? 'kcal' : 'g';
     info = vals.length ? t('Ø {a} {u} an {n} geloggten Tagen', { a: de(avg(vals)), u: unit, n: vals.length }) : t('Keine Einträge in diesem Zeitraum.');
-  } else if (C.metric === 'macros') {
+  } else if (metric === 'macros') {
     stacked = true; unit = 'kcal';
     const mk = (key, lbl, c, m) => ({ type: 'bar', label: t(lbl), data: days.map(d => isLogged(d) ? r0(totals(d)[key] * m) : null), backgroundColor: c, borderColor: col.surf, borderWidth: { top: 2 }, borderSkipped: false, borderRadius: 3, maxBarThickness: 18, stack: 's' });
     datasets = [mk('p', 'Protein', col.p, 4), mk('c', 'Kohlenhydrate', col.c, 4), mk('f', 'Fett', col.f, 9)];
     info = t('Kalorien aus Makros pro Tag (Protein und Kohlenhydrate × 4, Fett × 9).');
-  } else if (C.metric === 'weekly') {
+  } else if (metric === 'weekly') {
     const weeks = {};
     for (const d of days) { const mon = addDays(d, -((new Date(d + 'T12:00:00').getDay() + 6) % 7)); (weeks[mon] ||= []); if (isLogged(d)) weeks[mon].push(totals(d).kcal); }
     const keys = Object.keys(weeks).sort(); labels = keys.map(k => t('KW {d}', { d: fmtShort(k) })); unit = 'kcal'; byDay = false;
     datasets = [{ type: 'bar', label: t('Ø kcal pro Tag'), data: keys.map(k => weeks[k].length ? r0(avg(weeks[k])) : null), backgroundColor: col.acc, borderRadius: 4, maxBarThickness: 32 },
       { ...goalLine(S.goals.kcal), data: keys.map(() => S.goals.kcal) }];
     info = t('Durchschnittliche Kalorien pro Woche im Vergleich zum Ziel.');
-  } else if (C.metric === 'tdee') {
+  } else if (metric === 'tdee') {
     const ws = weightSeries(), step = days.length > 120 ? 7 : 3;
     datasets = [{ type: 'line', label: t('Verbrauch'), data: days.map(d => daysBetween(d, end) % step ? null : estimateTDEE(d, [28, 21])?.tdee ?? null), borderColor: col.acc, backgroundColor: col.acc, borderWidth: 2, spanGaps: true, tension: .35, pointRadius: 0, pointHoverRadius: 4 },
       { type: 'line', label: t('Ø Aufnahme 7 Tage'), data: days.map(d => { const l = Array.from({ length: 7 }, (_, i) => addDays(d, -i)).filter(isLogged); return l.length ? r0(avg(l.map(x => totals(x).kcal))) : null; }), borderColor: col.c, backgroundColor: col.c, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: .35, spanGaps: true }];
     unit = 'kcal'; info = t('Geschätzter Verbrauch aus Aufnahme und Trendgewicht (rollierend, 21–28 Tage).');
-  } else if (C.metric === 'meas') {
+  } else if (metric === 'meas') {
     const k = C.meas, l = MEAS.find(m => m[0] === k)?.[1] || ''; unit = measUnit(k); dec = 1;
-    datasets = [{ type: 'line', label: t(l), data: days.map(d => S.measures[d]?.[k] ?? null), borderColor: col.acc, backgroundColor: col.acc, borderWidth: 2, spanGaps: true, tension: .3, pointRadius: 3.5, pointHoverRadius: 5 }];
-    info = Object.keys(S.measures).length ? t('Wähle das Maß unten aus.') : t('Noch keine Körpermaße erfasst.');
-  } else if (C.metric === 'water') {
+    datasets = [{ type: 'line', label: t(l), data: days.map(d => S.measures[d]?.[k] ?? null), borderColor: col.f, backgroundColor: col.f, borderWidth: 2, spanGaps: true, tension: .3, pointRadius: 3.5, pointHoverRadius: 5 }];
+    const mv = datasets[0].data.filter(x => x != null);
+    info = mv.length > 1 ? t('{n} Messungen · {d} cm im Zeitraum', { n: mv.length, d: signed(mv.at(-1) - mv[0], 1) }) : '';
+  } else if (metric === 'water') {
     unit = 'L'; dec = 2;
     datasets = [{ type: 'bar', label: t('Wasser'), data: days.map(d => S.water[d] ? S.water[d] / 1000 : null), backgroundColor: col.acc, borderRadius: 4, maxBarThickness: 18 }, goalLine(S.settings.waterGoal / 1000)];
+    const wv = days.filter(d => S.water[d] > 0).map(d => S.water[d]);
+    info = wv.length ? t('Ø {a} l an {n} Tagen', { a: de(avg(wv) / 1000, 1), n: wv.length }) : t('Keine Einträge in diesem Zeitraum.');
   }
-  $('#cInfo').textContent = info;
-  cv.setAttribute('aria-label', t(METRICS.find(m => m[0] === C.metric)[1]) + ' – ' + info);
+  $('.c-info', root).textContent = info;
+  cv.setAttribute('aria-label', t(METRICS.find(m => m[0] === metric)[1]) + ' – ' + info);
   Chart.defaults.font.family = getComputedStyle(document.body).fontFamily; Chart.defaults.font.size = 11;
-  chartObj = new Chart(cv, { data: { labels, datasets }, options: { responsive: true, maintainAspectRatio: false, animation: { duration: 300 }, interaction: { mode: 'index', intersect: false },
+  charts[key] = new Chart(cv, { data: { labels, datasets }, options: { responsive: true, maintainAspectRatio: false, animation: { duration: 300 }, interaction: { mode: 'index', intersect: false },
     plugins: { legend: { display: datasets.filter(x => !x.label.startsWith('_')).length > 1, position: 'bottom', align: 'start', labels: { color: col.mut, boxWidth: 8, boxHeight: 8, usePointStyle: true, pointStyle: 'circle', padding: 14, filter: it => !it.text.startsWith('_'), sort: (a, b) => a.datasetIndex - b.datasetIndex } },
       tooltip: { backgroundColor: col.bg, titleColor: col.ink, bodyColor: col.ink, borderColor: col.line, borderWidth: 1, padding: 10, cornerRadius: 10, usePointStyle: true, boxPadding: 4,
         filter: it => it.parsed.y != null && !it.dataset.label.startsWith('_'), callbacks: { title: it => it.length ? (byDay ? fmtDate(days[it[0].dataIndex]) + (long ? ' ' + days[it[0].dataIndex].slice(0, 4) : '') : it[0].label) : '', label: c => ` ${c.dataset.label}: ${de(c.parsed.y, dec)} ${unit}` } } },
     scales: { x: { stacked, ticks: { color: col.mut, maxTicksLimit: long ? 5 : 6, maxRotation: 0, autoSkipPadding: 14 }, grid: { display: false }, border: { display: false } },
-      y: { stacked, ticks: { color: col.mut, maxTicksLimit: 5 }, grid: { color: col.line }, border: { display: false }, beginAtZero: !['weight', 'meas', 'tdee', 'bf'].includes(C.metric), ...yLim },
+      y: { stacked, ticks: { color: col.mut, maxTicksLimit: 5 }, grid: { color: col.line }, border: { display: false }, beginAtZero: !['weight', 'meas', 'tdee', 'bf'].includes(metric), ...yLim },
       ...(datasets.some(x => x.yAxisID === 'y2') ? { y2: { position: 'right', ticks: { color: col.f, maxTicksLimit: 5 }, grid: { display: false }, border: { display: false }, ...y2Lim } } : {}) } } });
 }
 
@@ -312,7 +360,7 @@ function measureSheet(d = today()) {
       const o = {}; MEAS.forEach(([k]) => { const x = num($('#ms_' + k).value, 0, 500); if (x > 0) o[k] = x; });
       if (!Object.keys(o).length) return toast(t('Bitte mindestens einen Wert eingeben'));
       const day = $('#msD').value || d, prev = S.measures[day] || {};
-      if (prev.bfm && o.bf === prev.bf) { o.bfm = prev.bfm; for (const k of ['bfci', 'bfv', 'bfcam']) if (prev[k]) o[k] = prev[k]; }
+      if (prev.bfm && o.bf === prev.bf) { o.bfm = prev.bfm; for (const k of ['bfci', 'bfv', 'bfcam', 'bfai']) if (prev[k]) o[k] = prev[k]; }
       S.measures[day] = o; if (o.waist !== prev.waist) bsRetrack(day);   // a tape waist anchors that day's camera scan
       save(); closeSheet(); rerender(); toast(t('Gespeichert'));
     };

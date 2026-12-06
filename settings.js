@@ -28,7 +28,7 @@ function renderProfile(v) {
 
   <div class="sec"><h4>${t('Scanner')}</h4></div>
   <div class="card list">${switchRow('sBeep', t('Ton beim Scannen'), st.beep)}${switchRow('sCont', t('Serienscan'), st.continuousScan, t('Produkte direkt hinzufügen, Kamera bleibt offen'))}
-    ${navRow('sPhoto', 'camera', t('Mahlzeit per Foto'), MS.status())}</div>
+    ${navRow('sPhoto', 'camera', t('KI-Fotoanalyse'), MS.status())}</div>
 
   <div class="sec"><h4>${t('Darstellung')}</h4></div>
   <div class="card list"><div class="row-item"><span class="grow nm">${t('Design')}</span>${seg('sTheme', [['light', t('Hell')], ['dark', t('Dunkel')], ['system', t('Auto')]], st.theme, 'sm')}</div>
@@ -60,6 +60,7 @@ function renderProfile(v) {
   if ($('#imJson')) $('#imJson').onclick = restoreSheet;
   $('#exCsvBtn').onclick = csvSheet;
   $('#imOtherBtn').onclick = importHelpSheet;
+  $('#dClean').onclick = cleanSheet;
   $('#demo').onclick = async () => {
     if (Object.keys(S.entries).length && !await confirmSheet({ title: t('Demo-Daten laden?'), text: t('Die letzten sechs Wochen im Tagebuch werden mit Beispieldaten überschrieben.'), ok: t('Laden') })) return;
     seedDemo(); toast(t('Demo-Daten geladen')); go('progress');
@@ -78,7 +79,75 @@ function dataCards(st) {
   const p = importPending();
   return `${GD.available() ? driveCard() : fileCard()}
   <button class="card imp-card" id="imOtherBtn"><span class="imp-art" aria-hidden="true"><span class="imp-app">${I('utensils')}</span>${I('chevR', 'imp-arr')}<img src="icons/icon-192.png" alt=""></span>
-    <span class="grow"><b>${t('Von einer anderen App umziehen')}</b><span class="sub">${p ? importResumeText(p) : t('MyFitnessPal, Apple Health, Withings, Fitbit oder CSV – dein Verlauf kommt mit')}</span></span>${I('chevR', 'chev')}</button>`;
+    <span class="grow"><b>${t('Von einer anderen App umziehen')}</b><span class="sub">${p ? importResumeText(p) : t('MyFitnessPal, Apple Health, Withings, Fitbit oder CSV – dein Verlauf kommt mit')}</span></span>${I('chevR', 'chev')}</button>
+  <div class="card list">${navRow('dClean', 'trash', t('Einträge löschen'), t('Alte oder falsche Tage entfernen'))}</div>`;
+}
+
+// Deleting old days: a period and what goes. Meals logged here are on, weight is off – a weight history imported
+// from another app is usually the part worth keeping. Meals imported from another app are their own choice.
+// Everything comes back with the undo in the toast.
+function cleanSheet() {
+  const has = [...Object.keys(S.entries).filter(isLogged), ...Object.keys(S.water).filter(d => S.water[d] > 0), ...Object.keys(S.workouts), ...Object.keys(S.weights)].sort();
+  if (!has.length) return toast(t('Noch keine Einträge'));
+  const first = has[0], yest = addDays(today(), -1), last = has.at(-1) > today() ? has.at(-1) : today();
+  const on = { food: true, imp: false, water: true, wo: true, w: false };
+  let mode = first <= yest ? 'past' : 'all', from = first, to = first <= yest ? yest : today();
+  const impName = Object.values(S.entries).flat().find(e => e.imported)?.imported || t('anderer App');
+  const KINDS = [['food', t('Mahlzeiten'), c => t(c[0] === 1 ? '{d} Tag · {n} Einträge' : '{d} Tage · {n} Einträge', { d: c[0], n: c[1] })],
+    ['imp', t('Mahlzeiten aus {x}', { x: esc(impName) }), c => t(c[0] === 1 ? '{d} Tag, importiert' : '{d} Tage, importiert', { d: c[0] })],
+    ['water', t('Wasser'), c => t(c[0] === 1 ? '{n} Tag' : '{n} Tage', { n: c[0] })],
+    ['wo', t('Training'), c => t(c[1] === 1 ? '{n} Eintrag' : '{n} Einträge', { n: c[1] })],
+    ['w', t('Gewicht'), c => t(c[1] === 1 ? '{n} Wert' : '{n} Werte', { n: c[1] })]];
+  const range = () => mode === 'past' ? [first, yest] : mode === 'all' ? [first, last] : from <= to ? [from, to] : [to, from];
+  const count = () => {
+    const [a, b] = range(), inR = d => d >= a && d <= b, c = Object.fromEntries(KINDS.map(([k]) => [k, [0, 0]]));
+    const add = (k, n) => { if (n) { c[k][0]++; c[k][1] += n; } };
+    for (const [d, es] of Object.entries(S.entries)) if (inR(d)) { const imp = es.filter(e => e.imported).length; add('food', es.length - imp); add('imp', imp); }
+    for (const [d, ml] of Object.entries(S.water)) if (inR(d)) add('water', ml > 0 ? 1 : 0);
+    for (const [d, ws] of Object.entries(S.workouts)) if (inR(d)) add('wo', ws.length);
+    for (const d of Object.keys(S.weights)) if (inR(d)) add('w', 1);
+    return c;
+  };
+  openSheet(`${sheetHead(t('Einträge löschen'))}
+    <div class="sec"><h4>${t('Zeitraum')}</h4></div>
+    ${seg('clMode', [...(first <= yest ? [['past', t('Bis gestern')]] : []), ['all', t('Alles')], ['own', t('Von – bis')]], mode)}
+    <div class="grid2 cl-dates hidden" id="clDates"><label class="field"><span>${t('Von')}</span><span class="field-in"><input id="clFrom" type="date" value="${from}" max="${last}"></span></label>
+      <label class="field"><span>${t('Bis')}</span><span class="field-in"><input id="clTo" type="date" value="${to}" max="${last}"></span></label></div>
+    <p class="hint" id="clSpan"></p>
+    <div class="sec"><h4>${t('Was soll weg?')}</h4></div>
+    <div class="card list">${KINDS.map(([k, l]) => `<label class="row-item" data-k="${k}"><span class="grow"><span class="nm">${l}</span><span class="sub"></span></span><input type="checkbox" class="switch" ${on[k] ? 'checked' : ''}></label>`).join('')}</div>
+    <p class="hint hidden" id="clNone">${t('In diesem Zeitraum gibt es keine Einträge.')}</p>
+    <div class="ms-tip">${I('chart')}<span>${t('Durchschnitte und dein Verbrauch rechnen danach nur mit den Tagen, die übrig bleiben. Bis wieder etwa zwei Wochen eingetragen sind, schätzt FitScan den Verbrauch über die Formel.')}</span></div>
+    <p class="hint" id="clImp">${t('Hast du diese Tage in einer anderen App eingetragen? Nach dem Löschen kannst du sie über „Von einer anderen App umziehen“ übernehmen – Tage mit Einträgen hier überspringt der Import.')}</p>
+    <div class="stack" style="margin-top:14px"><button class="btn block danger" id="clGo"></button></div>`, sh => {
+    const upd = () => {
+      const c = count(), [a, b] = range(); let n = 0, any = false;
+      $('#clDates', sh).classList.toggle('hidden', mode !== 'own');
+      $('#clSpan', sh).textContent = a === b ? fmtYear(a) : `${fmtYear(a)} – ${fmtYear(b)}`;
+      for (const [k, , sub] of KINDS) { const row = $(`[data-k="${k}"]`, sh); row.classList.toggle('hidden', !c[k][1]); $('.sub', row).textContent = sub(c[k]); any ||= !!c[k][1]; if (on[k]) n += c[k][1]; }
+      $('#clNone', sh).classList.toggle('hidden', any); $('#clImp', sh).classList.toggle('hidden', !(on.food && c.food[1]));
+      const go = $('#clGo', sh); go.disabled = !n; go.textContent = n ? t(n === 1 ? '{n} Eintrag löschen' : '{n} Einträge löschen', { n: de(n) }) : t('Nichts ausgewählt');
+    };
+    bindSeg(sh, 'clMode', m => { mode = m; upd(); });
+    $('#clFrom', sh).onchange = e => { from = e.target.value || first; upd(); };
+    $('#clTo', sh).onchange = e => { to = e.target.value || last; upd(); };
+    $$('[data-k] input', sh).forEach(i => i.onchange = () => { on[i.closest('[data-k]').dataset.k] = i.checked; upd(); });
+    $('#clGo', sh).onclick = () => {
+      const [a, b] = range(), inR = d => d >= a && d <= b, u = { e: {}, water: {}, wo: {}, w: {} }; let n = 0;
+      for (const [d, es] of Object.entries(S.entries)) if (inR(d)) {
+        const keep = es.filter(e => e.imported ? !on.imp : !on.food); if (keep.length === es.length) continue;
+        u.e[d] = es; n += es.length - keep.length; if (keep.length) S.entries[d] = keep; else delete S.entries[d];
+      }
+      const drop = (on, src, k, size) => { if (on) for (const d of Object.keys(src)) if (inR(d)) { u[k][d] = src[d]; n += size(src[d]); delete src[d]; } };
+      drop(on.water, S.water, 'water', ml => ml > 0 ? 1 : 0); drop(on.wo, S.workouts, 'wo', ws => ws.length); drop(on.w, S.weights, 'w', () => 1);
+      save(); closeSheet(); rerender();
+      undoable(t(n === 1 ? '{n} Eintrag gelöscht' : '{n} Einträge gelöscht', { n: de(n) }), () => {
+        for (const [d, es] of Object.entries(u.e)) S.entries[d] = [...es, ...(S.entries[d] || []).filter(x => !es.includes(x))];
+        Object.assign(S.water, u.water); Object.assign(S.workouts, u.wo); Object.assign(S.weights, u.w); save(); rerender();
+      });
+    };
+    upd();
+  });
 }
 // Automatic backup in Google Drive: off (with what it would do), on (green, when it last saved), or waiting for sign-in.
 function driveCard() {
@@ -159,7 +228,8 @@ function backupCoach() {
   requestAnimationFrame(() => el.classList.add('in'));
   return () => { el.classList.remove('in'); setTimeout(() => el.remove(), 300); };
 }
-const backupText = () => JSON.stringify({ app: 'fitscan', version: 3, exported: new Date().toISOString(), data: S }, null, 1);
+// The backup holds the data, not the outline of the last body scan (bsGhost: only a positioning aid on this device).
+const backupText = () => JSON.stringify({ app: 'fitscan', version: 3, exported: new Date().toISOString(), data: { ...S, settings: { ...S.settings, bsGhost: undefined } } }, null, 1);
 async function exportBackup() {
   const text = backupText();
   const file = new File([text], BACKUP_NAME, { type: 'application/json' });
@@ -250,7 +320,8 @@ const restoreBackup = async f => restoreBackupText(await f.text());
 async function restoreBackupText(text, confirmed = false) {
   let data; try { const j = JSON.parse(text); data = j.data || j; if (!data.entries || !data.goals) throw 0; } catch { return toast(t('Ungültige Backup-Datei')); }
   if (!confirmed && !await confirmSheet({ title: t('Backup importieren?'), text: t('Deine aktuellen Daten werden durch das Backup ersetzt.'), ok: t('Importieren') })) return;
-  const keepLang = S.settings.lang; S = sanitize(data); S.settings.lang ||= keepLang;
+  const keepLang = S.settings.lang, ghost = S.settings.bsGhost; S = sanitize(data); S.settings.lang ||= keepLang;
+  if (ghost && !S.settings.bsGhost) S.settings.bsGhost = ghost;   // this device's outline stays
   if (GD.connected()) GD.adopt();   // from now on this device keeps the Drive backup up to date
   save(); setLang(S.settings.lang || LANG); applyTheme(); rerender(); toast(t('Backup importiert')); return true;
 }

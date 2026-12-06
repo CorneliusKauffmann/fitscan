@@ -1,5 +1,6 @@
 // Offline-Basisbibliothek: Näherungswerte pro 100 g, abgeleitet aus USDA FoodData Central (SR Legacy, Public Domain) & BLS-typischen Werten.
-// Format: Name|Kategorie|kcal|Protein|KH|Fett|Ballaststoffe|Zucker|Portion g|Portionsname
+// Format: Name|Kategorie|kcal|Protein|KH|Fett|Ballaststoffe|Zucker|Portion g|Portionsname[|weitere Suchwörter]
+// New lines go at the end: the id is the line's position.
 // KH ohne Ballaststoffe, wie auf EU-Packungen (USDA zählt sie mit – bei der Übernahme abgezogen, siehe Energieprüfung).
 const BASE_FOODS_RAW = `
 Apfel|Obst|52|0.3|11.6|0.2|2.4|10|180|1 Apfel
@@ -1052,10 +1053,26 @@ Apfelwein|Getränke|40|0|1.5|0|0|1|300|1 Glas
 Kaisersemmel|Brot|278|9|55|1.8|2.8|3|60|1 Semmel
 Mohnsemmel|Brot|292|10|50|5|3.5|3|60|1 Semmel
 Sesambrötchen|Brot|292|10|49|5.5|3.5|3|60|1 Brötchen
+Schoko-Nikolaus|Süßes|535|7.7|55.6|30|1.5|54|100|1 Nikolaus (100 g)|weihnachtsmann schokoladen-nikolaus schokoladenweihnachtsmann hohlfigur vollmilch
+Mini-Schoko-Nikolaus|Süßes|535|7.7|55.6|30|1.5|54|15|1 Mini-Nikolaus (15 g)|weihnachtsmann klein schokoladen-nikolaus schokoladenweihnachtsmann hohlfigur vollmilch
+Schoko-Osterhase|Süßes|535|7.7|55.6|30|1.5|54|100|1 Osterhase (100 g)|hase ostern schokoladenhase schokohase hohlfigur vollmilch
+Mini-Schoko-Osterhase|Süßes|535|7.7|55.6|30|1.5|54|15|1 Mini-Hase (15 g)|hase ostern klein schokoladenhase schokohase hohlfigur vollmilch
+Schoko-Ostereier (gefüllt, mini)|Süßes|520|6|59|28|1.5|56|6|1 Ei|ostern schokoeier ostereier schokolade
+Adventskalender-Schokolade|Süßes|535|7.7|55.6|30|1.5|54|5|1 Türchen|adventskalender schokolade vollmilch
+Schokoladentäfelchen (mini)|Süßes|535|7.7|55.6|30|1.5|54|17|1 Täfelchen|mini schokolade minis vollmilch
+Pralinen (gemischt)|Süßes|500|5|50|30|2|45|12|1 Praline|praline konfekt
+Marzipankartoffeln|Süßes|450|7|55|21|4|50|8|1 Stück|marzipan
+Elisenlebkuchen|Süßes|420|7|51|19|5|38|75|1 Stück|lebkuchen nürnberger
+Schoko-Lebkuchen|Süßes|400|5.5|66|12.5|3.5|42|25|1 Stück|lebkuchen schokolade
+Lebkuchenherz|Süßes|380|4.5|78|4.5|2.5|47|100|1 kleines Herz|lebkuchen herz jahrmarkt
+Stollenkonfekt|Süßes|430|6|52|21.5|2.5|35|15|1 Stück|stollen christstollen
+Spitzbuben|Süßes|470|5|61|22|1.5|30|10|1 Stück|plätzchen kekse marmelade
+Eierpunsch|Getränke|140|2|15|3|0|14|200|1 Tasse|punsch weihnachtsmarkt eierlikör
+Weiße Schokolade|Süßes|540|6|59|31|0.2|59|25|1 Riegel|schokolade weiss
 `.trim();
 
 const BASE_FOODS = BASE_FOODS_RAW.split('\n').map((l, i) => {
-  const [name, cat, kcal, p, c, f, fib, sug, pg, pn] = l.split('|');
+  const [name, cat, kcal, p, c, f, fib, sug, pg, pn, kw] = l.split('|');
   return { id: 'base:' + i, src: 'base', name, cat, n: { kcal:+kcal, p:+p, c:+c, f:+f, fib:+fib, sug:+sug, salt:0 },
-    serving: +pg ? { g:+pg, label: pn || (pg + ' g') } : null };
+    serving: +pg ? { g:+pg, label: pn || (pg + ' g') } : null, ...(kw ? { kw } : {}) };
 });

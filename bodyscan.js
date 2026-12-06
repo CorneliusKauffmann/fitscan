@@ -4,8 +4,9 @@
    scaled by the body height in the profile, come the width (front/back) and depth (sides) of the waist band and from
    them the camera's waist. That waist is combined with what weight, height and age suggest, with the other photos of
    the same scan and with a tape value of the same day (BS.track) – never with earlier scans: every scan stands on its
-   own. The result, weight, height and age feed a model fitted directly to DEXA (NHANES). The range comes from the model's validated error plus how well the waist is known. No photo is stored or
-   sent anywhere. */
+   own. The result, weight, height and age feed a model fitted directly to DEXA (NHANES). The range comes from the model's validated error plus how well the waist is known. No photo is stored.
+   Only if the person asks for the AI view afterwards (bodyai.js) do anonymized versions of this scan's photos leave the
+   phone – after they have seen them. Until the result is saved or dropped, one picture per view stays in memory. */
 const BS = (() => {
   const BASE = 'vendor/mediapipe/', MODEL = 'pose_landmarker_full.task';
   let lmk = null, loading = null;
@@ -466,7 +467,7 @@ function bfCamera(d = today(), more = false) {
   let cam = ['user', 'mirror', 'environment'].includes(S.settings.bsCam) ? S.settings.bsCam : 'user', frame = S.settings.bsFrame === 'upper' ? 'upper' : 'full';
   const figs = () => cam === 'mirror' ? fig('front', t('Vorne')) + fig('side', t('Seite')) + fig('side', t('Seite'), 'flip')
     : fig('front', t('Vorne')) + fig('side', t('Seite')) + fig('front', t('Hinten'), 'back') + fig('side', t('Seite'), 'flip');
-  openSheet(`${sheetHead(t('Körperfett per Kamera'), t('Ein paar Fotos, etwa eine Minute. Die Auswertung läuft nur auf deinem Gerät – kein Foto wird gespeichert oder gesendet.'))}
+  openSheet(`${sheetHead(t('Körperfett per Kamera'), t('Ein paar Fotos, etwa eine Minute. Die Messung läuft nur auf deinem Gerät, kein Foto wird gespeichert. Danach kannst du sie mit dem KI-Blick genauer machen – erst nach deinem Okay geht eine anonymisierte Version an die KI.'))}
     <p class="sec-l">${t('Wie nimmst du auf?')}</p>
     ${seg('bsCam', [['user', t('Hinstellen')], ['mirror', t('Spiegel')], ['environment', t('Mit Hilfe')]], cam)}
     <p class="sec-l">${t('Was ist im Bild?')}</p>
@@ -684,7 +685,8 @@ async function bsCapture(s) {
     let f; try { f = BS.detect(bsGrab(s, v), true); } catch (e) { console.warn(e); s.busy = false; s.still = 0; s.reviving = true; BS.revive().catch(() => {}).finally(() => { s.reviving = false; }); return; }
     const chk = BS.check(f, st.view, v.videoWidth / v.videoHeight, s), g = f?.mask ? BS.geometry(f, s.upper) : null;
     if (f) { f.up = bsUp(s, v); if (s.fk) f.fk = s.fk; }
-    if (chk.ok && g && !g.cut && g.top >= 0 && (st.view !== 'front' || BS.armsFree(f, s.upper)) && (s.upper || !BS.feetHidden(f)) && !bsTilted(s)) frames.push(f);
+    // the first good frame of each view keeps its picture (in memory only) for the optional AI view
+    if (chk.ok && g && !g.cut && g.top >= 0 && (st.view !== 'front' || BS.armsFree(f, s.upper)) && (s.upper || !BS.feetHidden(f)) && !bsTilted(s)) { if (!frames.length) f.img = bsCopy(s.frame); frames.push(f); }
   }
   s.busy = false;
   if (s.closed) return;
@@ -696,6 +698,7 @@ async function bsCapture(s) {
   s.captured = true; $('#bsTitle').textContent = t('Wird ausgewertet …'); $('#bsMsg').textContent = ''; $('#bsStep').textContent = '';
   setTimeout(() => bsFinish(s), 60);
 }
+const bsCopy = src => { const c = document.createElement('canvas'); c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0); return c; };
 // Skeleton overlay: white while searching, green when the pose fits.
 function bsDraw(f, ok, upper = false) {
   const c = $('#bsCanvas'), v = $('#bsVideo'); if (!c || !v) return;
@@ -741,12 +744,16 @@ function bsObs(d, pend = null) {
   const tape = m.waist >= 40 && m.waist <= 200 ? [{ d, wt, ln: Math.log(m.waist), mode: 'tape' }] : [];
   return [...tape, ...scans.map(o => ({ d, wt, ln: Math.log(o[0]), mode: o[1], sd: o[2] || 0, cam: true }))];
 }
-// The result of one day's scan from its own observations.
-function bsDayEval(d, pend = null) {
+// The result of one day's scan from its own observations. e: the camera model alone; f: what counts – combined with
+// the AI view of the same scan if there is one (pending: ai given; saved: the day's bfai), see BA.combine. Not after a
+// reference measurement: then the camera alone is closer (bodyai.js, point 4).
+function bsDayEval(d, pend = null, ai) {
   const p = S.profile, obs = bsObs(d, pend); if (!obs.some(o => o.cam)) return null;
   const tr = BS.track(p, obs); if (!tr) return null;
   const st = tr.steps[obs.findLastIndex(o => o.cam)], wt = obs[0].wt, sport = pend ? !!S.settings.bsSport : !!S.measures[d]?.bfcam?.sport;
-  return { e: BS.fromWaist(p, wt, st.waist, { sport, sdW: st.sd, ref: bsRefOff() }), st, tr, obs, wt };
+  const e = BS.fromWaist(p, wt, st.waist, { sport, sdW: st.sd, ref: bsRefOff() });
+  const B = ai === undefined ? (S.measures[d]?.bfm === 'cam' ? S.measures[d].bfai : null) : ai;
+  return { e, f: e && B && bsRefOff() == null ? BA.combine(e, B) : e, st, tr, obs, wt };
 }
 // Recomputes saved camera days, each from its own scans: one day (a tape value typed in for it) or all of them (the
 // reference match changed, or once after the update to fitscan-v27).
@@ -754,12 +761,13 @@ function bsRetrack(only = null) {
   const p = S.profile; if (!p?.height || !p.age) return;
   for (const d of only ? [only] : Object.keys(S.measures)) {
     const m = S.measures[d]; if (m?.bfm !== 'cam' || !m.bfcam) continue;
-    const r = bsDayEval(d); if (!r?.e) continue;
-    Object.assign(m, { bf: r1(r.e.bf), bfci: [r1(r.e.lo), r1(r.e.hi)], bfv: r.e.v, bfcam: { ...m.bfcam, waist: r1(r.st.waist), wt: m.bfcam.wt || r1(r.wt) } });
+    const r = bsDayEval(d); if (!r?.f) continue;
+    Object.assign(m, { bf: r1(r.f.bf), bfci: [r1(r.f.lo), r1(r.f.hi)], bfv: r.e.v, bfcam: { ...m.bfcam, waist: r1(r.st.waist), wt: m.bfcam.wt || r1(r.wt) } });
+    if (m.bfai) m.bfai.w = r.f.ai ? Math.round(r.f.ai.w * 100) / 100 : 0;   // 0: kept, but not counted (reference)
   }
 }
 // The result as it would be with the scans not saved yet.
-const bsEval = () => bsDayEval(bsPend.d, bsPend.scans);
+const bsEval = () => bsDayEval(bsPend.d, bsPend.scans, bsPend.ai || null);
 function bsFinish(s) {
   const p = S.profile, d = bsD(), m = BS.measure(s.views, p, s.upper), cw = m.error || m.issues.includes('waist') ? null : BS.camWaist(m, p, bsWeightAt(d));
   const front = m.dims?.front?.[0], sil = cw && front ? bsSilhouette(front.frames[0].f, front, m) : null;
@@ -768,7 +776,11 @@ function bsFinish(s) {
   bsStop();
   if (!cw) return bsFailed(s.upper);
   if (bsPend?.d !== d) bsPend = { d, scans: [] };
-  bsPend.scans.push({ raw: cw.raw, mode: bsMode(s.cam, s.upper), sd: cw.sd, over: cw.over, hip: cw.hip, consistency: m.consistency || 0, n: Object.keys(s.views).length, upper: s.upper, sil });
+  // for the optional AI view: one picture per view with its landmarks and person mask – only of the latest scan
+  const views = {};
+  for (const [k, fr] of Object.entries(s.views)) { const f = fr.find(x => x.img); if (f) views[k] = { img: f.img, lm: f.lm, mask: f.mask, w: f.w, h: f.h }; }
+  bsPend.scans.forEach(x => { x.views = null; x.pics = null; });
+  bsPend.scans.push({ raw: cw.raw, mode: bsMode(s.cam, s.upper), sd: cw.sd, over: cw.over, hip: cw.hip, consistency: m.consistency || 0, n: Object.keys(s.views).length, upper: s.upper, sil, views: Object.keys(views).length ? views : null });
   bsResult();
 }
 function bsFailed(upper = false) {
@@ -829,7 +841,7 @@ function bsGhostCanvas(gh) {
 // ---------- Result ----------
 function bsResult() {
   const P = bsPend; if (!P?.scans.length) return;
-  const p = S.profile, d = P.d, cur = P.scans.at(-1), ev = bsEval(), e = ev?.e;
+  const p = S.profile, d = P.d, cur = P.scans.at(-1), ev = bsEval(), e = ev?.f, eA = ev?.e;
   if (!e) return bsFailed(cur.upper);
   const { st, tr, obs, wt } = ev;
   const sil = cur.sil, bnd = sil?.band, okBand = bnd && bnd[0] > 0 && bnd[1] < 1, waist = st.waist;
@@ -845,7 +857,7 @@ function bsResult() {
   if (st.out) warn.push(t('Diese Aufnahme weicht stark von dem ab, was Gewicht, Größe und Alter (und deine anderen Aufnahmen dieses Scans) erwarten lassen: Die Kamera sah {a} cm Taille, zu erwarten waren etwa {b} cm. Sie zählt deshalb weniger. Prüfe Kleidung, Haltung und Arme und nimm nochmal auf – oder miss einmal mit dem Maßband, falls deine Taille wirklich so ist.', { a: de(cur.raw), b: de(cur.raw / Math.exp(st.nu)) }));
   if (cur.over > 1.15) warn.push(t('Von der Seite wirkte dein Bauch {x} % tiefer, als zu deiner Breite passt. Meist liegt das an einem Arm vor oder hinter dem Bauch, einer nicht ganz seitlichen Drehung oder lockerer Kleidung. FitScan hat das begrenzt.', { x: de((cur.over - 1) * 100, 0) }));
   if (cur.consistency > 0.08) warn.push(t('Deine Fotos passen nicht gut zusammen (die Taille unterscheidet sich zwischen zwei Ansichten um {x} %). Prüfe Kleidung, Haltung und Arme und nimm nochmal auf.', { x: de(cur.consistency * 100, 0) }));
-  const sub = (P.scans.length > 1 ? t('Aus {n} Aufnahmen', { n: P.scans.length }) : t('Geschätzt aus {n} Fotos', { n: cur.n })) + (tape ? ' + ' + t('Maßband') : '') + ' · ' + fmtDate(d);
+  const sub = (P.scans.length > 1 ? t('Aus {n} Aufnahmen', { n: P.scans.length }) : t('Geschätzt aus {n} Fotos', { n: cur.n })) + (tape ? ' + ' + t('Maßband') : '') + (e.ai ? ' + ' + t('KI-Blick') : '') + ' · ' + fmtDate(d);
   openSheet(`${sheetHead(t('Dein Ergebnis'), sub)}
     <div class="bs-res">
       ${sil ? `<div class="bs-sil" style="aspect-ratio:${sil.ratio.toFixed(3)}"><img src="${sil.url}" alt="">${tags}</div>` : ''}
@@ -856,6 +868,7 @@ function bsResult() {
         ${here ? `<p class="hint flush">${t('Ersetzt beim Speichern: {v} %', { v: de(here.bf, 1) })}</p>` : bd ? `<p class="hint flush">${t('Davor: {v} % ({d})', { v: de(S.measures[bd].bf, 1), d: fmtShort(bd) })}</p>` : ''}</div>
     </div>
     ${warn.map(w => `<div class="bs-warn">${I('zap')}<span>${w}</span></div>`).join('')}
+    ${baCard(P, e)}
     <div class="ci big"><div class="ci-track"></div><div class="ci-band" style="left:${pos(e.lo).toFixed(1)}%;width:${(pos(e.hi) - pos(e.lo)).toFixed(1)}%"></div><div class="ci-dot" style="left:${pos(e.bf).toFixed(1)}%"></div></div>
     <div class="ci-l"><span>3 %</span><span>${t('Spanne der Schätzung')}</span><span>45 %</span></div>
     <div class="stack"><button class="btn block" id="bsSave">${t('Ergebnis speichern')}</button><button class="btn block secondary" id="bsAgain">${t('Nochmal aufnehmen')}</button></div>
@@ -869,7 +882,7 @@ function bsResult() {
       <button class="btn block secondary" id="bsTapeGo">${t('Übernehmen')}</button></details>
     <details class="explain"><summary>${t('Mit einer DEXA-Messung abgleichen')}</summary>
       ${off != null ? `<p>${t('Abgeglichen am {d}: Deine Ergebnisse werden um {x} Punkte verschoben.', { d: fmtShort(ref.d), x: signed(off, 1) })}</p><button class="btn block plain" id="bsRefDel">${t('Abgleich entfernen')}</button>` : ''}
-      <p>${t('Hast du einen Wert aus einer DEXA-Messung oder von einer geübten Caliper-Messung aus den letzten Tagen? Dann rechnet FitScan aus, wie weit das Modell bei dir danebenliegt, und verschiebt alle Ergebnisse um diesen Betrag. Werte von Körperfettwaagen eignen sich dafür nicht.')}</p>
+      <p>${t('Hast du einen Wert aus einer DEXA-Messung oder von einer geübten Caliper-Messung aus den letzten Tagen? Dann rechnet FitScan aus, wie weit das Modell bei dir danebenliegt, und verschiebt alle Ergebnisse um diesen Betrag. Werte von Körperfettwaagen eignen sich dafür nicht.')}${P.ai ? ' ' + t('Danach zählt die Kamera allein: Abgeglichen misst sie genauer als der KI-Blick.') : ''}</p>
       ${field('bsRefV', t('Körperfett laut Messung'), '', { unit: '%' })}
       <button class="btn block secondary" id="bsRefGo">${t('Abgleichen')}</button></details>
     <details class="explain"><summary>${t('Wie genau ist das?')}</summary>
@@ -878,15 +891,16 @@ function bsResult() {
       <p>${t('Eine einzelne Aufnahme kann die Taille um mehrere Zentimeter verfehlen. Deshalb verrechnet FitScan sie mit dem, was dein heutiges Gewicht, Größe und Alter erwarten lassen, mit den weiteren Aufnahmen dieses Scans („Nochmal aufnehmen“) und mit einem Maßband-Wert vom selben Tag – jeweils danach gewichtet, wie verlässlich die Quelle ist. Frühere Scans fließen nicht ein: Jeder Scan steht für sich.')}</p>
       <p>${t('Dieser Scan: Kamera-Taille {a} cm. Aus Gewicht, Größe und Alter zu erwarten: {b} cm. Verrechnet: {c} cm.', { a: de(cur.raw, 1), b: de(Math.exp(BS.waistPrior(p, wt)), 1), c: de(waist, 1) })}</p>
       <p>${t('Daraus schätzt ein Modell deinen Körperfettanteil, zusammen mit Gewicht, Größe und Alter: Taille {w} cm · Gewicht {kg} kg · Alter {a}.', { w: de(waist), kg: de(e.weight, 1), a: p.age })}</p>
+      ${e.ai ? `<p>${t('Mit KI-Blick: Die KI schätzt aus den anonymisierten Fotos, ob unter deinen Maßen eher Muskeln oder Fett sind – das sieht die Taille allein nicht. Wie gut eine allgemeine KI das kann, hat noch keine Studie mit DEXA geprüft; spezialisierte Foto-Apps liegen im Schnitt 1,5–3 Punkte daneben. FitScan rechnet vorsichtig mit ±{s} Punkten und verrechnet beides nach Verlässlichkeit. In einer Simulation mit 2.400 DEXA-Messungen wird das Ergebnis so im Schnitt etwa 9 % genauer, bei einer so guten KI wie den spezialisierten Apps etwa 17 %; ist die KI schlechter als angenommen, bleibt es etwa gleich. Liegen beide weit auseinander, wird die Spanne breiter.', { s: de(BA.ERR.sys, 0) })}</p>` : ''}
       ${e.sport ? `<p>${t('Weil du intensiv trainierst, ist das Ergebnis um {x} Punkte niedriger: Bei gleichen Maßen hatten solche Menschen in der Studie im Schnitt so viel weniger Fett.', { x: de(BS.sportOffset(p.sex), 1) })}</p>` : ''}
       <p>${t('Das Modell ist direkt an DEXA-Messungen von rund 9.300 Erwachsenen geeicht (US-Gesundheitsstudie NHANES) und wurde an 2.426 weiteren Personen geprüft: Mit der wahren Taille liegt es im Mittel 2,5 Prozentpunkte (Männer) bzw. 2,8 (Frauen) neben DEXA. Die Spanne enthält in rund 95 von 100 Fällen den DEXA-Wert.')}</p>
       ${e.outsideAge ? `<p>${t('Geeicht ist das Modell an Erwachsenen von 18 bis 59 Jahren. Für dein Alter ist es weniger geprüft.')}</p>` : ''}
       <p>${t('Zwei, drei Aufnahmen direkt hintereinander machen das Ergebnis ruhiger. Echte Veränderungen siehst du am sichersten mit einem Maßband-Wert am Tag des Scans.')}</p>
       <p>${t('Kleidung, Haltung, Licht und Haare verändern das Ergebnis. Am aussagekräftigsten ist der Verlauf: gleiche Tageszeit, gleiche Kleidung, gleicher Ort. Eine DEXA-Messung ist genauer.')}</p></details>
     <button class="btn block plain" id="bsDrop">${t('Diesen Scan verwerfen')}</button>`, sh => {
-    countUp(sh);
+    countUp(sh); baBind(sh);
     $('#bsAgain', sh).onclick = () => { closeSheet(); setTimeout(() => bfCamera(d, true), 250); };
-    $('#bsDrop', sh).onclick = () => { P.scans.pop(); if (P.scans.length) return bsResult(); bsPend = null; closeSheet(); toast(t('Scan verworfen')); };
+    $('#bsDrop', sh).onclick = () => { P.scans.pop(); if (P.ai && P.ai.scan >= P.scans.length) P.ai = null; if (P.scans.length) return bsResult(); bsPend = null; closeSheet(); toast(t('Scan verworfen')); };
     $('#bsTapeGo', sh).onclick = () => {
       const w = num($('#bsTapeW', sh).value, 0, 300);
       if (!(w >= 40 && w <= 200)) return toast(t('Bitte Taille in cm eingeben'));
@@ -896,7 +910,8 @@ function bsResult() {
       bsResult(); toast(t('Maßband-Wert gespeichert – dieser Scan ist damit abgeglichen'));
     };
     $('#bsRefGo', sh).onclick = () => {
-      const v = num($('#bsRefV', sh).value, 0, 70), o = v - (e.bf - (off || 0));
+      // the offset from the camera model's raw estimate
+      const v = num($('#bsRefV', sh).value, 0, 70), o = v - (eA.bf - (off || 0));
       if (!(v >= 3 && v <= 60)) return toast(t('Bitte Körperfett in % eingeben'));
       if (Math.abs(o) > 12) return toast(t('Das weicht über 12 Punkte von der Schätzung ab – bitte den Wert prüfen'));
       S.settings.bsRef = { off: r1(o), v: r1(v), d }; bsRetrack(); save();
@@ -908,8 +923,11 @@ function bsResult() {
       // scan as [camera waist, way of scanning, extra spread] – BS.track works from these; waist: the combined waist.
       // A scan saved earlier for the same day is replaced, not combined.
       const prev = S.measures[d] || {}, all = P.scans.map(x => [r1(x.raw), x.mode, Math.round(x.sd * 1000) / 1000]).slice(-12);
+      // bfai: the AI view's numbers only (no picture, no text): its estimate, spreads, answers, model, muscularity, weight
       S.measures[d] = { ...prev, bf: r1(e.bf), bfm: 'cam', bfci: [r1(e.lo), r1(e.hi)], bfv: e.v,
-        bfcam: { waist: r1(waist), raw: r1(cur.raw), wt: r1(wt), obs: all, mode: cur.mode, ...(cur.hip ? { hip: r1(cur.hip) } : {}), ...(e.sport ? { sport: 1 } : {}) } };
+        bfcam: { waist: r1(waist), raw: r1(cur.raw), wt: r1(wt), obs: all, mode: cur.mode, ...(cur.hip ? { hip: r1(cur.hip) } : {}), ...(e.sport ? { sport: 1 } : {}) },
+        ...(P.ai && e.ai ? { bfai: { bf: P.ai.bf, sd: P.ai.sd, rep: P.ai.rep, n: P.ai.n, m: P.ai.model, mu: P.ai.musc, w: Math.round(e.ai.w * 100) / 100 } } : {}) };
+      if (!(P.ai && e.ai)) delete S.measures[d].bfai;
       save(); bsPend = null; closeSheet();
       if (ui.tab === 'progress' || ui.tab === 'diary') rerender(); else go('progress');
       toast(t('Körperfett {v} % gespeichert', { v: de(S.measures[d].bf, 1) }));

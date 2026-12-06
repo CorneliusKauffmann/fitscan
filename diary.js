@@ -331,5 +331,12 @@ function dayDetailSheet(d) {
     <div class="card list">${row(t('Energie'), de(tt.kcal) + ' kcal', de(g.kcal) + ' kcal')}${row(t('Protein'), r0(tt.p) + ' g', g.p + ' g')}${row(t('Kohlenhydrate'), r0(tt.c) + ' g', g.c + ' g')}${row(t('davon Zucker'), r0(tt.sug) + ' g', '< 50 g')}${row(t('Fett'), r0(tt.f) + ' g', g.f + ' g')}${row(t('Ballaststoffe'), r0(tt.fib) + ' g', '≥ 30 g')}${row(t('Salz'), de(tt.salt, 1) + ' g', '< 6 g')}</div>
     <div class="sec"><h4>${t('Mikronährstoffe')}</h4></div>
     ${Object.keys(mic).length ? `<div class="card list">${MICROS.filter(m => mic[m[0]]).map(([k, l, u, f]) => `<div class="row-item"><span class="grow">${t(l)}</span><span class="sub">${t('{a} von {b} Einträgen', { a: cover[k], b: es.length })}</span><b class="row-val">${de(mic[k] * f, u === 'g' ? 1 : 0)} ${u}</b></div>`).join('')}</div>
-      <p class="hint">${t('Nur aus Produkten mit Angaben von Open Food Facts.')}</p>` : `<p class="hint">${t('Keine Mikronährstoff-Daten für diesen Tag. Gescannte Produkte liefern oft Werte wie Natrium, Calcium oder Vitamine.')}</p>`}`);
+      <p class="hint">${t('Nur aus Produkten mit Angaben von Open Food Facts.')}</p>` : `<p class="hint">${t('Keine Mikronährstoff-Daten für diesen Tag. Gescannte Produkte liefern oft Werte wie Natrium, Calcium oder Vitamine.')}</p>`}
+    ${es.length ? `<button class="btn plain danger-text block" id="ddClear">${I('trash')}${t('Alle Mahlzeiten dieses Tages löschen')}</button>` : ''}`, sh => {
+    // A day that was only half logged (a single scan) would pull down the averages and the expenditure estimate.
+    if ($('#ddClear', sh)) $('#ddClear', sh).onclick = () => {
+      const old = S.entries[d]; delete S.entries[d]; save(); closeSheet(); rerender();
+      undoable(t(old.length === 1 ? '{n} Eintrag gelöscht' : '{n} Einträge gelöscht', { n: old.length }), () => { S.entries[d] = [...old, ...(S.entries[d] || [])]; save(); rerender(); });
+    };
+  });
 }

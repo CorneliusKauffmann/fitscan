@@ -134,10 +134,17 @@ function doSearch(now) {
   // Few or no direct hits: show the most similar foods too (typos, other words for the same thing), never an empty list.
   const sim = found.length < 3 ? similarFoods(q, found).slice(0, found.length ? 8 : 15) : [];
   const cap = s => `<div class="cap">${s}</div>`;
-  el.innerHTML = `${mine.length ? cap(t(ui.libTab === 'fav' ? 'Favoriten' : ui.libTab === 'mine' ? 'Eigene' : 'Kürzlich')) + `<div class="card list" id="mineRes">${mine.map(foodRow).join('')}</div>` : ''}
+  // not in the library: the AI (the same connection as meal photos) names the food and its typical values – first when
+  // nothing matches every word, otherwise at the end for when the right thing is not among the hits
+  const aiRow = id => `<div class="card list ai-look">${actionRow(id, 'sparkle', t('„{q}“ mit KI nachschlagen', { q: esc(q) }),
+    MS.connected() ? t('{ai} kennt fast jedes Lebensmittel und schätzt die Nährwerte', { ai: MS.name() }) : t('Kostenlos mit Google Gemini, nur dein Suchbegriff wird gesendet'))}</div>`;
+  const qw = queryWords(q), aiFirst = !found.some(f => wordHits(norm(f.name + ' ' + (f.brand || '') + ' ' + (f.kw || '')), qw) === qw.length);
+  el.innerHTML = `${aiFirst ? aiRow('aAi') : ''}${mine.length ? cap(t(ui.libTab === 'fav' ? 'Favoriten' : ui.libTab === 'mine' ? 'Eigene' : 'Kürzlich')) + `<div class="card list" id="mineRes">${mine.map(foodRow).join('')}</div>` : ''}
     ${loc.length ? cap(t(mine.length ? 'Bibliothek' : 'Bibliothek & Eigene')) + `<div class="card list" id="locRes">${loc.map(foodRow).join('')}</div>` : ''}
     ${sim.length ? cap(t(found.length ? 'Ähnliche Einträge' : 'Kein genauer Treffer – ähnliche Einträge')) + `<div class="card list" id="simRes">${sim.map(foodRow).join('')}</div>` : ''}
-    ${cap('Open Food Facts')}<div id="offRes"><div class="spinner"></div></div>`;
+    ${cap('Open Food Facts')}<div id="offRes"><div class="spinner"></div></div>
+    ${aiFirst ? '' : cap(t('Nicht dabei?')) + aiRow('aAi')}`;
+  $('#aAi').onclick = () => aiFoodLookup(q);
   if (mine.length) bindList($('#mineRes'), mine);
   if (loc.length) bindList($('#locRes'), loc);
   if (sim.length) bindList($('#simRes'), sim);
@@ -153,6 +160,48 @@ function doSearch(now) {
       bindList(box, res);
     } catch (e) { if (e.name !== 'AbortError' && $('#offRes')) $('#offRes').innerHTML = `<p class="hint">${t('Online-Suche gerade nicht erreichbar. Lokale Treffer funktionieren trotzdem.')}</p>`; }
   }, now ? 0 : 400);
+}
+
+// ---------- Look up with AI ----------
+// For what the library and Open Food Facts don't know (a mini chocolate Santa, a regional dish): the connected AI names
+// the most likely food and its typical values per 100 g as on an EU label, plus one usual portion. One request; the result
+// is kept as an own food ("KI-Schätzung"), so the next search finds it without asking again and it can be corrected.
+const AI_CATS = ['Süßes', 'Snacks', 'Gerichte', 'Getränke', 'Obst', 'Gemüse', 'Brot', 'Beilagen', 'Getreide', 'Milchprodukte', 'Käse', 'Fleisch', 'Wurst', 'Fisch', 'Eier', 'Nüsse', 'Hülsenfrüchte', 'Fette', 'Saucen'];
+const AI_FOOD_SCHEMA = (() => {
+  const S = { type: 'string' }, N = { type: 'number' };
+  const props = { found: { type: 'boolean' }, name: S, name_en: S, category: { type: 'string', enum: AI_CATS }, kcal: N, protein: N, carbs: N, sugar: N, fat: N, fiber: N, salt: N,
+    portion_label: S, portion_label_en: S, portion_g: N, confidence: { type: 'string', enum: ['high', 'medium', 'low'] }, note: S };
+  return { type: 'object', additionalProperties: false, required: Object.keys(props), properties: props };
+})();
+const AI_FOOD_SYS = `You are the nutrition database of a German food diary app. The user typed a search term that the app's food library did not find. Work out what they most likely mean – usually a food, drink, sweet, dish or packaged product sold in Germany, Austria or Switzerland, often with typos, colloquial or regional names – and give its typical nutrition values.
+
+Rules:
+- name: a short German name as it would stand in a food list (e.g. "Mini-Schoko-Nikolaus (Vollmilch)"); name_en: the same in English. A brand only if the term names one.
+- Values per 100 g (drinks: per 100 ml) as on an EU nutrition label: kcal, protein, carbs WITHOUT fibre, sugar (part of carbs), fat, fiber, salt. Use typical values of the usual product or recipe; they must be consistent (kcal ≈ 4 × protein + 4 × carbs + 9 × fat + 2 × fiber).
+- portion_label / portion_label_en / portion_g: the one portion people usually eat, with its weight in grams (e.g. "1 Mini-Nikolaus", 15).
+- If the term is ambiguous, take the most common meaning and name the other one in note. If it is not something one eats or drinks, set found to false.
+- note: at most 20 words {LANG}, e.g. what you assumed (size, recipe, brand typical values). confidence: how sure you are about the values.`;
+function aiFoodLookup(q) {
+  if (!MS.connected()) return MS.connectSheet(() => aiFoodLookup(q), 0, 'gemini', 'food');
+  // asked before: open that answer, no new request
+  const nq = norm(q).trim(), old = Object.values(S.foods).find(f => f.ai?.q === nq);
+  if (old) return foodSheet(old);
+  const ai = MS.name();
+  openSheet(`${sheetHead(t('Mit KI nachschlagen'), t('{ai} sucht „{q}“', { ai, q: esc(q) }))}<div class="spinner" id="aiLook"></div><p class="hint center">${t('Dauert ein paar Sekunden. Gesendet wird nur dein Suchbegriff.')}</p>`);
+  MS.vision({ system: AI_FOOD_SYS.replace('{LANG}', LANG === 'en' ? 'in English' : 'in German'), parts: [{ text: `Search term: ${q}` }], schema: AI_FOOD_SCHEMA, n: 1 }).then(r => {
+    const o = r.outs[0] || {}, x = k => Math.max(0, Math.min(k === 'kcal' ? 900 : 100, +o[k] || 0));
+    if (!o.found || !o.name) { if ($('#aiLook')) closeSheet(); return toast(t('Dazu kennt {ai} kein Lebensmittel.', { ai }) + (o.note ? ' ' + o.note : '')); }
+    const n = { kcal: x('kcal'), p: x('protein'), c: x('carbs'), f: x('fat'), fib: x('fiber'), sug: Math.min(x('sugar'), x('carbs')), salt: x('salt') };
+    // energy that does not fit the macros: the macros count (they are what the model knows best)
+    const calc = 4 * n.p + 4 * n.c + 9 * n.f + 2 * n.fib; if (calc > 0 && Math.abs(n.kcal - calc) > Math.max(25, 0.2 * calc)) n.kcal = Math.round(calc);
+    for (const k in n) n[k] = Math.round(n[k] * 10) / 10;
+    const en = LANG === 'en', pg = Math.max(0, Math.min(2000, +o.portion_g || 0)), id = 'ai' + uid();
+    const food = { id, src: 'custom', name: String((en && o.name_en) || o.name).slice(0, 80), brand: t('KI-Schätzung'), cat: AI_CATS.includes(o.category) ? o.category : 'Eigene', n,
+      serving: pg ? { g: pg, label: String((en && o.portion_label_en) || o.portion_label || 'Portion').slice(0, 40) } : null,
+      ai: { q: nq, m: r.model, conf: o.confidence, note: String(o.note || '').slice(0, 200), t: today() } };
+    S.foods[id] = food; save();   // kept even if the sheet was closed meanwhile: the request is spent, the next search finds it
+    if ($('#aiLook')) foodSheet(food);
+  }).catch(e => { if ($('#aiLook')) closeSheet(); toast(MS.errText(e)); });
 }
 
 // ---------- Meal bar ----------
@@ -184,6 +233,86 @@ function multiBar() {
   };
 }
 
+// ---------- Typical amounts ----------
+// The quick picks under the amount: household measures that fit the food – spoons for butter, oil, sugar, spreads and
+// sauces, slices for cheese, a handful of nuts, a glass or bottle for drinks, small/normal/large for fruit and dishes –
+// each with its weight. Typical German household values (1 TL Zucker ≈ 4 g, 1 EL Öl ≈ 10 g, 1 EL Butter ≈ 12 g,
+// Glas 200 ml …); for drinks 1 ml counts as 1 g. Rules test the normalized name; the first one that fits wins.
+const PORTION_RULES = [
+  // spreads before butter: "Erdnussbutter" is a nut butter
+  [/erdnussbutter|erdnussmus|mandelmus|cashewmus|nussmus|tahini|nuss-nougat|nougatcreme|nutella|schokoaufstrich|schokocreme/, [['1 TL', 7], ['aufs Brot', 15], ['1 EL', 16]]],
+  [/\bbutter\b(?! ?(chicken|huhn|hahnchen|keks|brezel|croissant|kuchen|milch))|butterschmalz|margarine|\bghee\b|schmalz|streichfett/, [['1 TL', 5], ['aufs Brot', 7], ['1 EL', 12]]],
+  [/(oliven|raps|sonnenblumen|kokos|lein|sesam|walnuss|kurbiskern|distel|erdnuss|traubenkern|avocado|brat|speise|mais|hanf|truffel)ol\b|^ol\b/, [['1 TL', 4], ['1 EL', 10], ['2 EL', 20]]],
+  [/^(zucker|rohrzucker|brauner zucker|puderzucker|vollrohrzucker|kokosblutenzucker|birkenzucker|xylit|erythrit|vanillezucker|kandis)/, [['1 Würfel', 3], ['1 TL', 4], ['1 EL', 12]]],
+  [/(tomaten|nudel|pasta|bolognese|arrabbiata|napoli|basilikum)(sauce|sosse)|\bsugo\b/, [['1 EL', 15], ['Portion zu Nudeln', 125]]],
+  [/ketchup|\bsenf\b|mayo|remoulade|aioli|dressing|sauce|sosse|\bdip\b|pesto|essig|balsamico|sriracha|tabasco|\bbbq\b|tzatziki|guacamole|salsa/, [['1 TL', 5], ['1 EL', 15], ['Dip-Portion', 30]]],
+  [/honig(?!melone)|sirup|marmelade|konfiture|gelee|fruchtaufstrich|dicksaft|apfelkraut|rubenkraut/, [['1 TL', 8], ['aufs Brot', 15], ['1 EL', 20]]],
+  [/frischkase|kasecreme|philadelphia|ricotta|mascarpone|streichkase|hummus|aufstrich|schmand|creme fraiche|saure sahne|schmelzkase/, [['1 TL', 8], ['1 EL', 20], ['aufs Brot', 25]]],
+  [/parmesan|grana padano|pecorino|gerieben|reibekase/, [['1 EL', 5], ['2 EL', 10], ['1 Handvoll', 20]]],
+  [/mozzarella|burrata/, [['1 Scheibe', 25], ['½ Kugel', 63], ['1 Kugel', 125]]],
+  [/gouda|edamer|emmentaler|butterkase|tilsiter|leerdammer|maasdamer|bergkase|cheddar|appenzeller|scheiblette|schnittkase|gruyere|jarlsberg|raclette/, [['1 Scheibe', 20], ['2 Scheiben', 40], ['3 Scheiben', 60]]],
+  [/quark|skyr/, [['1 EL', 30], ['½ Becher', 125], ['1 Becher', 250]]],
+  [/joghurt|jogurt|pudding/, [['1 EL', 20], ['Kleiner Becher', 150], ['1 Schale', 200]]],
+  [/sahne|kaffeesahne|cremefine|kondensmilch/, [['1 EL', 15], ['1 Schuss', 30], ['½ Becher', 100]]],
+  [/^(vollmilch|fettarme milch|milch|h-milch|frischmilch)\b|hafermilch|haferdrink|mandelmilch|mandeldrink|sojamilch|sojadrink|reisdrink|kokosdrink/, [['1 Schuss', 20], ['1 Glas', 200], ['1 Becher', 300]]],
+  [/haferflocken|musli|granola|cornflakes|flakes|crunchy|porridge|haferkleie|cerealien/, [['1 EL', 8], ['1 Portion', 40], ['1 Schale', 60]]],
+  [/mehl|griess|speisestarke|backpulver|kakaopulver|backkakao|paniermehl|semmelbrosel|kokosraspel|gemahlen/, [['1 TL', 3], ['1 EL', 10]]],
+  [/chia|leinsamen|hanfsamen|sesam|kurbiskerne|sonnenblumenkerne|pinienkerne|flohsamen/, [['1 TL', 4], ['1 EL', 10], ['2 EL', 20]]],
+  [/chips|flips|popcorn|salzstangen|nachos|knabber/, [['1 Handvoll', 20], ['1 Schale', 50], ['½ Tüte', 90]]],
+  [/nuss|nusse|mandeln|cashew|pistazie|erdnusse|walnuss|haselnuss|macadamia|pekan|studentenfutter|nussmix/, [['½ Handvoll', 15], ['1 Handvoll', 30], ['2 Handvoll', 60]]],
+  [/schokolade|schoki|zartbitter/, [['1 Stückchen', 5], ['¼ Tafel', 25], ['½ Tafel', 50], ['1 Tafel', 100]]],
+  [/gummi|haribo|bonbon|lakritz|marshmallow/, [['5 Stück', 10], ['1 Handvoll', 25], ['½ Tüte', 100]]],
+  [/\beis\b|eiscreme|speiseeis|gelato|sorbet/, [['1 Kugel', 50], ['2 Kugeln', 100], ['3 Kugeln', 150]]],
+  [/beeren$|^kirschen|weintrauben/, [['1 Handvoll', 60], ['1 Schale', 150], ['Große Schale', 250]]],
+];
+const DRINK_RULES = [
+  [/espresso|ristretto/, [['1 Espresso', 30], ['Doppio', 60]]],
+  [/bier|pils|radler|weizen|helles|\blager\b|\bipa\b|stout|alster/, [['0,33 l', 330], ['0,5 l', 500]]],
+  [/schorle|spritz|tonic|cocktail|mojito|caipirinha|longdrink|cuba libre/, [['1 Glas', 250], ['0,4 l', 400]]],
+  [/sekt|prosecco|champagner|cava|cremant/, [['1 Glas (0,1 l)', 100], ['Flasche (0,75 l)', 750]]],
+  [/wein(?!brand|trauben)|\brose\b|federweisser/, [['1 Glas (0,1 l)', 100], ['1 Glas (0,2 l)', 200], ['Flasche (0,75 l)', 750]]],
+  [/schnaps|wodka|vodka|\bgin\b|\brum\b|whisk|likor|\bkorn\b|tequila|obstler|jagermeister|ouzo|grappa|sambuca|weinbrand|cognac|brandy/, [['1 Shot (2 cl)', 20], ['Doppelter (4 cl)', 40]]],
+  [/kaffee|cappuccino|latte|flat white|\btee\b|chai|matcha|kakao|schokolade|gluhwein|punsch|bruhe/, [['1 Tasse', 200], ['1 Becher', 300]]],
+  [/./, [['1 Glas', 200], ['0,33 l', 330], ['0,5 l', 500]]],
+];
+// "2 Scheiben", "3 Eier" …: the plural of what a serving counts; everything else becomes "2 Stück".
+const PLURAL = { Scheibe: 'Scheiben', Ei: 'Eier', Keks: 'Kekse', Waffel: 'Waffeln', Kugel: 'Kugeln', Semmel: 'Semmeln', Praline: 'Pralinen', Zehe: 'Zehen', Brötchen: 'Brötchen', Riegel: 'Riegel',
+  Würstchen: 'Würstchen', Knödel: 'Knödel', Messlöffel: 'Messlöffel', Stück: 'Stück', Täfelchen: 'Täfelchen' };
+const SERVING_GENERIC = /^(Portion|Portion roh|EL|TL|Schale|Glas|Tasse|Handvoll|Becher|Teller|Bowl|Dose|Flasche|Packung|Shake|Shot)\b/;
+const isDrinkFood = f => /Getränke/.test(f.cat || '') || (f.src === 'off' && /\d\s*(ml|cl|l)\b/i.test(f.quantity || ''));
+function typicalPortions(food) {
+  const s = food.serving?.g, lab = String(food.serving?.label || '').replace(/^ca\. /, ''), m = lab.match(/^(\d+(?:[.,]\d+)?)\s+(.+)$/);
+  const dish = /^Gericht/.test(food.cat || '') || food.src === 'recipe', nm = norm(food.name), out = [];
+  const scaled = () => [['Klein', Math.round(s * 0.7)], [lab, s], ['Groß', Math.round(s * 1.4)]];
+  const rule = list => list.find(([re]) => re.test(nm))?.[1];
+  if (dish) out.push(...(s ? scaled() : [['Klein', 250], ['1 Teller', 350], ['Groß', 500]]));
+  else if (s && m && +m[1].replace(',', '.') === 1 && !SERVING_GENERIC.test(m[2]) && !isDrinkFood(food)) {
+    // a serving that counts something (1 Apfel, 1 Scheibe, 1 Ei): small things in ones, twos and threes, big ones small/normal/large
+    const noun = m[2].replace(/ \(.*\)$/, ''), pl = PLURAL[noun];
+    out.push(...(s <= 60 ? [[lab, s], [`2 ${pl || 'Stück'}`, 2 * s], [`3 ${pl || 'Stück'}`, 3 * s]] : scaled()));
+  } else {
+    const r = (isDrinkFood(food) ? rule(DRINK_RULES) : rule(PORTION_RULES)) || (food.src === 'off' && /\d\s*(ml|cl|l)\b/i.test(food.quantity || '') ? rule(DRINK_RULES) : null);
+    if (r) out.push(...r);
+    else if (s && /^1 EL$/.test(lab)) out.push(['1 TL', Math.round(s / 3)], [lab, s], ['2 EL', 2 * s]);
+    else if (s && /^1 TL$/.test(lab)) out.push([lab, s], ['2 TL', 2 * s], ['1 EL', 3 * s]);
+    else if (s) out.push(...scaled());
+    else if (/Gemüse/.test(food.cat || '')) out.push(['1 Handvoll', 50], ['Beilage', 150], ['Große Portion', 250]);
+    else if (/Obst/.test(food.cat || '')) out.push(['1 Handvoll', 80], ['1 Schale', 150]);
+    else if (/Fleisch|Fisch/.test(food.cat || '')) out.push(['Klein', 100], ['1 Portion', 150], ['Groß', 200]);
+  }
+  // the product's own serving and the whole pack, when they say something new
+  const near = g => out.some(x => Math.abs(x[1] - g) <= g * 0.1);
+  if (s && food.src !== 'base' && !near(s)) out.push([food.serving.label, s]);
+  const pack = food.src === 'off' && String(food.quantity || '').match(/^(\d+(?:[.,]\d+)?)\s*(g|ml)$/i), pg = pack ? +pack[1].replace(',', '.') : 0;
+  if (pg > 0 && pg <= 1000 && !near(pg)) out.push(['Ganze Packung', pg]);
+  if (out.length < 3 && !isDrinkFood(food)) for (const g of [50, 100, 150, 200]) if (out.length < 4 && !near(g)) out.push([`${g} g`, g]);
+  return out.filter(x => x[1] > 0).slice(0, 5);
+}
+// The name of a typical amount in the current language ("1 EL" → "1 tbsp", "aufs Brot" → "on bread").
+const portionName = l => LANG === 'en' && EN[l] == null ? tFood(l) : t(l);
+// Does the name already say how much it is ("0,5 l", "1 Glas (0,2 l)", "50 g")? Then no weight next to it.
+const portionHasAmount = l => /\d\s*(g|ml|cl|l)\b|\(/.test(l);
+
 // ---------- Food sheet ----------
 function foodSheet(food, { entry = null, date = ui.date, back = null } = {}) {
   const orig = S.fixes[food.id] && food.fixed ? null : food; food = withFix(food);
@@ -195,11 +324,12 @@ function foodSheet(food, { entry = null, date = ui.date, back = null } = {}) {
   let unit = entry ? (entry.unit || 'g') : 'g', qty = entry ? (entry.qty ?? entry.g) : r0(food.serving?.g || 100);
   if (!units.some(u => u[0] === unit)) { unit = 'g'; qty = entry ? entry.g : 100; }
   let meal = entry ? entry.meal : (ui.targetMeal || mealDefault());
-  const presets = [];
+  // quick picks: as last time, then the typical amounts of this food (1 TL, aufs Brot, 1 EL … each with its weight)
+  const presets = [], gu = isDrinkFood(food) && units.some(u => u[0] === 'ml') ? 'ml' : 'g';
   const last = !entry && Object.values(S.entries).flat().reverse().find(e => e.food.id === food.id && !e.quick);
-  if (last) presets.push([t('Wie zuletzt'), last.unit || 'g', last.qty ?? last.g]);
-  if (food.serving?.g) presets.push(['½', 'serv', 0.5], ['1×', 'serv', 1], ['2×', 'serv', 2]);
-  presets.push(['50 g', 'g', 50], ['100 g', 'g', 100], ['150 g', 'g', 150], ['200 g', 'g', 200]);
+  if (last) presets.push({ l: t('Wie zuletzt'), unit: last.unit || 'g', qty: last.qty ?? last.g });
+  for (const [l, g] of typicalPortions(food)) presets.push({ l: portionName(l), unit: gu, qty: g, named: true, amt: !portionHasAmount(l) });
+  let pick = null;
   const editable = S.recipes[food.id] ? 'recipe' : S.foods[food.id] ? 'custom' : null;
   const sv = food.serving?.g ? nutr(food, food.serving.g) : null, n100 = food.n || {};
   const nrow = (l, k, u, dd, cls = '') => `<div class="row-item${cls}"><span class="grow">${l}</span><span class="row-val">${de(n100[k] || 0, dd)} ${u}</span>${sv ? `<span class="row-val">${de(sv[k], dd)} ${u}</span>` : ''}</div>`;
@@ -214,7 +344,7 @@ function foodSheet(food, { entry = null, date = ui.date, back = null } = {}) {
     <div class="live" id="fsLive"></div>
     <div class="amount"><input class="input qty" id="fsQty" type="text" inputmode="decimal" autocomplete="off" value="${inputNum(qty)}" aria-label="${t('Menge')}">
       <select class="input" id="fsUnit" aria-label="${t('Einheit')}">${units.map(u => `<option value="${u[0]}" ${u[0] === unit ? 'selected' : ''}>${esc(u[1])}${u[0] === 'serv' || u[0] === 'pc' ? ` (${de(u[2])} g)` : ''}</option>`).join('')}</select></div>
-    <div class="chips presets">${presets.map((p, i) => `<button class="chip" data-pi="${i}">${esc(p[0])}</button>`).join('')}</div>
+    <div class="chips presets">${presets.map((p, i) => `<button class="chip${p.named ? ' pchip' : ''}" data-pi="${i}">${esc(p.l)}${p.amt ? `<span>${de(p.qty)} ${p.unit}</span>` : ''}</button>`).join('')}</div>
     ${mealSeg(meal, 'fsMeal')}
     <button class="btn block" id="fsSave">${entry ? t('Speichern') : t('Zu {m} hinzufügen', { m: mealName(meal) })}</button>
     ${entry ? `<button class="btn plain danger-text block" id="fsDel">${t('Eintrag löschen')}</button>` : ''}
@@ -224,6 +354,7 @@ function foodSheet(food, { entry = null, date = ui.date, back = null } = {}) {
     <div class="card list ntable">${nrow(t('Energie'), 'kcal', 'kcal', 0)}${nrow(t('Protein'), 'p', 'g', 1)}${nrow(t('Kohlenhydrate'), 'c', 'g', 1)}${nrow(t('davon Zucker'), 'sug', 'g', 1, ' micro')}${nrow(t('Fett'), 'f', 'g', 1)}${nrow(t('Ballaststoffe'), 'fib', 'g', 1)}${nrow(t('Salz'), 'salt', 'g', 2)}${micros}</div>
     ${food.fixed ? `<p class="hint">${I('check')} ${t('Von dir korrigiert am {d}', { d: fmtShort(food.t || today()) })}</p>`
       : food.src === 'off' ? `<p class="hint">${t('Daten: Open Food Facts (ODbL) – Angaben können unvollständig sein.')}</p>` : ''}
+    ${food.ai ? `<p class="hint">${I('sparkle')} ${t('Geschätzt von {m}: typische Werte, keine Packungsangaben.', { m: esc(food.ai.m || 'KI') })}${food.ai.note ? ' ' + esc(food.ai.note) : ''} ${t('Mit „Lebensmittel bearbeiten“ kannst du sie anpassen.')}</p>` : ''}
     ${!food.fixed && food.src === 'base' && food.brand ? `<p class="hint">${t('Nährwerte nach Angaben von {b} (Stand 12/2026), Portionsgewicht teils geschätzt – Rezepturen können sich ändern.', { b: esc(food.brand) })}</p>` : ''}
     ${fixable ? `<button class="btn plain block" id="fsFix">${I('pencil')}${t(food.fixed ? 'Korrektur ändern' : 'Werte stimmen nicht? Korrigieren')}</button>` : ''}`, sh => {
     const qi = $('#fsQty'), ui2 = $('#fsUnit');
@@ -240,13 +371,15 @@ function foodSheet(food, { entry = null, date = ui.date, back = null } = {}) {
       qi.value = inputNum(u[0] === 'g' || u[0] === 'ml' ? r0(g || 100) : Math.max(0.5, Math.round(g / u[2] * 2) / 2 || 1)); live();
     };
     live();
-    $$('[data-pi]', sh).forEach(b => b.onclick = () => { const p = presets[+b.dataset.pi]; if (units.some(u => u[0] === p[1])) ui2.value = prevU = p[1]; qi.value = inputNum(p[2]); live(); $$('[data-pi]', sh).forEach(x => x.classList.toggle('on', x === b)); });
+    $$('[data-pi]', sh).forEach(b => b.onclick = () => { const p = presets[+b.dataset.pi]; if (units.some(u => u[0] === p.unit)) ui2.value = prevU = p.unit; qi.value = inputNum(p.qty); pick = p.named ? p : null; live(); $$('[data-pi]', sh).forEach(x => x.classList.toggle('on', x === b)); });
     bindSeg(sh, 'fsMeal', m => { meal = m; if (!entry) $('#fsSave').textContent = t('Zu {m} hinzufügen', { m: mealName(m) }); });
     $('#fsFav').onclick = () => { if (S.favorites[food.id]) delete S.favorites[food.id]; else S.favorites[food.id] = { ...food }; save(); $('#fsFav').innerHTML = I('star', S.favorites[food.id] ? 'fill' : ''); toast(t(S.favorites[food.id] ? 'Zu Favoriten hinzugefügt' : 'Aus Favoriten entfernt')); };
     $('#fsSave').onclick = () => {
       const g = grams(); if (!(g > 0)) return toast(t('Bitte Menge eingeben')); if (g > 2e4) return toast(t('Menge zu groß'));
       const u = units.find(x => x[0] === ui2.value), q = num(qi.value, 0, 1e4);
-      const label = u[0] === 'g' ? `${de(q)} g` : u[0] === 'ml' ? `${de(q)} ml` : `${de(q, q % 1 ? 1 : 0)} × ${u[0] === 'serv' ? food.serving.label || 'Portion' : 'Stück'}`;
+      // a typical amount keeps its name in the diary: "1 EL (12 g)"
+      const label = pick && pick.unit === u[0] && pick.qty === q ? (pick.amt ? `${pick.l} (${de(q)} ${u[0]})` : pick.l)
+        : u[0] === 'g' ? `${de(q)} g` : u[0] === 'ml' ? `${de(q)} ml` : `${de(q, q % 1 ? 1 : 0)} × ${u[0] === 'serv' ? food.serving.label || 'Portion' : 'Stück'}`;
       if (entry) { Object.assign(entry, { g, label, meal, unit: u[0], qty: q }); save(); rerender(); back ? back() : closeSheet(); return toast(t('Gespeichert')); }
       const e = addEntry(food, g, label, meal, date, { unit: u[0], qty: q });
       closeSheet(); go('library', { targetMeal: meal, date, query: '' });

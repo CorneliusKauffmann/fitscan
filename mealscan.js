@@ -7,10 +7,12 @@
    per 100 g the calories. The two weights are combined; where they disagree, the range widens.
    Two providers, one at a time, each with the user's own key:
    - Google Gemini (the default): free of charge with a Google account, about 20 photos a day on Gemini Flash, then
-     Flash-Lite. On the free tier Google may use the photo to improve its products – the app says so before connecting.
+     Flash-Lite. Gemini API terms (effective 23 March 2026): in the EEA, Switzerland and the UK the paid-tier data terms
+     apply to the free quota too – no use for product improvement, logged for a limited time only to detect abuse; elsewhere
+     the free tier may be used to improve Google's products. The app says so before connecting.
    - Claude: paid per photo from the user's Claude Console credit; no chat, Anthropic deletes it within 30 days.
    The photo goes from the phone straight to the provider and FitScan keeps none. The key stays on this device, apart
-   from the diary (never in a backup). */
+   from the diary (never in a backup). The same connection serves the body-fat AI view (bodyai.js) through vision(). */
 const MS = (() => {
   const PROV = {
     gemini: { name: 'Gemini', key: 'fitscan-gemini-key', keysUrl: 'https://aistudio.google.com/apikey', usageUrl: 'https://aistudio.google.com/rate-limit?timeRange=last-28-days' },
@@ -135,24 +137,30 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
   }
   const parse = text => { try { return JSON.parse(String(text).replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, '')); } catch { throw fail('cut'); } };
 
-  async function askClaude(cv, hand, signal) {
-    const { data, text } = request(cv, hand, 'claude');
+  // One picture question to Claude. parts: [{ img: base64 JPEG } | { text }] in order. → { out, model, cents }
+  async function visClaude(sys, parts, schema, signal) {
     const c = await client();
     let res;
     try {
       res = await c.beta.messages.create({
         model: MODEL, max_tokens: 16000,
         betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-        output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
-        system: system('claude'),
-        messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }, { type: 'text', text }] }],
+        output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
+        system: sys,
+        messages: [{ role: 'user', content: parts.map(x => x.img ? { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: x.img } } : { type: 'text', text: x.text }) }],
       }, { signal });
     } catch (e) { throw claudeError(e); }
     if (res.stop_reason === 'refusal') throw fail('refusal');
     if (res.stop_reason === 'max_tokens') throw fail('cut');
     const out = parse(res.content.find(b => b.type === 'text')?.text || ''), u = res.usage || {};
-    out.cents = String(res.model || '').startsWith(MODEL) ? ((u.input_tokens || 0) * PRICE.in + (u.cache_read_input_tokens || 0) * PRICE.in * 0.1 + (u.output_tokens || 0) * PRICE.out) / 1e4 : null;
-    return out;
+    const cents = String(res.model || '').startsWith(MODEL) ? ((u.input_tokens || 0) * PRICE.in + (u.cache_read_input_tokens || 0) * PRICE.in * 0.1 + (u.output_tokens || 0) * PRICE.out) / 1e4 : null;
+    return { out, model: 'Claude', cents };
+  }
+  async function askClaude(cv, hand, signal) {
+    const { data, text } = request(cv, hand, 'claude');
+    const r = await visClaude(system('claude'), [{ img: data }, { text }], SCHEMA, signal);
+    r.out.cents = r.cents;
+    return r.out;
   }
   // The Anthropic SDK's typed errors as the kinds errText() knows.
   function claudeError(e) {
@@ -183,14 +191,14 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     if (s === 400) throw fail('bad', { msg });
     throw fail('http', { status: s, msg });
   }
-  async function askGemini(cv, hand, signal) {
-    const { data, text } = request(cv, hand, 'gemini'), W = cv.width, H = cv.height;
-    const body = { systemInstruction: { parts: [{ text: system('gemini') }] },
-      contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data } }, { text }] }],
-      generationConfig: { responseMimeType: 'application/json', responseJsonSchema: SCHEMA, maxOutputTokens: 16384 } };
-    let j, used;
+  // One picture question to Gemini, Flash first, Flash-Lite when Flash's free quota is used up. → { out, model, lite }
+  async function visGemini(sys, parts, schema, signal) {
+    const body = { systemInstruction: { parts: [{ text: sys }] },
+      contents: [{ role: 'user', parts: parts.map(x => x.img ? { inlineData: { mimeType: 'image/jpeg', data: x.img } } : { text: x.text }) }],
+      generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema, maxOutputTokens: 16384 } };
+    let j, used, lite = false;
     for (const [i, [id, label]] of GEM_MODELS.entries()) {
-      try { j = await gemFetch(`models/${id}:generateContent`, key(), body, signal); used = label; break; }
+      try { j = await gemFetch(`models/${id}:generateContent`, key(), body, signal); used = label; lite = i > 0; break; }
       catch (e) { if (i < GEM_MODELS.length - 1 && (e.kind === 'quota' || e.kind === 'model')) continue; throw e; }
     }
     const c = j.candidates?.[0];
@@ -198,13 +206,27 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     if (c.finishReason === 'MAX_TOKENS') throw fail('cut');
     const out = (c.content?.parts || []).filter(x => x.text && !x.thought).map(x => x.text).join('');
     if (!out && c.finishReason && c.finishReason !== 'STOP') throw fail('refusal');
-    const res = parse(out);
+    return { out: parse(out), model: used, lite, cents: null };
+  }
+  async function askGemini(cv, hand, signal) {
+    const { data, text } = request(cv, hand, 'gemini'), W = cv.width, H = cv.height;
+    const r = await visGemini(system('gemini'), [{ img: data }, { text }], SCHEMA, signal), res = r.out;
     // boxes back from 0–1000 to the pixels of our image
     for (const it of res.items || []) { it.x0 *= W / 1000; it.x1 *= W / 1000; it.y0 *= H / 1000; it.y1 *= H / 1000; }
-    res.model = used; res.cents = null;
+    res.model = r.model; res.cents = null;
     return res;
   }
   const ask = (cv, hand, signal) => active() === 'claude' ? askClaude(cv, hand, signal) : askGemini(cv, hand, signal);
+  // Any picture question with the connected provider, n independent answers at once (fewer if some fail, e.g. the
+  // quota runs out midway; the first error if none comes back). → { outs, model, lite, cents }
+  async function vision({ system: sys, parts, schema, n = 1, signal }) {
+    const one = () => active() === 'claude' ? visClaude(sys, parts, schema, signal) : visGemini(sys, parts, schema, signal);
+    const res = await Promise.allSettled(Array.from({ length: n }, one));
+    const ok = res.filter(r => r.status === 'fulfilled').map(r => r.value);
+    if (!ok.length) throw res[0].reason;
+    const cents = ok.some(o => o.cents == null) ? null : ok.reduce((s, o) => s + o.cents, 0);
+    return { outs: ok.map(o => o.out), model: [...new Set(ok.map(o => o.model))].join(' / '), lite: ok.some(o => o.lite), cents };
+  }
 
   // ---------- Bottom-up ----------
   const norm = s => String(s || '').toLowerCase().replace(/[(),.;:/-]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -244,12 +266,12 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     const m = meal || mealDefault(), ai = aiName();
     handModel().catch(() => {}); if (active() === 'claude') sdk().catch(() => {});   // load while the user aims the camera
     openSheet(`${sheetHead(t('Mahlzeit fotografieren'), mealName(m))}
-      <div class="ms-art" aria-hidden="true">${artSvg()}</div>
-      <h2 class="wz-title">${t('Hand neben den Teller')}</h2>
-      <ol class="ms-tips"><li>${t('Hand flach neben den Teller legen')}</li><li>${t('Von oben fotografieren – Teller und Hand ganz im Bild')}</li><li>${t('{ai} erkennt die Zutaten, FitScan rechnet die Mengen', { ai })}</li></ol>
+      ${artHtml()}
+      <h2 class="wz-title">${t('Einfach von oben fotografieren')}</h2>
+      <ol class="ms-tips"><li>${t('Den ganzen Teller von oben ins Bild nehmen')}</li><li>${t('{ai} erkennt jede Zutat und schätzt die Menge', { ai })}</li><li>${t('Du prüfst kurz und trägst alles mit einem Tipp ein')}</li></ol>
       <div class="stack"><label class="btn block big">${I('camera')}${t('Foto aufnehmen')}<input type="file" accept="image/*" capture="environment" hidden class="msFile"></label>
         <label class="btn block secondary">${I('image')}${t('Aus Fotos wählen')}<input type="file" accept="image/*" hidden class="msFile"></label></div>
-      <p class="hint">${t('Ohne Hand geht es auch – dann schätzt {ai} den Maßstab über Teller und Besteck, etwas ungenauer.', { ai })}</p>`, sh => {
+      <div class="ms-tip">${I('zap')}<span><b>${t('Noch genauer:')}</b> ${t('Leg eine Hand flach neben den Teller. FitScan misst sie und weiß dann, wie groß alles ist. Ohne Hand schätzt {ai} das über Teller und Besteck.', { ai })}</span></div>`, sh => {
       $$('.msFile', sh).forEach(i => i.onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) { closeSheet(); analyze(f, { date, meal: m }); } });
     });
   }
@@ -299,10 +321,10 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     switch (e?.kind) {
       case 'refusal': return t('{ai} hat dieses Foto nicht ausgewertet. Versuch es mit einem anderen Foto.', { ai });
       case 'cut': return t('Die Antwort von {ai} war unvollständig. Bitte noch einmal versuchen.', { ai });
-      case 'auth': return t('Dein {ai}-Schlüssel funktioniert nicht mehr. Verbinde FitScan unter Profil › Mahlzeit per Foto neu.', { ai });
+      case 'auth': return t('Dein {ai}-Schlüssel funktioniert nicht mehr. Verbinde FitScan unter Profil › KI-Fotoanalyse neu.', { ai });
       case 'rate': return t('Zu viele Anfragen in kurzer Zeit. Warte einen Moment und versuch es noch einmal.');
-      case 'quota': return t('Die kostenlosen Fotos sind gerade aufgebraucht. Versuch es in einer Minute noch einmal – ist das Tageskontingent leer, geht es morgen früh wieder.');
-      case 'credit': return t('Dein Claude-Konto hat kein Guthaben. Kostenlos geht es mit Google Gemini – unter Profil › Mahlzeit per Foto.');
+      case 'quota': return t('Die kostenlosen Anfragen sind gerade aufgebraucht. Versuch es in einer Minute noch einmal – ist das Tageskontingent leer, geht es morgen früh wieder.');
+      case 'credit': return t('Dein Claude-Konto hat kein Guthaben. Kostenlos geht es mit Google Gemini – unter Profil › KI-Fotoanalyse.');
       case 'bad': case 'model': return t('{ai} meldet: {m}', { ai, m: e.msg || e.message });
       case 'http': return t('{ai} ist gerade nicht erreichbar ({s}). Bitte gleich noch einmal versuchen.', { ai, s: e.status || '–' });
       default: return t('Keine Verbindung zu {ai}. Bist du online?', { ai });
@@ -367,25 +389,47 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     return `<g class="ms-hand">${HAND_EDGES.map(e => ln(e, 'ms-hb')).join('')}${ln([0, 9], 'ms-hm')}${ln([5, 17], 'ms-hm')}
       ${p.map(q => `<circle cx="${q.x}" cy="${q.y}" r="${sw * 1.6}"/>`).join('')}${lab(0, 9, ref.len)}${lab(5, 17, ref.wid)}</g>`;
   }
-  // The capture hint: a plate seen from above, a hand flat beside it, the camera frame around both.
-  const artSvg = () => `<svg viewBox="0 0 320 170"><g class="ms-a-frame"><path d="M22 34V18h16M282 18h16v16M298 136v16h-16M38 152H22v-16"/></g>
-    <circle cx="128" cy="85" r="62" class="ms-a-plate"/><circle cx="128" cy="85" r="48" class="ms-a-rim"/>
-    <ellipse cx="108" cy="72" rx="24" ry="17" class="ms-a-rice"/><path d="M128 96c10-12 34-12 40 2 3 9-8 18-22 18s-24-8-18-20z" class="ms-a-meat"/>
-    <g class="ms-a-veg"><circle cx="104" cy="104" r="8"/><circle cx="115" cy="111" r="7"/><circle cx="95" cy="112" r="6"/></g>
-    <g class="ms-a-hand"><rect x="214" y="78" width="46" height="54" rx="16"/><rect x="214" y="38" width="10" height="44" rx="5"/><rect x="226" y="32" width="10" height="50" rx="5"/>
-      <rect x="238" y="34" width="10" height="48" rx="5"/><rect x="250" y="42" width="9" height="40" rx="4.5"/><rect x="194" y="92" width="10" height="34" rx="5" transform="rotate(-38 199 109)"/></g>
-    <g class="ms-a-ruler"><path d="M214 146h46"/><path d="M214 142v8M260 142v8"/></g></svg>`;
+  // The start screen's picture, in the style of the import guide: a phone over a plate, a scan beam, then each part of the
+  // meal with its amount, then the total. Plain HTML/CSS, the loop stops with reduced motion.
+  const artHtml = () => `<div class="pc-art ms-art2" aria-hidden="true">
+    <div class="mx-ph"><div class="mx-scr"><i class="mx-plate"><i class="mx-rice"></i><i class="mx-meat"></i><i class="mx-veg"><b></b><b></b><b></b><b></b></i></i>
+      <i class="mx-corner"></i><i class="mx-beam"></i></div></div>
+    <span class="mx-tag t1"><i style="background:#e8dcc0"></i>${t('Reis')}<b>180 g</b></span>
+    <span class="mx-tag t2"><i style="background:#c98a4f"></i>${t('Hähnchen')}<b>150 g</b></span>
+    <span class="mx-tag t3"><i style="background:#43a047"></i>${t('Brokkoli')}<b>90 g</b></span>
+    <span class="mx-sum">${I('sparkle')}≈ 520 kcal</span></div>`;
 
   // ---------- Connecting the user's own account ----------
   const fact = (ic, nm, sub) => `<div class="row-item"><span class="row-ic">${I(ic)}</span><span class="grow"><span class="nm">${nm}</span><span class="sub">${sub}</span></span></div>`;
   const looksLike = (p, v) => p === 'claude' ? /^sk-ant-[\w-]{20,}$/.test(v) : /^[\w.-]{30,}$/.test(v) && !v.startsWith('sk-ant-');
-  function connectSheet(next, step = 0, p = 'gemini') {
-    const P = PROV[p], ai = P.name;
+  function connectSheet(next, step = 0, p = 'gemini', ctx = 'meal') {
+    const P = PROV[p], ai = P.name, body = ctx === 'body', food = ctx === 'food';
+    const title = body ? t('KI-Blick für Körperfett') : food ? t('Mit KI nachschlagen') : t('Mahlzeit per Foto');
+    if (step === 0 && (body || food)) {
+      const facts = (body ? fact('sparkle', t('Sieht, was die Maße nicht sehen'), t('Ob unter deiner Taille Muskeln oder Fett sind. FitScan verrechnet das mit der Kamera-Messung.'))
+          : fact('sparkle', t('Auch was nicht in der Bibliothek steht'), t('{ai} kennt typische Produkte, Süßigkeiten und Gerichte und schätzt Nährwerte und eine übliche Portion.', { ai })))
+        + (p === 'gemini' ? fact('user', t('Kostenlos mit deinem Google-Konto'), t('Ohne Kreditkarte. Dieselbe Verbindung nutzt auch „Mahlzeit per Foto“.'))
+          : fact('user', t('Dein eigenes Claude-Konto'), body ? t('Eine Einschätzung kostet etwa 5–10 Cent. Dieselbe Verbindung nutzt auch „Mahlzeit per Foto“.') : t('Eine Suche kostet etwa 1–3 Cent. Dieselbe Verbindung nutzt auch „Mahlzeit per Foto“.')))
+        + (body ? fact('check', t('Anonym und nur nach deinem Okay'), t('Vor dem Senden siehst du die Bilder: ohne Kopf, ohne Hintergrund, Intimbereich abgedeckt. FitScan speichert sie nicht.'))
+          : fact('check', t('Nur dein Suchbegriff'), t('Gesendet wird nur, was du eingetippt hast – kein Foto, keine anderen Daten.')));
+      openSheet(`${sheetHead(title, p === 'gemini' ? t('Kostenlos mit Google Gemini') : t('Mit deinem Claude-Konto'))}
+        <div class="ms-conn" aria-hidden="true"><span class="ms-logo fs">${I(body ? 'person' : 'search')}</span><i class="ms-link"></i><span class="ms-logo ${p === 'gemini' ? 'gm' : 'cl'}">${I('sparkle')}</span></div>
+        <h2 class="wz-title">${body ? t('Muskeln oder Fett?') : t('Kennt fast jedes Lebensmittel')}</h2>
+        <div class="card list ms-facts">${facts}</div>
+        <div class="stack"><a class="btn block big" id="msKeyNew" href="${P.keysUrl}" target="_blank" rel="noopener">${t('Verbinden')}</a>
+          <button class="btn block plain" id="msHave">${t('Ich habe schon einen Schlüssel')}</button></div>
+        <p class="hint ms-other"><button class="link" id="msOther">${p === 'gemini' ? t('Lieber Claude nutzen (kostet pro Anfrage)') : t('Lieber kostenlos mit Google Gemini')}</button></p>`, sh => {
+        $('#msKeyNew', sh).onclick = () => setTimeout(() => connectSheet(next, 1, p, ctx), 300);
+        $('#msHave', sh).onclick = () => connectSheet(next, 1, p, ctx);
+        $('#msOther', sh).onclick = () => connectSheet(next, 0, p === 'gemini' ? 'claude' : 'gemini', ctx);
+      });
+      return;
+    }
     if (step === 0) {
       const facts = p === 'gemini'
         ? fact('sparkle', t('Jede Zutat einzeln'), t('{ai} erkennt, was auf dem Teller liegt. FitScan rechnet die Menge über deine Hand als Maßstab hoch.', { ai }))
           + fact('user', t('Kostenlos mit deinem Google-Konto'), t('Jede Person nutzt ihr eigenes Konto, ohne Kreditkarte. Etwa 20 Fotos am Tag mit der besten Erkennung, danach mit einer einfacheren.'))
-          + fact('check', t('Was mit dem Foto passiert'), t('Das Foto geht direkt an Google, nicht über FitScan, und erscheint nicht als Chat. Im kostenlosen Tarif darf Google es nutzen, um seine Dienste zu verbessern. FitScan speichert kein Foto.'))
+          + fact('check', t('Was mit dem Foto passiert'), t('Das Foto geht direkt an Google, nicht über FitScan, und erscheint nicht als Chat. In der EU nutzt Google es auch kostenlos nicht zum Trainieren und speichert es nur begrenzte Zeit, um Missbrauch zu erkennen (außerhalb der EU darf Google es im kostenlosen Tarif zum Verbessern nutzen). FitScan speichert kein Foto.'))
         : fact('sparkle', t('Jede Zutat einzeln'), t('{ai} erkennt, was auf dem Teller liegt. FitScan rechnet die Menge über deine Hand als Maßstab hoch.', { ai }))
           + fact('user', t('Dein eigenes Claude-Konto'), t('Jede Person nutzt ihr eigenes Konto. Ein Foto kostet etwa 3–6 Cent. Mit Claude Max sind jeden Monat 100 $ Guthaben dabei.'))
           + fact('check', t('Kein Chat, nichts bleibt liegen'), t('Das Foto geht direkt an Claude, erscheint nicht in deinen Chats und wird nach spätestens 30 Tagen gelöscht. FitScan speichert kein Foto.'));
@@ -396,16 +440,16 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
         <div class="stack"><a class="btn block big" id="msKeyNew" href="${P.keysUrl}" target="_blank" rel="noopener">${t('Verbinden')}</a>
           <button class="btn block plain" id="msHave">${t('Ich habe schon einen Schlüssel')}</button></div>
         <p class="hint ms-other"><button class="link" id="msOther">${p === 'gemini' ? t('Lieber Claude nutzen (kostet pro Foto)') : t('Lieber kostenlos mit Google Gemini')}</button></p>`, sh => {
-        $('#msKeyNew', sh).onclick = () => setTimeout(() => connectSheet(next, 1, p), 300);
-        $('#msHave', sh).onclick = () => connectSheet(next, 1, p);
-        $('#msOther', sh).onclick = () => connectSheet(next, 0, p === 'gemini' ? 'claude' : 'gemini');
+        $('#msKeyNew', sh).onclick = () => setTimeout(() => connectSheet(next, 1, p, ctx), 300);
+        $('#msHave', sh).onclick = () => connectSheet(next, 1, p, ctx);
+        $('#msOther', sh).onclick = () => connectSheet(next, 0, p === 'gemini' ? 'claude' : 'gemini', ctx);
       });
       return;
     }
     const tips = p === 'gemini'
       ? [t('Mit deinem Google-Konto anmelden'), t('„API-Schlüssel erstellen“ tippen (englisch „Create API key“), dann kopieren'), t('Zurück in FitScan auf „Einfügen“ tippen')]
       : [t('Bei Claude anmelden – mit derselben E-Mail wie dein Abo'), t('„Create Key“ tippen, Name „FitScan“, dann kopieren'), t('Zurück in FitScan auf „Einfügen“ tippen')];
-    openSheet(`${guideHead(t('Mahlzeit per Foto'), t('Noch ein Schritt'))}
+    openSheet(`${guideHead(title, t('Noch ein Schritt'))}
       <h2 class="wz-title">${t('Schlüssel einfügen')}</h2>
       <ol class="ms-tips">${tips.map(x => `<li>${x}</li>`).join('')}</ol>
       <div class="stack"><button class="btn block big" id="msPaste">${I('download')}${t('Einfügen')}</button>
@@ -414,7 +458,7 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
         <a class="btn block secondary" href="${P.keysUrl}" target="_blank" rel="noopener">${t('Schlüssel-Seite öffnen')}</a></div>
       ${p === 'claude' ? `<p class="hint">${t('Claude Max, Ultra oder Team? Einmal auf claude.ai unter Einstellungen › Abrechnung das monatliche API-Guthaben mit deinem Konto verknüpfen – dann zahlst du nichts extra.')} <a href="${CREDITS_URL}" target="_blank" rel="noopener">${t('Öffnen')}</a></p>` : ''}
       <p class="hint">${t('Der Schlüssel bleibt nur auf diesem Gerät und kommt in kein Backup.')}</p>`, sh => {
-      $('#gBack', sh).onclick = () => connectSheet(next, 0, p);
+      $('#gBack', sh).onclick = () => connectSheet(next, 0, p, ctx);
       const inp = $('#msKey', sh), msg = (s, cls = '') => { const m = $('#msKMsg', sh); m.textContent = s; m.className = 'ms-kmsg ' + cls; };
       let busy = false;
       const tryKey = async v => {
@@ -445,18 +489,18 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     if (!connected()) return connectSheet(null);
     const p = active(), P = PROV[p], k = key(), ai = P.name;
     const row = (href, ic, nm, sub, id = '') => `<${href ? `a href="${href}" target="_blank" rel="noopener"` : `button${id ? ` id="${id}"` : ''}`} class="row-item nav"><span class="row-ic">${I(ic)}</span><span class="grow"><span class="nm">${nm}</span><span class="sub">${sub}</span></span>${I('chevR', 'chev')}</${href ? 'a' : 'button'}>`;
-    openSheet(`${sheetHead(t('Mahlzeit per Foto'), t('Mit {ai} verbunden', { ai }))}
+    openSheet(`${sheetHead(t('KI-Fotoanalyse'), t('Mit {ai} verbunden', { ai }))}
       <div class="card list"><div class="row-item"><span class="row-ic">${I('check')}</span><span class="grow"><span class="nm">${t('Schlüssel')}</span><span class="sub">${esc(k.slice(0, 8))}…${esc(k.slice(-4))}</span></span></div>
         ${p === 'gemini' ? row(P.usageUrl, 'chart', t('Kontingent ansehen'), t('Wie viele Fotos heute noch kostenlos gehen – in Google AI Studio'))
           : row(P.usageUrl, 'chart', t('Verbrauch ansehen'), t('Kosten in deinem Claude-Konto')) + row(CREDITS_URL, 'star', t('Guthaben aus dem Abo'), t('Max, Ultra und Team: monatliches API-Guthaben verknüpfen'))
             + row('', 'sparkle', t('Kostenlos mit Google Gemini'), t('Zu Gemini wechseln – ohne Kosten'), 'msGem')}</div>
-      <p class="hint">${p === 'gemini' ? t('Das Foto geht direkt an Google, nicht über FitScan, und erscheint nicht als Chat. Im kostenlosen Tarif darf Google es nutzen, um seine Dienste zu verbessern. FitScan speichert kein Foto.')
-        : t('Das Foto geht direkt an Claude, erscheint nicht in deinen Chats und wird nach spätestens 30 Tagen gelöscht. FitScan speichert kein Foto.')}</p>
+      <p class="hint">${t('Für „Mahlzeit per Foto“ und den KI-Blick beim Körperfett.')} ${p === 'gemini' ? t('Fotos gehen direkt an Google, nicht über FitScan, und erscheinen nicht als Chat. In der EU nutzt Google sie auch kostenlos nicht zum Trainieren und speichert sie nur begrenzte Zeit, um Missbrauch zu erkennen (außerhalb der EU darf Google sie im kostenlosen Tarif zum Verbessern nutzen). FitScan speichert kein Foto.')
+        : t('Fotos gehen direkt an Claude, erscheinen nicht in deinen Chats und werden nach spätestens 30 Tagen gelöscht. FitScan speichert kein Foto.')}</p>
       <div class="card list"><button class="row-item danger-row" id="msOff">${t('Verbindung trennen')}</button></div>`, sh => {
       if ($('#msGem', sh)) $('#msGem', sh).onclick = () => connectSheet(null, 0, 'gemini');
       $('#msOff', sh).onclick = () => { for (const q in PROV) localStorage.removeItem(PROV[q].key); closeSheet(); toast(t('Verbindung getrennt')); if (ui.tab === 'profile') rerender(); };
     });
   }
 
-  return { start, connected, status, connectSheet, settingsSheet, _measure: measure, _findHand: findHand, _handRef: handRef, _set: s => { st = s; resultSheet(); }, _gem: gemFetch };
+  return { start, connected, status, connectSheet, settingsSheet, vision, errText, provider: active, name: () => aiName(), _measure: measure, _findHand: findHand, _handRef: handRef, _set: s => { st = s; resultSheet(); }, _gem: gemFetch };
 })();

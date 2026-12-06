@@ -36,11 +36,12 @@ const BF_LOOK = {
 };
 const BF_METHODS = [['tape', 'Maßband'], ['skin', 'Zange'], ['look', 'Optik'], ['scale', 'Waage']];
 const BF_METHOD_NAME = { tape: 'Maßband', skin: 'Hautfaltenzange', look: 'Optische Schätzung', scale: 'Waage / Messung', bmi: 'Schätzung aus BMI', cam: 'Kamera-Schätzung' };
+const bfMethodName = x => t(x.m === 'cam' && x.ai?.w > 0 ? 'Kamera + KI-Blick' : BF_METHOD_NAME[x.m] || 'Messung');
 
 // Latest measured value (any method) or null.
 function lastBf() {
   const d = Object.keys(S.measures).filter(k => S.measures[k].bf != null).sort().pop();
-  return d ? { d, v: S.measures[d].bf, m: S.measures[d].bfm || '' } : null;
+  return d ? { d, v: S.measures[d].bf, m: S.measures[d].bfm || '', ai: S.measures[d].bfai || null } : null;
 }
 function bodyComp(bf, w, h) {
   if (bf == null || !w) return null;
@@ -98,7 +99,7 @@ function bodyFatSheet(d = today(), method = null) {
     draw();
     $('#bfSave', sh).onclick = () => {
       if (res == null) return;
-      const day = $('#bfD', sh).value || d, o = { ...(S.measures[day] || {}), bf: Math.round(res * 10) / 10, bfm: m }; delete o.bfci; delete o.bfv; delete o.bfcam;
+      const day = $('#bfD', sh).value || d, o = { ...(S.measures[day] || {}), bf: Math.round(res * 10) / 10, bfm: m }; delete o.bfci; delete o.bfv; delete o.bfcam; delete o.bfai;
       if (m === 'tape') for (const [k, id] of [['neck', 'bfNeck'], ['waist', 'bfWaist'], ['hip', 'bfHip']]) { const x = num($('#' + id, sh)?.value || '', 0, 500); if (x > 0) o[k] = x; }
       S.measures[day] = o; S.settings.bfMethod = m;
       save(); closeSheet(); rerender();
@@ -121,7 +122,7 @@ function profileCard() {
     <div class="grid4 pc-stats">${stat(t('Gewicht'), w ? de(w, 1) : '–', 'kg')}${stat('BMI', bmi ? de(bmi, 1) : '–')}
       ${stat(t('Körperfett'), bf != null ? (lb ? '' : '≈') + de(bf, lb ? 1 : 0) : '–', '%')}
       ${toGo != null && Math.abs(toGo) >= 0.1 ? stat(t('Bis zum Ziel'), signed(toGo, 1), 'kg') : stat(t('Magermasse'), c ? de(c.lean, 1) : '–', 'kg')}</div>
-    <p class="hint flush">${lb ? t('Körperfett zuletzt {d} · {m}', { d: fmtDate(lb.d), m: t(BF_METHOD_NAME[lb.m] || 'Messung') }) + (c?.ffmi ? ' · FFMI ' + de(c.ffmi, 1) : '') : t('Körperfett nur grob aus BMI geschätzt – miss es für einen echten Wert.')}</p>
+    <p class="hint flush">${lb ? t('Körperfett zuletzt {d} · {m}', { d: fmtDate(lb.d), m: bfMethodName(lb) }) + (c?.ffmi ? ' · FFMI ' + de(c.ffmi, 1) : '') : t('Körperfett nur grob aus BMI geschätzt – miss es für einen echten Wert.')}</p>
     <button class="btn secondary block" id="pcBf">${I('ruler')}${t('Körperfett bestimmen')}</button></section>`;
 }
 function bindProfileCard(v) {

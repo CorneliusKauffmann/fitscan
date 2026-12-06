@@ -1,6 +1,7 @@
 # Validierung der Körperfettkamera
 
-Bericht: [../koerperfett-validierung.pdf](../koerperfett-validierung.pdf) (Modell v3). Der Vorgängerbericht
+Bericht: [../koerperfett-validierung.pdf](../koerperfett-validierung.pdf) (Modell v3), zum KI-Blick (fitscan-v35):
+[../koerperfett-ki-blick.pdf](../koerperfett-ki-blick.pdf), siehe unten. Der Vorgängerbericht
 zu fitscan-v15 liegt als [../koerperfett-validierung-v2.pdf](../koerperfett-validierung-v2.pdf) daneben.
 Ergebnis-Konstanten: `calib3.json` (stehen als `CAL` in `bodyscan.js`; `calib.json` ist die alte Eichung v2).
 
@@ -201,3 +202,31 @@ mit dem der Fortschritt-Tab entscheidet, ob eine Veränderung sicher ist.
 Der Preis bleibt: Die Erwartung aus Gewicht, Größe und Alter zieht jedes Ergebnis ein Stück zu sich. Schrumpft die Taille
 bei gleichem Gewicht um 6 % (Männer: −3,3 Punkte), zeigen ein Scan vorher und einer nachher im Mittel −1,1; mit je einem
 Maßband-Wert am selben Tag −3,0 (Frauen: −0,3 bzw. −0,8 von −0,9). Ändert sich das Gewicht, folgt die Erwartung sofort.
+
+## KI-Blick (fitscan-v35): Kamera-Maße plus KI-Einschätzung
+
+`bodyai.js`: Nach einem Scan kann eine KI (Gemini oder Claude, dieselbe Verbindung wie „Mahlzeit per Foto“) die
+anonymisierten Fotos ansehen und das Körperfett selbst schätzen; `BA.combine` verrechnet es mit dem Kameramodell
+(beste lineare Kombination zweier korrelierter Schätzungen, ρ = 0,3; widersprechen sie sich, wird die Spanne breiter).
+Bericht: [../koerperfett-ki-blick.pdf](../koerperfett-ki-blick.pdf).
+
+Gegen DEXA gemessen hat bisher niemand eine allgemeine KI; ihr Fehler ist deshalb ein Szenario. Simulation mit dem Code der
+App (`v6_sim.js`, Log `v6_sim.log`, Zahlen `v6_sim.json`; braucht `data/v5_sim_in.json` aus `v5_consts.py`):
+
+| SD des Fehlers gegen DXA (Punkte) | Männer | Frauen | Spanne trifft |
+|---|---|---|---|
+| Nur Kamera (wie bisher) | 3,69 | 3,68 | 95 % |
+| KI-Fehler 3 (so gut wie spezialisierte Foto-Apps) | 3,03 | 3,08 | 98 % |
+| KI-Fehler 5 (unsere Annahme) | 3,34 | 3,36 | 97 % |
+| KI-Fehler 7 (schlechter als angenommen) | 3,62 | 3,74 | 96 % |
+| KI-Fehler 5, stärker mit der Kamera verknüpft (rho 0,6) | 3,59 | 3,71 | 94 % |
+| KI-Fehler 5, zieht zur Mitte (schlanke zu hoch, runde zu niedrig) | 3,59 | 3,65 | 95 % |
+
+- Die App nimmt für die KI ±5 an (`BA.ERR.sys`): Über wahre KI-Fehler von 3 bis 8 verliert diese Annahme höchstens
+  0,30 Punkte gegenüber der jeweils besten (Teil 3 des Logs).
+- Eine Anfrage pro Scan: 1 / 3 / 5 Antworten ergeben 3,34 / 3,31 / 3,34 (Teil 4); mehr Antworten verbrauchen nur Kontingent.
+- Nach einem DEXA-Abgleich zählt die Kamera allein (SD 1,24 / 1,06); die KI zusätzlich
+  verschlechtert es (1,29 / 1,20), Teil 5.
+- Datenschutz-Prüfung der Anonymisierung (`BA.anonymize`) an CC-lizenzierten Fotos und Ende-zu-Ende-Test mit
+  nachgebildeter Gemini-Antwort (26 Prüfungen): im Bericht, Abschnitte 6 und 7. PDF: `make_report_ki.py <ziel.pdf>`
+  (Kontaktbögen der anonymisierten Bilder über `FITSCAN_ANON` / `FITSCAN_ANON_CHEST`).
