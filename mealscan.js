@@ -20,9 +20,10 @@ const MS = (() => {
   };
   const CREDITS_URL = 'https://claude.ai/settings/billing';
   const MODEL = 'claude-opus-5-5', PRICE = { in: 4, out: 20 };   // US$ per million tokens
-  // Gemini: the better Flash first; when its free daily quota is used up, Flash-Lite (a far larger free quota).
+  // Gemini: the better Flash first, thinking "low" (its default "medium" keeps you waiting far longer). Flash-Lite steps
+  // in when Flash's free daily quota is used up, when Google is overloaded (5xx) or when Flash has not answered in time.
   const GEM = 'https://generativelanguage.googleapis.com/v1beta/';
-  const GEM_MODELS = [['gemini-3.8-flash', 'Gemini 3.8 Flash'], ['gemini-3.5-flash-lite', 'Gemini Flash-Lite']];
+  const GEM_MODELS = [['gemini-3.8-flash', 'Gemini 3.8 Flash', 'low', 45000], ['gemini-3.5-flash-lite', 'Gemini Flash-Lite', null, 45000]];
   // Long edge sent: inside both models' image limits, so the photo arrives sharp and the boxes fit ours.
   const MAX_EDGE = 1568;
   const COLORS = ['#2563eb', '#f59e0b', '#10b981', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#84cc16'];
@@ -175,14 +176,18 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
   }
 
   // Gemini through its REST API: no SDK needed, the key travels in a header.
-  async function gemFetch(path, apiKey, body, signal) {
-    const sig = signal && AbortSignal.any && AbortSignal.timeout ? AbortSignal.any([signal, AbortSignal.timeout(120000)]) : signal;
-    let r;
+  async function gemFetch(path, apiKey, body, signal, ms = 60000) {
+    const c = new AbortController(), stop = () => c.abort();
+    let late = false; const tid = setTimeout(() => { late = true; c.abort(); }, ms);
+    signal?.addEventListener('abort', stop);
+    let r, j;
     try {
-      r = await fetch(GEM + path, { method: body ? 'POST' : 'GET', signal: sig, body: body ? JSON.stringify(body) : undefined,
+      r = await fetch(GEM + path, { method: body ? 'POST' : 'GET', signal: c.signal, body: body ? JSON.stringify(body) : undefined,
         headers: { 'x-goog-api-key': apiKey, ...(body ? { 'Content-Type': 'application/json' } : {}) } });
-    } catch (e) { if (signal?.aborted) throw e; throw fail('net'); }
-    const j = await r.json().catch(() => ({}));
+      j = await r.json().catch(() => ({}));
+    } catch (e) { if (signal?.aborted) throw e; throw fail(late ? 'timeout' : 'net'); }
+    finally { clearTimeout(tid); signal?.removeEventListener('abort', stop); }
+    if (late) throw fail('timeout');
     if (r.ok) return j;
     const msg = j.error?.message || '', s = r.status;
     if (s === 401 || s === 403 || (s === 400 && /api.?key/i.test(msg))) throw fail('auth', { msg });
@@ -191,15 +196,22 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     if (s === 400) throw fail('bad', { msg });
     throw fail('http', { status: s, msg });
   }
-  // One picture question to Gemini, Flash first, Flash-Lite when Flash's free quota is used up. → { out, model, lite }
-  async function visGemini(sys, parts, schema, signal) {
+  // One picture question to Gemini, Flash first, Flash-Lite when Flash cannot answer (see GEM_MODELS). onModel(name) is
+  // told when Flash-Lite steps in. → { out, model, lite }
+  async function visGemini(sys, parts, schema, signal, onModel) {
     const body = { systemInstruction: { parts: [{ text: sys }] },
       contents: [{ role: 'user', parts: parts.map(x => x.img ? { inlineData: { mimeType: 'image/jpeg', data: x.img } } : { text: x.text }) }],
       generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema, maxOutputTokens: 16384 } };
     let j, used, lite = false;
-    for (const [i, [id, label]] of GEM_MODELS.entries()) {
-      try { j = await gemFetch(`models/${id}:generateContent`, key(), body, signal); used = label; lite = i > 0; break; }
-      catch (e) { if (i < GEM_MODELS.length - 1 && (e.kind === 'quota' || e.kind === 'model')) continue; throw e; }
+    for (const [i, [id, label, think, ms]] of GEM_MODELS.entries()) {
+      if (i) onModel?.(label);
+      const gc = think ? { ...body.generationConfig, thinkingConfig: { thinkingLevel: think } } : body.generationConfig;
+      try { j = await gemFetch(`models/${id}:generateContent`, key(), { ...body, generationConfig: gc }, signal, ms); used = label; lite = i > 0; break; }
+      catch (e) {
+        const next = ['quota', 'model', 'timeout'].includes(e.kind) || (e.kind === 'http' && e.status >= 500);
+        if (i < GEM_MODELS.length - 1 && next && !signal?.aborted) continue;
+        throw e;
+      }
     }
     const c = j.candidates?.[0];
     if (!c) throw fail(j.promptFeedback?.blockReason ? 'refusal' : 'cut');
@@ -208,15 +220,15 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     if (!out && c.finishReason && c.finishReason !== 'STOP') throw fail('refusal');
     return { out: parse(out), model: used, lite, cents: null };
   }
-  async function askGemini(cv, hand, signal) {
+  async function askGemini(cv, hand, signal, onModel) {
     const { data, text } = request(cv, hand, 'gemini'), W = cv.width, H = cv.height;
-    const r = await visGemini(system('gemini'), [{ img: data }, { text }], SCHEMA, signal), res = r.out;
+    const r = await visGemini(system('gemini'), [{ img: data }, { text }], SCHEMA, signal, onModel), res = r.out;
     // boxes back from 0–1000 to the pixels of our image
     for (const it of res.items || []) { it.x0 *= W / 1000; it.x1 *= W / 1000; it.y0 *= H / 1000; it.y1 *= H / 1000; }
     res.model = r.model; res.cents = null;
     return res;
   }
-  const ask = (cv, hand, signal) => active() === 'claude' ? askClaude(cv, hand, signal) : askGemini(cv, hand, signal);
+  const ask = (cv, hand, signal, onModel) => active() === 'claude' ? askClaude(cv, hand, signal) : askGemini(cv, hand, signal, onModel);
   // Any picture question with the connected provider, n independent answers at once (fewer if some fail, e.g. the
   // quota runs out midway; the first error if none comes back). → { outs, model, lite, cents }
   async function vision({ system: sys, parts, schema, n = 1, signal }) {
@@ -280,15 +292,19 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     ctl?.abort(); ctl = new AbortController(); const signal = ctl.signal, ai = aiName();
     const el = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'mscan', className: 'bscan ms-scan' }));
     const close = () => { ctl?.abort(); el.remove(); };
-    el.innerHTML = `<div class="ms-stage"><div class="ms-fig"><img alt=""><svg class="ms-ov"></svg><i class="ms-beam"></i></div></div>
+    const dots = Array.from({ length: 14 }, (_, i) => `<i style="left:${8 + Math.random() * 84}%;top:${8 + Math.random() * 84}%;animation-delay:${(i * 0.37 + Math.random() * 0.3).toFixed(2)}s"></i>`).join('');
+    el.innerHTML = `<div class="ms-stage"><div class="ms-fig"><img alt=""><svg class="ms-ov"></svg>
+      <div class="ms-fx" aria-hidden="true"><i class="ms-sweep"><b></b></i><span class="ms-dots">${dots}</span><i class="ms-corners"></i><i class="ms-flash"></i></div></div></div>
       <div class="bs-top"><button class="glass-btn" id="msClose" aria-label="${t('Schließen')}">${I('x')}</button><span></span><span style="width:42px"></span></div>
       <div class="bs-card"><span class="bs-step">${t('Foto-Schätzung')}</span>
         <ul class="ms-steps"><li id="ms1">${t('Maßstab suchen')}</li><li id="ms2">${t('{ai} erkennt die Zutaten', { ai })}</li><li id="ms3">${t('Mengen hochrechnen')}</li></ul>
-        <div class="ms-err hidden" id="msErr"><p id="msErrT"></p><div class="btn-row"><button class="btn secondary" id="msAgain">${t('Neues Foto')}</button><button class="btn" id="msX">${t('Schließen')}</button></div></div></div>`;
+        <div class="ms-err hidden" id="msErr"><p id="msErrT"></p><div class="btn-row"><button class="btn secondary" id="msAgain">${t('Neues Foto')}</button><button class="btn" id="msX">${t('Schließen')}</button><button class="btn hidden" id="msRetry">${I('repeat')}${t('Nochmal versuchen')}</button></div></div></div>`;
     $('#msClose', el).onclick = close; $('#msX', el).onclick = close;
     $('#msAgain', el).onclick = () => { close(); start({ date, meal }); };
+    $('#msRetry', el).onclick = () => { close(); analyze(file, { date, meal }); };
     const step = (i, cls, label) => { const li = $('#ms' + i, el); li.className = cls; if (label) li.textContent = label; };
-    const failed = msg => { el.classList.add('done'); $('#msErrT', el).textContent = msg; $('#msErr', el).classList.remove('hidden'); $$('.ms-steps li.run', el).forEach(li => li.className = 'bad'); };
+    const failed = (msg, retry = false) => { el.classList.remove('think'); el.classList.add('done', 'fail'); $('#msErrT', el).textContent = msg; $('#msErr', el).classList.remove('hidden'); $$('.ms-steps li.run', el).forEach(li => li.className = 'bad');
+      $('#msRetry', el).classList.toggle('hidden', !retry); $('#msX', el).classList.toggle('hidden', retry); };
     let cv; try { cv = await loadPhoto(file); } catch { return failed(t('Das Foto ließ sich nicht öffnen.')); }
     const W = cv.width, H = cv.height, img = $('.ms-fig img', el), ov = $('.ms-ov', el);
     img.src = cv.toDataURL('image/jpeg', 0.8); ov.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -298,13 +314,17 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     step(1, 'run');
     const hand = await findHand(cv);
     if (signal.aborted) return;
-    if (hand) { ov.innerHTML = handSvg(hand, W); step(1, 'ok', t('Hand erkannt · 1 cm ≈ {p} px', { p: de(hand.ppc, 0) })); }
+    if (hand) { ov.innerHTML = handSvg(hand, W, H); step(1, 'ok', t('Hand erkannt · 1 cm ≈ {p} px', { p: de(hand.ppc, 0) })); }
     else step(1, 'warn', t('Keine Hand gefunden – {ai} schätzt den Maßstab', { ai }));
 
-    step(2, 'run');
+    step(2, 'run'); el.classList.add('think');
+    const t0 = Date.now(), li2 = $('#ms2', el); let who = li2.textContent;
+    const tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); li2.textContent = s >= 6 ? `${who} · ${s} s` : who; }, 1000);
+    const onModel = m => { who = t('{m} springt ein', { m }); li2.textContent = who; };
     let out;
-    try { out = await ask(cv, hand, signal); }
-    catch (e) { if (signal.aborted) return; return failed(errText(e, ai)); }
+    try { out = await ask(cv, hand, signal, onModel); }
+    catch (e) { if (signal.aborted) return; return failed(errText(e, ai), ['timeout', 'net', 'http', 'cut', 'rate', 'quota'].includes(e.kind)); }
+    finally { clearInterval(tick); }
     if (!out.is_food || !out.items?.length) { step(2, 'bad'); return failed(out.note || t('Auf dem Foto ist kein Essen zu erkennen.')); }
     step(2, 'ok', t('{n} Zutaten erkannt', { n: out.items.length }));
 
@@ -313,7 +333,7 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     const items = out.items.map(it => measure(it, W, H, ppc, src)).filter(x => x.g >= 1);
     st = { W, H, img: img.src, hand, ppc, src, items, date, meal, ai, model: out.model || '', dish: (LANG === 'en' ? out.dish_en : out.dish) || out.dish || '', note: out.note || '', cents: out.cents };
     ov.insertAdjacentHTML('beforeend', boxesSvg(items, W));
-    step(3, 'ok'); el.classList.add('done');
+    step(3, 'ok'); el.classList.remove('think'); el.classList.add('done');
     setTimeout(() => { el.remove(); resultSheet(); }, 900);
   }
 
@@ -327,6 +347,7 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
       case 'credit': return t('Dein Claude-Konto hat kein Guthaben. Kostenlos geht es mit Google Gemini – unter Profil › KI-Fotoanalyse.');
       case 'bad': case 'model': return t('{ai} meldet: {m}', { ai, m: e.msg || e.message });
       case 'http': return t('{ai} ist gerade nicht erreichbar ({s}). Bitte gleich noch einmal versuchen.', { ai, s: e.status || '–' });
+      case 'timeout': return t('{ai} hat nicht rechtzeitig geantwortet – die Server sind wohl gerade ausgelastet. Versuch es gleich noch einmal.', { ai });
       default: return t('Keine Verbindung zu {ai}. Bist du online?', { ai });
     }
   }
@@ -382,12 +403,17 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
         <circle cx="${x0 + r}" cy="${y0 + r}" r="${r}" fill="${c}"/><text x="${x0 + r}" y="${y0 + r}" fill="#fff" font-size="${fs}" font-weight="800" text-anchor="middle" dominant-baseline="central">${i + 1}</text></g>`;
     }).join('');
   }
-  function handSvg(h, W) {
+  function handSvg(h, W, H) {
     const p = h.pts, sw = Math.max(2, W / 320), ref = handRef(), fs = Math.max(13, W / 40);
-    const ln = ([a, b], cls) => `<line class="${cls}" x1="${p[a].x}" y1="${p[a].y}" x2="${p[b].x}" y2="${p[b].y}" stroke-width="${sw}"/>`;
-    const lab = (a, b, cm) => `<text class="ms-hl" x="${(p[a].x + p[b].x) / 2}" y="${(p[a].y + p[b].y) / 2}" font-size="${fs}" text-anchor="middle" dominant-baseline="central">${de(cm, 1)} cm</text>`;
-    return `<g class="ms-hand">${HAND_EDGES.map(e => ln(e, 'ms-hb')).join('')}${ln([0, 9], 'ms-hm')}${ln([5, 17], 'ms-hm')}
-      ${p.map(q => `<circle cx="${q.x}" cy="${q.y}" r="${sw * 1.6}"/>`).join('')}${lab(0, 9, ref.len)}${lab(5, 17, ref.wid)}</g>`;
+    const ln = ([a, b], cls, d) => { const l = Math.hypot(p[b].x - p[a].x, p[b].y - p[a].y).toFixed(1);
+      return `<line class="${cls}" x1="${p[a].x}" y1="${p[a].y}" x2="${p[b].x}" y2="${p[b].y}" stroke-width="${sw}" style="--l:${l};animation-delay:${d}s"/>`; };
+    const lab = (a, b, cm, d) => { const txt = `${de(cm, 1)} cm`, w = fs * 0.62 * txt.length + fs * 0.9, h = fs * 1.5;
+      const dx = p[a].x - p[b].x, dy = p[a].y - p[b].y, n = Math.hypot(dx, dy) || 1, ux = dx / n, uy = dy / n;
+      const off = Math.abs(ux) * w / 2 + Math.abs(uy) * h / 2 + fs * 0.6;
+      const x = clamp(p[a].x + ux * off, w / 2 + 4, W - w / 2 - 4), y = clamp(p[a].y + uy * off, h / 2 + 4, H - h / 2 - 4);
+      return `<g class="ms-hl" style="animation-delay:${d}s"><rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx="${h / 2}"/><text x="${x}" y="${y}" font-size="${fs}" text-anchor="middle" dominant-baseline="central">${txt}</text></g>`; };
+    return `<g class="ms-hand">${HAND_EDGES.map((e, i) => ln(e, 'ms-hb', (i * 0.035).toFixed(3))).join('')}${ln([0, 9], 'ms-hm', 0.8)}${ln([5, 17], 'ms-hm', 1)}
+      ${p.map((q, i) => `<circle cx="${q.x}" cy="${q.y}" r="${sw * 1.6}" style="animation-delay:${(i * 0.03).toFixed(2)}s"/>`).join('')}${lab(0, 9, ref.len, 1.25)}${lab(17, 5, ref.wid, 1.4)}</g>`;
   }
   // The start screen's picture, in the style of the import guide: a phone over a plate, a scan beam, then each part of the
   // meal with its amount, then the total. Plain HTML/CSS, the loop stops with reduced motion.

@@ -322,6 +322,8 @@ const EN = {
   '3 Stück': '3 pieces',
   '3 Täfelchen': '3 squares',
   // Meal photo
+  '{m} springt ein': '{m} steps in',
+  '{ai} hat nicht rechtzeitig geantwortet – die Server sind wohl gerade ausgelastet. Versuch es gleich noch einmal.': '{ai} did not answer in time – its servers are probably busy right now. Try again in a moment.',
   '3 M': '3 m', '1 J': '1 y', 'Ø aus': 'Ø off',
   'Messschwankung': 'within noise', 'Mager': 'Lean',
   'Unscharf? Handy etwas weiter weg halten – etwa 20 cm': 'Blurry? Hold the phone a little further away – about 20 cm',

@@ -817,14 +817,19 @@ a.btn { text-decoration: none; }
 .ms-fig { position: relative; border-radius: 18px; overflow: hidden; box-shadow: 0 20px 50px -20px rgba(0, 0, 0, .8); }
 .bscan .ms-fig img, .ms-fig img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .bscan .ms-fig svg, .ms-ov { position: absolute; inset: 0; width: 100%; height: 100%; }
-.ms-beam { position: absolute; left: 0; right: 0; top: 0; height: 30%; background: linear-gradient(180deg, transparent, rgba(96, 165, 250, .35) 85%, rgba(191, 219, 254, .9)); animation: msBeam 1.8s ease-in-out infinite alternate; pointer-events: none; mix-blend-mode: screen; }
+.ms-beam { position: absolute; left: 0; right: 0; top: 0; height: 30%; background: linear-gradient(180deg, transparent, rgba(96, 165, 250, .35) 85%, rgba(191, 219, 254, .9)); animation: msBeam 1.8s ease-in-out infinite alternate; pointer-events: none; will-change: transform; }
 .ms-scan.done .ms-beam { opacity: 0; transition: opacity .3s; }
 @keyframes msBeam { from { transform: translateY(-100%); } to { transform: translateY(333%); } }
-.ms-hand .ms-hb { stroke: rgba(255, 255, 255, .75); stroke-linecap: round; }
-.ms-hand .ms-hm { stroke: #34d399; stroke-linecap: round; stroke-width: 6; }
-.ms-hand circle { fill: #fff; }
-.ms-hand .ms-hl { fill: #fff; font-weight: 800; paint-order: stroke; stroke: rgba(0, 0, 0, .55); stroke-width: 4px; }
-.ms-hand { animation: fade .4s both; }
+.ms-hand line { stroke-linecap: round; stroke-dasharray: var(--l); stroke-dashoffset: var(--l); animation: msDraw .35s ease-out forwards; }
+.ms-hand { filter: drop-shadow(0 0 3px rgba(96, 165, 250, .85)); }
+.ms-hand .ms-hb { stroke: rgba(255, 255, 255, .9); }
+.ms-hand .ms-hm { stroke: #34d399; stroke-width: 6; animation-duration: .5s; }
+.ms-hand circle { fill: #fff; transform-box: fill-box; transform-origin: center; animation: msPop .3s var(--ease) both; }
+.ms-hl { animation: msPop .35s var(--ease) both; transform-box: fill-box; transform-origin: center; }
+.ms-hl rect { fill: rgba(6, 78, 59, .82); stroke: #34d399; stroke-width: 1.5px; }
+.ms-hl text { fill: #fff; font-weight: 800; }
+@keyframes msDraw { to { stroke-dashoffset: 0; } }
+@keyframes msPop { from { opacity: 0; transform: scale(.3); } to { opacity: 1; transform: none; } }
 .ms-b { animation: msBox .45s var(--ease) both; transform-box: fill-box; transform-origin: center; }
 .ms-b.off { opacity: .25; }
 @keyframes msBox { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
@@ -843,6 +848,7 @@ a.btn { text-decoration: none; }
 .ms-err .btn-row { display: flex; gap: 8px; }
 .ms-err .btn { flex: 1; }
 .ms-err .btn.secondary { background: rgba(255, 255, 255, .16); color: #fff; }
+.ms-err .btn svg { width: 18px; height: 18px; margin-right: 6px; }
 
 /* result */
 .ms-photo { position: relative; border-radius: 20px; overflow: hidden; margin: 2px 0 14px; background: var(--fill); }
@@ -1051,3 +1057,40 @@ button.bk-top { width: 100%; padding: 0; border: 0; background: none; font: inhe
 .meas-t b small { font-size: 12px; font-weight: 600; color: var(--mut); margin-left: 2px; }
 .meas-t em { font-style: normal; font-size: 12px; color: var(--mut); }
 .meas-t.on { border-color: var(--f); background: color-mix(in srgb, var(--f) 10%, var(--card)); }
+
+/* Meal photo analysis (mealscan.js analyze): viewfinder corners, a light sweeping over the photo with a dot grid in its
+   trail, analysis points while the AI works, a flash when the ingredients are in. Transforms and opacity only – no
+   blend modes, which Safari does not always repaint. With reduced motion nothing moves: the grid and points only glow. */
+.ms-fx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: inherit; }
+.ms-sweep { position: absolute; inset: 0; transform: translate3d(0, -100%, 0); animation: msSweep 2.4s cubic-bezier(.45, 0, .55, 1) infinite; will-change: transform; }
+.ms-sweep b { position: absolute; left: 0; right: 0; bottom: 0; height: 38%;
+  background: radial-gradient(circle, rgba(191, 219, 254, .75) 1px, transparent 1.6px) 0 0 / 16px 16px, linear-gradient(180deg, rgba(59, 130, 246, 0), rgba(59, 130, 246, .28));
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000); mask-image: linear-gradient(180deg, transparent, #000); }
+.ms-sweep::after { content: ''; position: absolute; left: -10%; right: -10%; bottom: -1.5px; height: 3px; border-radius: 3px; background: linear-gradient(90deg, transparent, #bfdbfe 15%, #fff 50%, #bfdbfe 85%, transparent);
+  box-shadow: 0 0 14px 4px rgba(96, 165, 250, .85), 0 0 40px 10px rgba(59, 130, 246, .45); }
+@keyframes msSweep { 0% { transform: translate3d(0, -100%, 0); opacity: 0; } 8% { opacity: 1; } 88% { opacity: 1; } 100% { transform: translate3d(0, 0, 0); opacity: 0; } }
+.ms-dots i { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px rgba(96, 165, 250, .45), 0 0 14px 4px rgba(96, 165, 250, .8); opacity: 0; }
+.ms-scan.think .ms-dots i { animation: msDot 2.6s ease-in-out infinite; }
+@keyframes msDot { 0%, 100% { opacity: 0; transform: scale(.2); } 18% { opacity: 1; transform: scale(1); } 45% { opacity: 0; transform: scale(1.6); } }
+.ms-corners { position: absolute; inset: 12px; animation: msBreath 1.6s ease-in-out infinite alternate;
+  background: linear-gradient(#fff, #fff) 0 0 / 26px 3px, linear-gradient(#fff, #fff) 0 0 / 3px 26px, linear-gradient(#fff, #fff) 100% 0 / 26px 3px, linear-gradient(#fff, #fff) 100% 0 / 3px 26px,
+    linear-gradient(#fff, #fff) 0 100% / 26px 3px, linear-gradient(#fff, #fff) 0 100% / 3px 26px, linear-gradient(#fff, #fff) 100% 100% / 26px 3px, linear-gradient(#fff, #fff) 100% 100% / 3px 26px;
+  background-repeat: no-repeat; filter: drop-shadow(0 0 4px rgba(96, 165, 250, .9)); }
+@keyframes msBreath { from { opacity: .55; transform: scale(1); } to { opacity: 1; transform: scale(.985); } }
+.ms-flash { position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, .55), rgba(147, 197, 253, .15) 60%, transparent 80%); opacity: 0; }
+.ms-scan.done:not(.fail) .ms-flash { animation: msFlash .7s ease-out; }
+@keyframes msFlash { 0% { opacity: 0; } 25% { opacity: 1; } 100% { opacity: 0; } }
+/* done: fade what does not animate its own opacity (a paused keyframe opacity would win over opacity: 0 and freeze the line) */
+.ms-scan.done .ms-sweep b, .ms-scan.done .ms-sweep::after, .ms-scan.done .ms-dots { opacity: 0; transition: opacity .35s; }
+.ms-scan.done .ms-sweep, .ms-scan.done .ms-dots i { animation-play-state: paused; }
+.ms-scan.done .ms-corners { animation: none; opacity: .45; transition: opacity .35s; }
+@media (prefers-reduced-motion: reduce) {
+  .ms-sweep { display: none; }
+  .ms-scan:not(.done) .ms-fx::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle, rgba(191, 219, 254, .7) 1px, transparent 1.6px) 0 0 / 16px 16px; animation: msGlow 1.8s ease-in-out infinite alternate !important; }
+  .ms-scan.think .ms-dots i { animation: msGlow 2.6s ease-in-out infinite alternate !important; }
+  .ms-corners { animation: none !important; opacity: .9; }
+  .ms-scan .ms-steps li.run::before { animation: msGlow .9s ease-in-out infinite alternate !important; border-color: #93c5fd; }
+  .ms-hand line { stroke-dashoffset: 0; }
+  .ms-beam { display: none; }
+}
+@keyframes msGlow { from { opacity: .15; } to { opacity: .85; } }
