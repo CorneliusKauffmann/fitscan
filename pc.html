@@ -11,21 +11,153 @@
   --grad: linear-gradient(140deg, #1d4ed8 0%, #2563eb 46%, #4a8bff 100%); --shadow: 0 1px 2px rgba(16,24,40,.04), 0 10px 28px -12px rgba(16,24,40,.14); }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--txt); font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
-header { background: var(--grad); color: #fff; padding: 22px 28px; display: flex; align-items: center; gap: 14px; }
-header img { width: 44px; height: 44px; border-radius: 11px; }
-header b { display: block; font-size: 20px; } header span { opacity: .85; font-size: 15px; }
-main { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
-h1 { font-size: 30px; letter-spacing: -.02em; margin: 0 0 6px; } .lead { color: var(--mut); margin: 0 0 22px; }
+header { background: var(--grad); color: #fff; padding: 18px 28px; display: flex; align-items: center; gap: 14px; }
+header img { width: 40px; height: 40px; border-radius: 10px; }
+header b { display: block; font-size: 19px; } header span { opacity: .85; font-size: 14.5px; }
+main { max-width: 1060px; margin: 0 auto; padding: 26px 20px 60px; }
+h1 { font-size: 30px; line-height: 1.2; letter-spacing: -.02em; margin: 0 0 10px; } .lead { color: var(--mut); margin: 0 0 22px; }
 .steps { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; counter-reset: s; }
 .steps > li { counter-increment: s; display: flex; gap: 16px; background: var(--card); border-radius: 20px; padding: 20px 22px; box-shadow: var(--shadow); }
 .steps > li::before { content: counter(s); flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--grad); color: #fff; font-weight: 750; display: grid; place-items: center; }
 .steps b.t { display: block; font-size: 18px; margin-bottom: 4px; }
 .small { color: var(--mut); font-size: 15px; }
-kbd { font: 600 14px ui-monospace, Menlo, Consolas, monospace; background: var(--acc-soft); color: var(--acc); border-radius: 6px; padding: 2px 7px; }
-.bm { display: inline-flex; align-items: center; gap: 10px; margin: 12px 0 6px; padding: 14px 22px; border-radius: 14px; background: var(--grad); color: #fff; font-weight: 700; font-size: 18px; text-decoration: none; cursor: grab; box-shadow: 0 14px 32px -12px rgba(37,99,235,.6); }
+kbd { font: 650 14px ui-monospace, Menlo, Consolas, monospace; background: var(--acc-soft); color: var(--acc); border-radius: 7px; padding: 3px 8px; }
+.bm { display: inline-flex; align-items: center; gap: 10px; margin: 6px 0 12px; padding: 15px 24px; border-radius: 14px; background: var(--grad); color: #fff; font-weight: 700; font-size: 18px; text-decoration: none; cursor: grab; box-shadow: 0 14px 32px -12px rgba(37,99,235,.6); }
 .bm::before { content: "✋"; }
-.btn { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 12px 20px; border-radius: 12px; background: var(--acc-soft); color: var(--acc); font-weight: 650; text-decoration: none; border: 0; font-size: 16px; cursor: pointer; }
+.bm.shake { animation: shake .45s; }
+@keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 13px 22px; border-radius: 13px; background: var(--acc-soft); color: var(--acc); font-weight: 650; text-decoration: none; border: 0; font-size: 16px; cursor: pointer; font-family: inherit; transition: transform .12s, filter .15s; }
+.btn:hover { filter: brightness(.97); } .btn:active { transform: scale(.97); }
+.btn.main { background: var(--grad); color: #fff; box-shadow: 0 12px 26px -12px rgba(37,99,235,.6); }
+.btn.plain { background: none; color: var(--mut); padding-left: 6px; padding-right: 6px; }
 .note { background: #fff7ed; color: #9a3412; border-radius: 16px; padding: 14px 18px; margin: 0 0 18px; }
+.wbody p.warn { display: flex; gap: 8px; align-items: baseline; margin: 0 0 12px; color: #b42318; font-size: 15.5px; font-weight: 600; }
+.toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: rgba(20,20,20,.92); color: #fff; padding: 12px 20px; border-radius: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90%; z-index: 9; }
+.toast.show { opacity: 1; }
+
+/* Wizard: one step at a time */
+.prog { display: flex; gap: 6px; margin: 0 0 22px; }
+.prog i { flex: 1; height: 6px; border-radius: 3px; background: var(--sep); transition: background .3s; }
+.prog i.done { background: #9dbbf7; } .prog i.on { background: var(--acc); }
+.wstep { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 36px; align-items: center; background: var(--card); border-radius: 26px; padding: 34px; box-shadow: var(--shadow); animation: rise .35s cubic-bezier(.2,.8,.2,1); }
+@media (max-width: 860px) { .wstep { grid-template-columns: 1fr; padding: 24px; } }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+.kick { display: inline-block; margin-bottom: 10px; padding: 4px 11px; border-radius: 999px; background: var(--acc-soft); color: var(--acc); font-size: 13.5px; font-weight: 700; letter-spacing: .02em; }
+.wbody p { margin: 0 0 12px; color: #344054; } .wbody p.small { color: var(--mut); }
+.wnav { display: flex; align-items: center; gap: 10px; margin-top: 22px; flex-wrap: wrap; }
+.wnav .btn.main { min-width: 150px; }
+details.help { margin-top: 6px; font-size: 15.5px; color: #344054; }
+details.help summary { cursor: pointer; color: var(--acc); font-weight: 600; }
+details.help ol { margin: 10px 0 6px; padding-left: 22px; } details.help li { margin: 4px 0; }
+.ok-box { display: flex; gap: 10px; align-items: center; padding: 14px 16px; border-radius: 14px; background: var(--ok-soft); color: #166534; font-weight: 650; animation: rise .3s; }
+.wait { display: flex; gap: 10px; align-items: center; padding: 14px 16px; border-radius: 14px; background: var(--acc-soft); color: var(--acc); font-weight: 600; font-size: 15.5px; }
+.wait::before { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* The animated browser picture */
+.mock { position: relative; width: 100%; aspect-ratio: 16 / 10.4; border-radius: 14px; background: #fff; overflow: hidden; box-shadow: 0 0 0 1px #dfe3ea, 0 24px 50px -26px rgba(16,24,40,.35); font-size: 12px; color: #344054; user-select: none; pointer-events: none; }
+.mock > * { position: absolute; left: 0; right: 0; }
+.mk-tabs { top: 0; height: 10%; background: #e9edf3; display: flex; align-items: flex-end; gap: 6px; padding: 0 12px; }
+.mk-tabs b { align-self: center; display: flex; gap: 5px; margin-right: 8px; } .mk-tabs b i { width: 9px; height: 9px; border-radius: 50%; background: #c8ced8; }
+.mk-tab { height: 72%; padding: 0 14px; border-radius: 8px 8px 0 0; background: #fff; display: flex; align-items: center; gap: 6px; font-size: 11px; white-space: nowrap; overflow: hidden; max-width: 34%; }
+.mk-tab.back { background: transparent; color: #667085; }
+.mk-addr { top: 10%; height: 11%; display: flex; align-items: center; gap: 10px; padding: 0 12px; }
+.mk-addr > i { width: 14px; height: 3px; border-radius: 2px; background: #c8ced8; }
+.mk-url { position: relative; flex: 1; height: 68%; border-radius: 999px; background: #f1f3f6; }
+.mk-url span { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); font-size: 11.5px; color: #475467; white-space: nowrap; }
+.mk-bar { top: 21%; height: 9%; border-bottom: 1px solid #e6e9ef; }
+.mk-bar > i { position: absolute; top: 50%; width: 8.5%; height: 9px; margin-top: -4.5px; border-radius: 5px; background: #e3e7ee; }
+.mk-bar > i:nth-child(1) { left: 2.5%; } .mk-bar > i:nth-child(2) { left: 13%; } .mk-bar > i:nth-child(3) { left: 23.5%; }
+.mk-bm { position: absolute; left: 35%; top: 50%; transform: translateY(-50%); padding: 2px 9px; border-radius: 6px; background: #e8effd; color: #1d4ed8; font-weight: 750; font-size: 10.5px; white-space: nowrap; }
+.mk-page { top: 30%; bottom: 0; }
+.mk-line { position: absolute; height: 9px; border-radius: 5px; background: #eef1f5; }
+.mk-btn { position: absolute; display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 9px; font-weight: 750; font-size: 12px; white-space: nowrap; }
+.mk-btn.blue { background: var(--grad); color: #fff; box-shadow: 0 8px 16px -8px rgba(37,99,235,.7); }
+.mk-btn.soft { background: #e8effd; color: #1d4ed8; }
+.mk-hand { position: absolute; width: 0; height: 0; z-index: 5; }
+.mk-cur { position: absolute; left: -3px; top: -2px; width: 22px; height: 22px; filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.35)); }
+.mk-ripple { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 50%; background: rgba(37,99,235,.35); opacity: 0; }
+.mk-ghost { position: absolute; left: -78px; top: -14px; opacity: 0; padding: 5px 10px; border-radius: 8px; background: var(--grad); color: #fff; font-weight: 750; font-size: 11px; white-space: nowrap; }
+.mk-tip { position: absolute; right: auto; z-index: 4; padding: 4px 9px; border-radius: 8px; background: #101828; color: #fff; font-size: 11px; font-weight: 650; white-space: nowrap; opacity: 0; }
+.mk-tip::before { content: ""; position: absolute; left: -5px; top: 50%; margin-top: -5px; border: 5px solid transparent; border-left: 0; border-right-color: #101828; }
+.mk-drop { position: absolute; right: auto; left: 34.2%; top: 23%; width: 2px; height: 5%; background: var(--acc); opacity: 0; }
+.mk-dlg { position: absolute; left: 25%; right: 25%; top: 37%; padding: 3% 3.5%; border-radius: 12px; background: #fff; box-shadow: 0 14px 40px rgba(0,0,0,.28); opacity: 0; }
+.mk-dlg b { display: block; font-size: 12.5px; } .mk-dlg p { margin: 4px 0 8px; font-size: 10.5px; color: #475467; line-height: 1.35; }
+.mk-dlg .mk-btn { position: static; height: 22px; margin-top: 5px; font-size: 10.5px; }
+.mk-shade { top: 30%; bottom: 0; background: rgba(0,0,0,.35); opacity: 0; }
+.mk-qr { top: 30%; bottom: 0; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; opacity: 0; font-weight: 750; font-size: 12px; }
+.mk-qr svg { width: 25%; height: auto; }
+.mk-ok { left: 22%; right: 22%; top: 50%; padding: 10px; border-radius: 12px; background: var(--ok-soft); color: #166534; font-weight: 750; text-align: center; opacity: 0; }
+.mk-keys { top: 52%; display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 18px; font-weight: 700; color: #98a2b3; }
+.mk-keys kbd { font-size: 15px; padding: 8px 14px; border-radius: 10px; background: #f2f4f7; color: #344054; box-shadow: 0 3px 0 #d0d5dd; }
+.mfp-head { position: absolute; left: 0; right: 0; top: 0; height: 15%; background: #3b5bdb; opacity: .85; }
+.mfp-sub { position: absolute; left: 0; right: 0; top: 15%; height: 11%; background: #2f4a8a; opacity: .8; }
+
+/* step 1: show the bookmarks bar */
+.s1 .mk-bar { animation: s1bar 4.2s infinite; }
+@keyframes s1bar { 0%, 38% { opacity: 0; } 46%, 88% { opacity: 1; background: #e8effd; box-shadow: inset 0 0 0 2px #2563eb; } 96%, 100% { opacity: 0; } }
+.s1 .mk-keys kbd { animation: s1key 4.2s infinite; }
+.s1 .mk-keys kbd:nth-of-type(2) { animation-name: s1key2; } .s1 .mk-keys kbd:nth-of-type(3) { animation-name: s1key3; }
+@keyframes s1key { 0%, 8% { transform: none; box-shadow: 0 3px 0 #d0d5dd; } 12%, 40% { transform: translateY(3px); box-shadow: 0 0 0 #d0d5dd; background: #dbe6fd; color: #1d4ed8; } 46%, 100% { transform: none; } }
+@keyframes s1key2 { 0%, 18% { transform: none; box-shadow: 0 3px 0 #d0d5dd; } 22%, 40% { transform: translateY(3px); box-shadow: 0 0 0 #d0d5dd; background: #dbe6fd; color: #1d4ed8; } 46%, 100% { transform: none; } }
+@keyframes s1key3 { 0%, 28% { transform: none; box-shadow: 0 3px 0 #d0d5dd; } 32%, 40% { transform: translateY(3px); box-shadow: 0 0 0 #d0d5dd; background: #dbe6fd; color: #1d4ed8; } 46%, 100% { transform: none; } }
+
+/* step 2: drag the button into the bar */
+.s2 .mk-hand { animation: s2hand 5.2s infinite; }
+@keyframes s2hand { 0% { left: 74%; top: 92%; } 22%, 30% { left: 24%; top: 66%; } 60%, 68% { left: 41%; top: 26%; } 86%, 100% { left: 74%; top: 92%; } }
+.s2 .mk-ghost { animation: s2ghost 5.2s infinite; }
+@keyframes s2ghost { 0%, 28% { opacity: 0; transform: scale(.9); } 32%, 62% { opacity: .92; transform: rotate(-3deg); } 66%, 100% { opacity: 0; } }
+.s2 .mk-bar .mk-bm { animation: s2new 5.2s infinite; }
+@keyframes s2new { 0%, 63% { opacity: 0; transform: translateY(-50%) scale(.6); } 67% { opacity: 1; transform: translateY(-50%) scale(1.15); } 71%, 92% { opacity: 1; transform: translateY(-50%) scale(1); } 98%, 100% { opacity: 0; } }
+.s2 .mk-drop { animation: s2drop 5.2s infinite; }
+@keyframes s2drop { 0%, 48% { opacity: 0; } 52%, 64% { opacity: 1; } 66%, 100% { opacity: 0; } }
+.s2 .mk-tip { left: 56%; top: 22.6%; animation: s2tip 5.2s infinite; }
+@keyframes s2tip { 0%, 40% { opacity: 0; } 46%, 68% { opacity: 1; } 74%, 100% { opacity: 0; } }
+.s2 .mk-page .mk-btn.blue { animation: s2btn 5.2s infinite; }
+@keyframes s2btn { 0%, 26% { opacity: 1; } 30%, 62% { opacity: .45; } 66%, 100% { opacity: 1; } }
+
+/* step 3: test – click the bookmark */
+.s3 .mk-hand { animation: s3hand 4.6s infinite; }
+@keyframes s3hand { 0% { left: 72%; top: 86%; } 30%, 52% { left: 41%; top: 26%; } 82%, 100% { left: 72%; top: 86%; } }
+.s3 .mk-ripple, .s4 .mk-ripple { animation: s3rip 4.6s infinite; }
+@keyframes s3rip { 0%, 32% { opacity: 0; transform: scale(.3); } 34% { opacity: 1; transform: scale(.5); } 44%, 100% { opacity: 0; transform: scale(1.6); } }
+.s3 .mk-bar .mk-bm { animation: s3bm 4.6s infinite; }
+@keyframes s3bm { 0%, 20% { box-shadow: none; } 26%, 40% { box-shadow: 0 0 0 3px rgba(37,99,235,.35); } 46%, 100% { box-shadow: none; } }
+.s3 .mk-ok { animation: s3ok 4.6s infinite; }
+@keyframes s3ok { 0%, 38% { opacity: 0; transform: translateY(6px); } 44%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+
+/* step 4: open MyFitnessPal in a new tab */
+.s4 .mk-hand { animation: s4hand 4.6s infinite; }
+@keyframes s4hand { 0% { left: 76%; top: 90%; } 30%, 40% { left: 22%; top: 69%; } 70%, 100% { left: 76%; top: 90%; } }
+.s4 .mk-ripple { animation-name: s4rip; }
+@keyframes s4rip { 0%, 33% { opacity: 0; transform: scale(.3); } 35% { opacity: 1; transform: scale(.5); } 45%, 100% { opacity: 0; transform: scale(1.6); } }
+.s4 .tab2, .s4 .url2, .s4 .pg2 { animation: s4in 4.6s infinite; }
+.s4 .url1, .s4 .pg1 { animation: s4out 4.6s infinite; }
+@keyframes s4in { 0%, 40% { opacity: 0; } 46%, 94% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes s4out { 0%, 40% { opacity: 1; } 46%, 94% { opacity: 0; } 100% { opacity: 1; } }
+.s4 .tab1 { animation: s4tab 4.6s infinite; }
+@keyframes s4tab { 0%, 40% { background: #fff; color: #344054; } 46%, 94% { background: transparent; color: #667085; } 100% { background: #fff; } }
+
+/* step 5: click the bookmark on MyFitnessPal – the FitScan window opens */
+.s5 .mk-hand { animation: s5hand 5s infinite; }
+@keyframes s5hand { 0% { left: 70%; top: 88%; } 26%, 36% { left: 41%; top: 26%; } 66%, 100% { left: 70%; top: 88%; } }
+.s5 .mk-ripple { animation: s5rip 5s infinite; }
+@keyframes s5rip { 0%, 28% { opacity: 0; transform: scale(.3); } 30% { opacity: 1; transform: scale(.5); } 40%, 100% { opacity: 0; transform: scale(1.6); } }
+.s5 .mk-dlg, .s5 .mk-shade { animation: s5dlg 5s infinite; }
+@keyframes s5dlg { 0%, 34% { opacity: 0; transform: scale(.96); } 40%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+
+/* step 6: "Aufs Handy übertragen" – the code appears */
+.s6 .mk-hand { animation: s6hand 5s infinite; }
+@keyframes s6hand { 0% { left: 76%; top: 92%; } 30%, 42% { left: 52%; top: 64%; } 76%, 100% { left: 76%; top: 92%; } }
+.s6 .mk-ripple { animation: s6rip 5s infinite; }
+@keyframes s6rip { 0%, 34% { opacity: 0; transform: scale(.3); } 36% { opacity: 1; transform: scale(.5); } 46%, 100% { opacity: 0; transform: scale(1.6); } }
+.s6 .mk-dlg, .s6 .mk-shade { opacity: 1; animation: s6dlg 5s infinite; }
+@keyframes s6dlg { 0%, 42% { opacity: 1; } 48%, 94% { opacity: 0; } 100% { opacity: 1; } }
+.s6 .mk-qr { animation: s6qr 5s infinite; }
+@keyframes s6qr { 0%, 44% { opacity: 0; } 50%, 94% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .mock * { animation-duration: 0s !important; animation-iteration-count: 1 !important; } }
+
+/* transfer page */
 .xfer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
 @media (max-width: 760px) { .xfer { grid-template-columns: 1fr; } }
 .qrcard { background: #fff; border-radius: 26px; padding: 26px; box-shadow: var(--shadow); text-align: center; }
@@ -37,8 +169,6 @@ kbd { font: 600 14px ui-monospace, Menlo, Consolas, monospace; background: var(-
 .sum span { background: var(--card); border-radius: 14px; padding: 10px 14px; box-shadow: var(--shadow); font-size: 15px; color: var(--mut); }
 .sum b { color: var(--txt); font-size: 18px; display: block; }
 .ctl { margin-top: 10px; display: flex; gap: 8px; justify-content: center; }
-.toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: rgba(20,20,20,.92); color: #fff; padding: 12px 20px; border-radius: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90%; }
-.toast.show { opacity: 1; }
 </style>
 </head>
 <body>
@@ -50,39 +180,112 @@ kbd { font: 600 14px ui-monospace, Menlo, Consolas, monospace; background: var(-
 <script>
 'use strict';
 const $ = s => document.querySelector(s);
-const toast = s => { const t = $('#toast'); t.textContent = s; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 3200); };
+const toast = s => { const t = $('#toast'); t.textContent = s; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 3600); };
 const fmt = d => d.split('-').reverse().join('.');
 const EN = !/^de\b/i.test(navigator.language || 'de'), L = (de, en) => EN ? en : de;
 const mac = /Mac/.test(navigator.platform), phone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-// The button was clicked here instead of being dragged: the bookmarklet calls this on non-MyFitnessPal pages.
-window.fitscanBookmarkOk = () => toast(L('Nicht klicken – ziehen: Maustaste auf dem Knopf gedrückt halten und nach oben in die Lesezeichenleiste ziehen.', 'Don’t click – drag: hold the mouse button on it and drag it up into the bookmarks bar.'));
+const KEYS = [mac ? '⌘' : L('Strg', 'Ctrl'), mac ? '⇧' : L('Umschalt', 'Shift'), 'B'];
+const kbd = ks => ks.map(k => `<kbd>${k}</kbd>`).join(' + ');
 
-function setup() {
+// ---------- The animated browser picture ----------
+const CURSOR = '<svg class="mk-cur" viewBox="0 0 24 24"><path d="M5 2.5 19 12l-6.2 1.2L9.4 19.5z" fill="#101828" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+const hand = (ghost = '') => `<div class="mk-hand"><span class="mk-ripple"></span>${ghost}${CURSOR}</div>`;
+const qrSvg = () => { const q = qrcode(0, 'L'); q.addData('FITSCAN EXPORT'); q.make(); return q.createSvgTag({ cellSize: 3, margin: 0, scalable: true }); };
+function mock(cls, { url = 'fitscan · pc.html', tabs = [['FitScan Export', '']], bar = true, bm = true, page = '', over = '' } = {}) {
+  return `<div class="mock ${cls}" aria-hidden="true">
+    <div class="mk-tabs"><b><i></i><i></i><i></i></b>${tabs.map(([n, c]) => `<span class="mk-tab ${c}">${n}</span>`).join('')}</div>
+    <div class="mk-addr"><i></i><i></i><div class="mk-url">${url}</div></div>
+    ${bar ? `<div class="mk-bar"><i></i><i></i><i></i>${bm ? '<span class="mk-bm">FitScan Export</span>' : ''}</div>` : ''}
+    <div class="mk-page">${page}</div>${over}</div>`;
+}
+const fsPage = btn => `<span class="mk-line" style="left:6%;top:12%;width:46%;height:12px;background:#dfe5ee"></span><span class="mk-line" style="left:6%;top:26%;width:70%"></span><span class="mk-line" style="left:6%;top:36%;width:58%"></span>${btn}`;
+const mfpPage = `<span class="mfp-head"></span><span class="mfp-sub"></span><span class="mk-line" style="left:8%;top:38%;width:36%;height:12px;background:#dfe5ee"></span><span class="mk-line" style="left:8%;top:52%;width:52%"></span><span class="mk-line" style="left:8%;top:62%;width:44%"></span><span class="mk-line" style="left:8%;top:72%;width:48%"></span><span class="mk-line" style="left:66%;top:38%;width:26%;height:44%;border-radius:10px"></span>`;
+const dlg = `<div class="mk-shade"></div><div class="mk-dlg"><b>FitScan · ${L('Gewicht holen', 'Get weight')}</b><p>${L('124 Gewichtseinträge gefunden. Klicke auf „Aufs Handy übertragen“ …', '124 weigh-ins found. Click “Aufs Handy übertragen” …')}</p><span class="mk-btn blue">${L('Aufs Handy übertragen', 'Send to phone')}</span><span class="mk-btn soft">${L('Als Datei sichern', 'Save as file')}</span></div>`;
+const MFP_URL = '<span>myfitnesspal.com</span>';
+
+// ---------- Steps ----------
+const STEPS = [
+  { title: L('Lesezeichenleiste einblenden', 'Show the bookmarks bar'),
+    body: () => `<p>${L('Direkt unter der Adresszeile deines Browsers gibt es eine Leiste für Lesezeichen. Dort kommt gleich der FitScan-Knopf hin.', 'Right below your browser’s address bar there is a bar for bookmarks. The FitScan button goes there in a moment.')}</p>
+      <p>${L('Siehst du sie nicht? Drück', 'Don’t see it? Press')} ${kbd(KEYS)}.</p>
+      <p class="small">${L('Siehst du sie schon (mit deinen anderen Lesezeichen)? Dann einfach weiter.', 'Already see it (with your other bookmarks)? Then just continue.')}</p>`,
+    art: () => mock('s1', { url: '<span>fitscan · pc.html</span>', bm: false, page: '', over: `<div class="mk-keys">${KEYS.map(k => `<kbd>${k}</kbd>`).join('<span>+</span>')}</div>` }) },
+  { title: L('Den blauen Knopf nach oben in die Leiste ziehen', 'Drag the blue button up into the bar'),
+    body: () => `<a class="bm" id="bm" href="#" draggable="true">FitScan Export</a>
+      <p>${L('Maustaste auf dem Knopf <b>gedrückt halten</b>, nach oben in die Lesezeichenleiste ziehen und dort <b>loslassen</b>.', '<b>Hold the mouse button</b> on it, drag it up into the bookmarks bar and <b>let go</b> there.')}</p>
+      <p class="warn">✕ ${L('Nicht in die Adresszeile ziehen – in die Leiste darunter.', 'Not into the address bar – into the bar below it.')}</p>
+      <details class="help"><summary>${L('Ziehen klappt nicht?', 'Dragging doesn’t work?')}</summary><ol>
+        <li>${L('Klick hier:', 'Click here:')} <button class="btn" id="cp" style="padding:6px 12px;font-size:14.5px">${L('Code kopieren', 'Copy code')}</button></li>
+        <li>${L('<b>Rechtsklick</b> auf eine freie Stelle der Lesezeichenleiste › <b>„Seite hinzufügen …“</b> (Edge: „Favorit hinzufügen“)', '<b>Right-click</b> an empty spot of the bookmarks bar › <b>“Add page…”</b>')}</li>
+        <li>${L('Name: <b>FitScan Export</b> · bei URL mit', 'Name: <b>FitScan Export</b> · paste into URL with')} ${kbd([KEYS[0], 'V'])} ${L('einfügen › <b>Speichern</b>', '› <b>Save</b>')}</li></ol></details>`,
+    art: () => mock('s2', { url: '<span>fitscan · pc.html</span>', page: fsPage('<span class="mk-btn blue" style="left:6%;top:54%;width:32%;height:16%">✋ FitScan Export</span>'),
+      over: `<span class="mk-drop"></span><span class="mk-tip">${L('Hier loslassen', 'Let go here')}</span>${hand(`<span class="mk-ghost">✋ FitScan Export</span>`)}` }),
+    mount: () => {
+      const b = $('#bm'); b.href = MFP_BOOKMARKLET;
+      b.onclick = e => { e.preventDefault(); b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); toast(L('Nicht klicken – ziehen: Maustaste gedrückt halten und nach oben in die Lesezeichenleiste ziehen.', 'Don’t click – drag: hold the mouse button and drag it up into the bookmarks bar.')); };
+      $('#cp').onclick = async () => { try { await navigator.clipboard.writeText(MFP_BOOKMARKLET); toast(L('✓ Code kopiert', '✓ Code copied')); } catch (e) { toast(L('Kopieren ging nicht – bitte den Knopf ziehen.', 'Copy failed – please drag the button.')); } };
+    } },
+  { title: L('Kurz testen: oben in der Leiste auf „FitScan Export“ klicken', 'Quick test: click “FitScan Export” in the bar'),
+    body: () => okBm ? `<div class="ok-box">✓ ${L('Das Lesezeichen funktioniert!', 'The bookmark works!')}</div>`
+      : `<p>${L('Liegt der Knopf jetzt in deiner Lesezeichenleiste? Dann klick dort <b>einmal</b> drauf – hier auf dieser Seite.', 'Is the button in your bookmarks bar now? Then click it there <b>once</b> – here on this page.')}</p>
+        <div class="wait">${L('Warte auf deinen Klick oben in der Leiste …', 'Waiting for your click in the bar …')}</div>
+        <p class="small" style="margin-top:12px">${L('Kein „FitScan Export“ in der Leiste? Geh einen Schritt zurück und zieh den Knopf nochmal – genau in die Leiste.', 'No “FitScan Export” in the bar? Go back one step and drag the button again – right into the bar.')}</p>`,
+    art: () => mock('s3', { url: '<span>fitscan · pc.html</span>', page: fsPage(''), over: `<div class="mk-ok">✓ ${L('Funktioniert', 'Works')}</div>${hand()}` }),
+    next: () => okBm ? L('Weiter', 'Next') : L('Überspringen', 'Skip'), nextPlain: () => !okBm },
+  { title: L('MyFitnessPal öffnen und anmelden', 'Open MyFitnessPal and log in'),
+    body: () => `<p>${L('Öffnet sich in einem neuen Tab. Melde dich dort an, falls du es noch nicht bist.', 'Opens in a new tab. Log in there if you aren’t already.')}</p>
+      <a class="btn" id="mfp" href="https://www.myfitnesspal.com/" target="_blank" rel="noopener">${L('MyFitnessPal öffnen', 'Open MyFitnessPal')} ↗</a>
+      <p class="small" style="margin-top:14px">${L('Diese Seite hier bleibt offen – komm nach dem Anmelden zurück und klick auf „Weiter“.', 'This page stays open – come back after logging in and click “Next”.')}</p>`,
+    art: () => mock('s4', { url: `<span class="url1">fitscan · pc.html</span><span class="url2">myfitnesspal.com</span>`, tabs: [['FitScan Export', 'tab1'], ['myfitnesspal.com', 'tab2']],
+      page: `<div class="pg1" style="position:absolute;inset:0">${fsPage('<span class="mk-btn soft" style="left:6%;top:56%;width:34%;height:15%">MyFitnessPal ↗</span>')}</div><div class="pg2" style="position:absolute;inset:0;opacity:0;background:#fff">${mfpPage}</div>`, over: hand() }),
+    mount: () => { $('#mfp').onclick = () => setTimeout(() => show(4), 600); } },
+  { title: L('Im MyFitnessPal-Tab oben auf „FitScan Export“ klicken', 'In the MyFitnessPal tab, click “FitScan Export” in the bar'),
+    body: () => `<p>${L('Wechsle zum Tab mit MyFitnessPal und klick dort oben in der Lesezeichenleiste auf <b>„FitScan Export“</b>.', 'Switch to the MyFitnessPal tab and click <b>“FitScan Export”</b> in the bookmarks bar up there.')}</p>
+      <p>${L('Ein FitScan-Fenster öffnet sich und liest deinen ganzen Gewichtsverlauf – das dauert ein paar Sekunden.', 'A FitScan window opens and reads your whole weight history – it takes a few seconds.')}</p>
+      <p class="small">${L('Steht dort „noch nicht angemeldet“? Erst bei MyFitnessPal anmelden, dann nochmal klicken.', 'It says “not logged in”? Log in to MyFitnessPal first, then click again.')}</p>`,
+    art: () => mock('s5', { url: MFP_URL, tabs: [['FitScan Export', 'back'], ['myfitnesspal.com', '']], page: mfpPage, over: dlg + hand() }) },
+  { title: L('Im Fenster auf „Aufs Handy übertragen“ klicken', 'In the window, click “Aufs Handy übertragen”'),
+    body: () => `<p>${L('Im FitScan-Fenster auf MyFitnessPal auf den blauen Knopf <b>„Aufs Handy übertragen“</b> klicken.', 'In the FitScan window on MyFitnessPal, click the blue button <b>“Aufs Handy übertragen”</b> (send to phone).')}</p>
+      <p>${L('Der Tab zeigt dann einen Code. Den scannst du mit der FitScan-App:', 'The tab then shows a code. You scan it with the FitScan app:')}</p>
+      <p class="small">${L('Handy: FitScan › Profil › Aus anderer App importieren › MyFitnessPal › „Mit einem Computer“ › „Code scannen“', 'Phone: FitScan › Profile › Import from another app › MyFitnessPal › “With a computer” › “Scan code”')}</p>`,
+    art: () => mock('s6', { url: MFP_URL, tabs: [['FitScan Export', 'back'], ['myfitnesspal.com', '']], page: mfpPage,
+      over: `${dlg}<div class="mk-qr">${qrSvg()}<span>${L('Jetzt mit dem Handy scannen', 'Now scan with your phone')}</span></div>${hand()}` }) },
+];
+let step = Math.min(STEPS.length - 1, Math.max(0, +localStorage.getItem('fsPcStep') || 0)), okBm = localStorage.getItem('fsPcOk') === '1', okTimer = 0;
+function show(n) {
+  step = Math.min(STEPS.length - 1, Math.max(0, n)); localStorage.setItem('fsPcStep', step);
+  const s = STEPS[step], last = step === STEPS.length - 1, nx = s.next ? s.next() : L('Weiter', 'Next');
   $('#app').innerHTML = `
     ${phone ? `<p class="note">${L('<b>Diese Seite ist für den Computer.</b> Öffne sie dort im Browser (Chrome, Edge, Safari oder Firefox). Auf dem Handy führt dich die FitScan-App.', '<b>This page is for a computer.</b> Open it there in a browser (Chrome, Edge, Safari or Firefox). On the phone, the FitScan app guides you.')}</p>` : ''}
-    <h1>${L('In 1 Minute vom Computer aufs Handy', 'From computer to phone in 1 minute')}</h1>
-    <p class="lead">${L('Ohne Premium, ohne Passwort-Eingabe: Ein Lesezeichen liest deinen Verlauf auf MyFitnessPal, dein Handy scannt ihn hier vom Bildschirm.', 'No Premium, no password typing: a bookmark reads your history on MyFitnessPal, your phone scans it off this screen.')}</p>
-    <ol class="steps">
-      <li><div><b class="t">${L('Diesen Knopf in die Lesezeichenleiste ziehen', 'Drag this button to the bookmarks bar')}</b>
-        <a class="bm" id="bm" href="#">FitScan Export</a>
-        <div class="small">${L('Mit gedrückter Maustaste nach oben ziehen, bis er in der Leiste unter der Adresszeile liegt. Keine Leiste zu sehen?', 'Hold the mouse button and drag it up into the bar below the address bar. No bar visible?')} <kbd>${mac ? '⌘' : L('Strg', 'Ctrl')}</kbd> + <kbd>${mac ? '⇧' : L('Umschalt', 'Shift')}</kbd> + <kbd>B</kbd>${L(' drücken.', '.')}</div></div></li>
-      <li><div><b class="t">${L('MyFitnessPal öffnen und anmelden', 'Open MyFitnessPal and log in')}</b>
-        <a class="btn" href="https://www.myfitnesspal.com/" target="_blank" rel="noopener">${L('MyFitnessPal öffnen', 'Open MyFitnessPal')} ↗</a></div></li>
-      <li><div><b class="t">${L('Dort oben in der Leiste auf „FitScan Export“ klicken', 'Click “FitScan Export” in the bar up there')}</b>
-        <div class="small">${L('Ein Fenster liest deinen ganzen Gewichtsverlauf – das dauert ein paar Sekunden.', 'A window reads your whole weight history – it takes a few seconds.')}</div></div></li>
-      <li><div><b class="t">${L('„Aufs Handy übertragen“ klicken und mit FitScan scannen', 'Click “Aufs Handy übertragen” (send to phone) and scan with FitScan')}</b>
-        <div class="small">${L('Auf dem Handy: FitScan › Profil › Aus anderer App importieren › MyFitnessPal › „Mit einem Computer“ › „Code scannen“.', 'On the phone: FitScan › Profile › Import from another app › MyFitnessPal › “With a computer” › “Scan code”.')}</div></div></li>
-    </ol>`;
-  $('#bm').href = MFP_BOOKMARKLET;
+    <div class="prog" aria-hidden="true">${STEPS.map((_, i) => `<i class="${i < step ? 'done' : i === step ? 'on' : ''}"></i>`).join('')}</div>
+    <section class="wstep"><div class="wtext"><span class="kick">${L(`Schritt ${step + 1} von ${STEPS.length}`, `Step ${step + 1} of ${STEPS.length}`)}</span>
+      <h1>${s.title}</h1><div class="wbody">${s.body()}</div>
+      <div class="wnav">${step ? `<button class="btn plain" id="back">← ${L('Zurück', 'Back')}</button>` : ''}${last ? '' : `<button class="btn ${s.nextPlain?.() ? '' : 'main'}" id="next">${nx} →</button>`}
+        ${last ? `<button class="btn plain" id="restart">${L('Von vorn', 'Start over')}</button>` : ''}</div></div>
+      <div class="wart">${s.art()}</div></section>`;
+  if ($('#back')) $('#back').onclick = () => show(step - 1);
+  if ($('#next')) $('#next').onclick = () => show(step + 1);
+  if ($('#restart')) $('#restart').onclick = () => show(0);
+  s.mount?.();
 }
+// The bookmarklet clicked on this page (from the bar – the button on the page is drag-only): it works.
+window.fitscanBookmarkOk = () => {
+  okBm = true; localStorage.setItem('fsPcOk', '1');
+  if (step <= 2) { show(2); clearTimeout(okTimer); okTimer = setTimeout(() => step === 2 && show(3), 1600); }
+  else toast(L('✓ Das Lesezeichen funktioniert. Klick es im MyFitnessPal-Tab an.', '✓ The bookmark works. Click it in the MyFitnessPal tab.'));
+};
+document.addEventListener('keydown', e => { if (!$('.wstep') || /INPUT|TEXTAREA/.test(document.activeElement?.tagName)) return;
+  if (e.key === 'ArrowRight' && step < STEPS.length - 1) show(step + 1); else if (e.key === 'ArrowLeft' && step) show(step - 1); });
 
 function transfer(csv) {
   const list = FSW.fromCsv(csv);
-  if (!list.length) { setup(); toast(L('In dem Link waren keine Gewichtsdaten.', 'This link contained no weight data.')); return; }
+  if (!list.length) { show(step); toast(L('In dem Link waren keine Gewichtsdaten.', 'This link contained no weight data.')); return; }
+  localStorage.setItem('fsPcStep', STEPS.length - 1);
   const parts = FSW.parts(FSW.encode(list)), last = list[list.length - 1];
   let i = 0, ms = 900, timer = 0;
   $('#app').innerHTML = `
-    <h1>${L('Jetzt mit dem Handy scannen', 'Now scan with your phone')}</h1>
+    <div class="prog" aria-hidden="true">${STEPS.map(() => '<i class="done"></i>').join('')}<i class="on"></i></div>
+    <h1>${L('Letzter Schritt: mit dem Handy scannen', 'Last step: scan with your phone')}</h1>
     <p class="lead">${L('Deine Daten bleiben auf deinen Geräten – sie stehen nur in diesem Code, nicht auf einem Server.', 'Your data stays on your devices – it is only in this code, not on a server.')}</p>
     <div class="sum"><span><b>${list.length}</b>${L('Gewichtseinträge', 'weigh-ins')}</span><span><b>${fmt(list[0].d)} – ${fmt(last.d)}</b>${L('Zeitraum', 'period')}</span><span><b>${last.kg.toFixed(1).replace('.', ',')} kg</b>${L('zuletzt', 'latest')}</span></div>
     <div class="xfer">
@@ -109,7 +312,7 @@ function transfer(csv) {
 }
 
 const h = new URLSearchParams(location.hash.slice(1));
-h.get('w') ? transfer(h.get('w')) : setup();
+h.get('w') ? transfer(h.get('w')) : show(step);
 </script>
 </body>
 </html>

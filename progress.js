@@ -139,19 +139,27 @@ function chartOptions() {
   const C = ui.chart, el = $('#cOpts'); if (!el) return;
   const sel = (id, opts, val) => `<select class="mini-select" id="${id}">${opts.map(([k, l]) => `<option value="${k}" ${k === val ? 'selected' : ''}>${t(l)}</option>`).join('')}</select>`;
   let html = '';
-  if (['weight', 'kcal', 'protein'].includes(C.metric)) html = sel('cType', [['line', 'Linie'], ['bar', 'Balken']], C.type) + sel('cSmooth', [['ema', 'Trend'], ['ma7', '7-Tage-Mittel'], ['none', 'Keine Glättung']], C.smooth);
+  // the average: off by default, over 7, 14 or 30 days
+  const avgPick = () => `<div class="avg-pick"><span>${t('Durchschnitt')}</span>${seg('cAvg', AVGS.map(([k, l]) => [k, t(l)]), chartAvg(), 'sm')}</div>`;
+  if (C.metric === 'weight') html = avgPick();
+  if (['kcal', 'protein'].includes(C.metric)) html = avgPick() + sel('cType', [['line', 'Linie'], ['bar', 'Balken']], C.type);
   if (C.metric === 'bf') html = sel('cBfm', [['pct', 'Körperfett in %'], ['mass', 'Fett- & Magermasse']], C.bfm || 'pct');
   if (C.metric === 'meas') { const avail = MEAS.filter(([k]) => Object.values(S.measures).some(m => m[k] != null)); if (avail.length && !avail.some(m => m[0] === C.meas)) C.meas = avail[0][0]; html = avail.length ? sel('cMeas', avail, C.meas) : ''; }
   el.innerHTML = html;
   if ($('#cType')) $('#cType').onchange = e => { C.type = e.target.value; drawChart(); };
-  if ($('#cSmooth')) $('#cSmooth').onchange = e => { C.smooth = e.target.value; drawChart(); };
+  if ($('#cAvg')) bindSeg(el, 'cAvg', x => { S.settings.chartAvg = +x; save(); drawChart(); });
   if ($('#cMeas')) $('#cMeas').onchange = e => { C.meas = e.target.value; drawChart(); };
   if ($('#cBfm')) $('#cBfm').onchange = e => { C.bfm = e.target.value; drawChart(); };
 }
-function smoothArr(arr, mode) {
-  if (mode === 'ma7') return arr.map((_, i) => avg(arr.slice(Math.max(0, i - 6), i + 1).filter(x => x != null)));
-  if (mode === 'ema') { let tr = null; return arr.map(x => { if (x != null) tr = tr == null ? x : tr + 0.15 * (x - tr); return tr; }); }
-  return arr;
+const AVGS = [[0, 'Aus'], [7, '7 T'], [14, '14 T'], [30, '30 T']];
+const chartAvg = () => AVGS.some(([k]) => k === S.settings.chartAvg) ? S.settings.chartAvg : 0;
+// Mean of the values within n days centred on each day (fewer at the edges): the line runs through the middle of the
+// points instead of trailing behind them. Values before the chart's start count too. get(d) gives the value or null.
+// Only on days with a value (the line joins them), so sparse weigh-ins do not draw steps.
+function movingAvg(days, n, get) {
+  const h = Math.floor(n / 2), out = [];
+  for (const d of days) { if (get(d) == null) { out.push(null); continue; } const v = []; for (let i = -h; i <= n - 1 - h; i++) { const x = addDays(d, i); if (x > today()) break; const y = get(x); if (y != null) v.push(y); } out.push(v.length ? avg(v) : null); }
+  return out;
 }
 // The first day with data for a chart: it starts there, never with empty weeks before.
 function chartFirstDay(metric) {
@@ -163,13 +171,15 @@ function chartFirstDay(metric) {
   if (metric === 'tdee') { const a = logged(), b = first(Object.keys(S.weights)); return a && b ? (a > b ? a : b) : null; }   // needs both
   return logged();
 }
+// "since" day: with the year when it is not this year
+const fmtSince = d => d.slice(0, 4) === today().slice(0, 4) ? fmtShort(d) : new Date(d + 'T12:00:00').toLocaleDateString(LOC(), { day: 'numeric', month: 'numeric', year: '2-digit' });
 // The period pick: only periods shorter than the data there is, plus "since the start". With little data just the start day.
 function chartRange(first, end) {
   const C = ui.chart, span = first ? daysBetween(first, end) + 1 : 0, avail = RANGES.filter(([k]) => k < span);
   const range = avail.some(([k]) => k === C.range) ? C.range : 0, el = $('#cRangeBox');
   if (el) {
-    el.innerHTML = !first ? '' : avail.length ? `<select class="mini-select" id="cRange" aria-label="${t('Zeitraum')}">${avail.map(([k, l]) => `<option value="${k}" ${k === range ? 'selected' : ''}>${t(l)}</option>`).join('')}<option value="0" ${range ? '' : 'selected'}>${t('Seit {d}', { d: fmtShort(first) })}</option></select>`
-      : `<span class="chart-since">${t('Seit {d}', { d: fmtShort(first) })}</span>`;
+    el.innerHTML = !first ? '' : avail.length ? `<select class="mini-select" id="cRange" aria-label="${t('Zeitraum')}">${avail.map(([k, l]) => `<option value="${k}" ${k === range ? 'selected' : ''}>${t(l)}</option>`).join('')}<option value="0" ${range ? '' : 'selected'}>${t('Seit {d}', { d: fmtSince(first) })}</option></select>`
+      : `<span class="chart-since">${t('Seit {d}', { d: fmtSince(first) })}</span>`;
     if ($('#cRange')) $('#cRange').onchange = e => { C.range = +e.target.value; drawChart(); };
   }
   return range;
@@ -184,12 +194,14 @@ function drawChart() {
   const fade = c => { const g = cv.getContext('2d').createLinearGradient(0, 0, 0, 240); g.addColorStop(0, c + '30'); g.addColorStop(1, c + '00'); return g; };
   const goalLine = (val, label = 'Ziel') => ({ type: 'line', label: t(label), data: days.map(() => val), borderColor: col.mut2, borderDash: [4, 4], borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 0 });
   const tot = {}; const totals = d => tot[d] ||= dayTotals(d);
-  let datasets = [], labels = days.map(fmtShort), info = '', stacked = false, unit = '', dec = 0;
+  const long = days.length > 270, monthYear = d => new Date(d + 'T12:00:00').toLocaleDateString(LOC(), { month: 'short', year: '2-digit' });
+  let datasets = [], labels = days.map(long ? monthYear : fmtShort), info = '', stacked = false, unit = '', dec = 0, byDay = true;
   if (C.metric === 'weight') {
-    const ws = weightSeries(), raw = days.map(d => S.weights[d] ?? null), trend = C.smooth === 'ema' ? days.map(d => trendAt(ws, d)) : smoothArr(raw, C.smooth);
-    datasets = [C.type === 'bar' ? { type: 'bar', label: t('Waage'), data: raw, backgroundColor: col.mut2, borderRadius: 4, maxBarThickness: 18 }
-      : { type: 'line', label: t('Waage'), data: raw, borderColor: col.mut2, backgroundColor: col.mut2, showLine: false, pointRadius: 3, pointHoverRadius: 5, spanGaps: true }];
-    if (C.smooth !== 'none') datasets.push({ type: 'line', label: t(C.smooth === 'ema' ? 'Trendgewicht' : '7-Tage-Mittel'), data: trend, borderColor: col.acc, backgroundColor: fade(col.acc), fill: true, borderWidth: 2, pointRadius: 0, tension: .35, spanGaps: true });
+    // every weigh-in, joined by a line; the average on top when picked (then the weigh-ins step back)
+    const raw = days.map(d => S.weights[d] ?? null), n = raw.filter(x => x != null).length, a = chartAvg(), dot = n > 150 ? 0 : n > 60 ? 2 : 3;
+    datasets = [{ type: 'line', label: t('Gewicht'), data: raw, borderColor: a ? col.acc + '55' : col.acc, backgroundColor: a ? 'transparent' : fade(col.acc), fill: !a, borderWidth: a ? 1.5 : 2.25,
+      pointRadius: dot, pointBackgroundColor: a ? col.acc + '77' : col.acc, pointBorderWidth: 0, pointHoverRadius: 5, tension: .25, spanGaps: true }];
+    if (a) datasets.push({ type: 'line', label: t('Ø {n} Tage', { n: a }), data: movingAvg(days, a, d => S.weights[d] ?? null).map(x => x == null ? null : r1(x)), borderColor: col.acc, backgroundColor: fade(col.acc), fill: true, borderWidth: 2.75, pointRadius: 0, pointHoverRadius: 4, tension: .4, spanGaps: true });
     const vals = raw.filter(x => x != null); unit = 'kg'; dec = 1;
     info = vals.length ? t('Min {a} · Max {b} kg · {n} Wiegungen', { a: de(Math.min(...vals), 1), b: de(Math.max(...vals), 1), n: vals.length }) : t('Noch keine Gewichtsdaten in diesem Zeitraum.');
   } else if (C.metric === 'bf') {
@@ -213,7 +225,7 @@ function drawChart() {
   } else if (C.metric === 'kcal' || C.metric === 'protein') {
     const k = C.metric === 'kcal' ? 'kcal' : 'p', c = k === 'kcal' ? col.acc : col.p, raw = days.map(d => isLogged(d) ? r0(totals(d)[k]) : null);
     datasets = [{ type: C.type, label: t(k === 'kcal' ? 'Kalorien' : 'Protein'), data: raw, borderColor: c, backgroundColor: C.type === 'bar' ? c : fade(c), fill: C.type === 'line', borderWidth: 2, borderRadius: 4, maxBarThickness: 18, tension: .3, pointRadius: 0, pointHoverRadius: 4, spanGaps: true }, goalLine(S.goals[k])];
-    if (C.smooth !== 'none') datasets.push({ type: 'line', label: t('Geglättet'), data: smoothArr(raw, C.smooth), borderColor: col.ink, borderWidth: 1.5, pointRadius: 0, tension: .4, spanGaps: true });
+    const a = chartAvg(); if (a) datasets.push({ type: 'line', label: t('Ø {n} Tage', { n: a }), data: movingAvg(days, a, d => isLogged(d) ? totals(d)[k] : null).map(x => x == null ? null : r0(x)), borderColor: col.ink, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: .4, spanGaps: true });
     const vals = raw.filter(x => x != null); unit = k === 'kcal' ? 'kcal' : 'g';
     info = vals.length ? t('Ø {a} {u} an {n} geloggten Tagen', { a: de(avg(vals)), u: unit, n: vals.length }) : t('Keine Einträge in diesem Zeitraum.');
   } else if (C.metric === 'macros') {
@@ -224,7 +236,7 @@ function drawChart() {
   } else if (C.metric === 'weekly') {
     const weeks = {};
     for (const d of days) { const mon = addDays(d, -((new Date(d + 'T12:00:00').getDay() + 6) % 7)); (weeks[mon] ||= []); if (isLogged(d)) weeks[mon].push(totals(d).kcal); }
-    const keys = Object.keys(weeks).sort(); labels = keys.map(k => t('KW {d}', { d: fmtShort(k) })); unit = 'kcal';
+    const keys = Object.keys(weeks).sort(); labels = keys.map(k => t('KW {d}', { d: fmtShort(k) })); unit = 'kcal'; byDay = false;
     datasets = [{ type: 'bar', label: t('Ø kcal pro Tag'), data: keys.map(k => weeks[k].length ? r0(avg(weeks[k])) : null), backgroundColor: col.acc, borderRadius: 4, maxBarThickness: 32 },
       { ...goalLine(S.goals.kcal), data: keys.map(() => S.goals.kcal) }];
     info = t('Durchschnittliche Kalorien pro Woche im Vergleich zum Ziel.');
@@ -247,8 +259,8 @@ function drawChart() {
   chartObj = new Chart(cv, { data: { labels, datasets }, options: { responsive: true, maintainAspectRatio: false, animation: { duration: 300 }, interaction: { mode: 'index', intersect: false },
     plugins: { legend: { display: datasets.filter(x => !x.label.startsWith('_')).length > 1, position: 'bottom', align: 'start', labels: { color: col.mut, boxWidth: 8, boxHeight: 8, usePointStyle: true, pointStyle: 'circle', padding: 14, filter: it => !it.text.startsWith('_') } },
       tooltip: { backgroundColor: col.bg, titleColor: col.ink, bodyColor: col.ink, borderColor: col.line, borderWidth: 1, padding: 10, cornerRadius: 10, usePointStyle: true, boxPadding: 4,
-        filter: it => it.parsed.y != null && !it.dataset.label.startsWith('_'), callbacks: { label: c => ` ${c.dataset.label}: ${de(c.parsed.y, dec)} ${unit}` } } },
-    scales: { x: { stacked, ticks: { color: col.mut, maxTicksLimit: 6, maxRotation: 0 }, grid: { display: false }, border: { display: false } },
+        filter: it => it.parsed.y != null && !it.dataset.label.startsWith('_'), callbacks: { title: it => it.length ? (byDay ? fmtDate(days[it[0].dataIndex]) + (long ? ' ' + days[it[0].dataIndex].slice(0, 4) : '') : it[0].label) : '', label: c => ` ${c.dataset.label}: ${de(c.parsed.y, dec)} ${unit}` } } },
+    scales: { x: { stacked, ticks: { color: col.mut, maxTicksLimit: long ? 5 : 6, maxRotation: 0, autoSkipPadding: 14 }, grid: { display: false }, border: { display: false } },
       y: { stacked, ticks: { color: col.mut, maxTicksLimit: 5 }, grid: { color: col.line }, border: { display: false }, beginAtZero: !['weight', 'meas', 'tdee', 'bf'].includes(C.metric) },
       ...(datasets.some(x => x.yAxisID === 'y2') ? { y2: { position: 'right', ticks: { color: col.f, maxTicksLimit: 5 }, grid: { display: false }, border: { display: false } } } : {}) } } });
 }

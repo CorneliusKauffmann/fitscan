@@ -435,7 +435,7 @@ function mfpStart() {
     <p class="hint">${t('Woran du Premium erkennst: In der MyFitnessPal-App gibt es dann beim Fortschritt oben rechts ein Export-Symbol.')}</p>`, sh => {
     $('#gBack', sh).onclick = importHelpSheet;
     $('#mcFree', sh).onclick = () => mfpFree(0);
-    $('#mcPc', sh).onclick = mfpPc;
+    $('#mcPc', sh).onclick = () => mfpPc(0);
     $('#mcPrem', sh).onclick = () => mfpGuide(1);
   });
 }
@@ -505,22 +505,48 @@ async function importFromClipboard() {
 // pc.html runs the same bookmarklet on a computer (drag it to the bookmarks bar – no editing) and shows the history as
 // animated QR codes; FitScan reads them with the camera. Nothing goes through a server.
 const PC_URL = new URL('pc.html', location.href).href, PC_SHORT = PC_URL.replace(/^https?:\/\//, '');
-function mfpPc() {
-  importBack = mfpPc;
-  openSheet(`${guideHead(t('Mit einem Computer'), t('Am einfachsten · etwa 1 Minute'))}
-    ${guideList([
-      [t('Am Computer diese Seite öffnen'), `<span class="pc-url">${PC_SHORT}</span>`],
-      [t('Den Schritten dort folgen'), t('Einen Knopf in die Lesezeichenleiste ziehen, MyFitnessPal öffnen, auf den Knopf klicken.')],
-      [t('Den Code hier mit der Kamera scannen'), t('Der Computer zeigt deinen Verlauf als Code. Danach siehst du eine Vorschau.')]])}
-    <div class="stack"><button class="btn block big" id="pcScan">${I('scan')}${t('Code scannen')}</button>
-      <button class="btn block secondary" id="pcShare">${I('share')}${t('Link an den Computer schicken')}</button></div>
-    <p class="hint">${t('Tipp: Schick dir den Link per E-Mail oder AirDrop, dann musst du ihn am Computer nicht abtippen.')}</p>`, sh => {
-    $('#gBack', sh).onclick = mfpStart;
+// A QR-looking picture for the illustrations (not a real code).
+function fakeQr(seed) {
+  let s = seed; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280, d = [];
+  const fin = (x, y) => [[0, 0], [14, 0], [0, 14]].find(([fx, fy]) => x >= fx - 1 && x <= fx + 7 && y >= fy - 1 && y <= fy + 7);
+  for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) {
+    const f = fin(x, y), on = f ? (dx => (dy => dx >= 0 && dx <= 6 && dy >= 0 && dy <= 6 && (dx % 6 === 0 || dy % 6 === 0 || (dx > 1 && dx < 5 && dy > 1 && dy < 5)))(y - f[1]))(x - f[0]) : rnd() > .52;
+    if (on) d.push(`M${x} ${y}h1v1h-1z`);
+  }
+  return `<svg viewBox="-1 -1 23 23" shape-rendering="crispEdges"><rect x="-1" y="-1" width="23" height="23" fill="#fff"/><path d="${d.join('')}" fill="#101828"/></svg>`;
+}
+// Two steps, one at a time: open the page on the computer, then scan its code.
+function mfpPc(step = 0) {
+  importBack = () => mfpPc(step);
+  const head = guideHead(t('Mit einem Computer'), t('Schritt {a} von {b}', { a: step + 1, b: 2 }));
+  if (step === 0) {
+    openSheet(`${head}
+      <div class="pc-art pa-send" aria-hidden="true"><div class="pa-lap"><div class="pa-scr"><span class="pa-url">${PC_SHORT.replace(/^www\./, '')}</span><i class="pa-ln" style="top:28px;width:56%"></i><i class="pa-ln" style="top:40px;width:72%"></i><i class="pa-ln" style="top:50px;width:48%"></i><span class="pa-btn"></span></div><div class="pa-base"></div></div>
+        <div class="pa-ph"><div><span class="pa-share">${I('share')}</span></div></div><span class="pa-fly">${I('share')}</span></div>
+      <h2 class="wz-title">${t('Öffne am Computer diese Seite')}</h2>
+      <span class="pc-url pc-url-big">${PC_SHORT}</span>
+      <p class="lead" style="margin-top:12px">${t('Sie führt dich dort Schritt für Schritt: einen Knopf in die Lesezeichenleiste ziehen, MyFitnessPal öffnen, einmal klicken. Etwa 1 Minute.')}</p>
+      <div class="stack"><button class="btn block secondary" id="pcShare">${I('share')}${t('Link an den Computer schicken')}</button>
+        <button class="btn block big" id="pcNext">${t('Die Seite ist offen – weiter')}</button></div>
+      <p class="hint">${t('Tipp: Schick dir den Link per E-Mail oder AirDrop, dann musst du ihn am Computer nicht abtippen.')}</p>`, sh => {
+      $('#gBack', sh).onclick = mfpStart;
+      $('#pcNext', sh).onclick = () => mfpPc(1);
+      $('#pcShare', sh).onclick = async () => {
+        if (navigator.share) { try { await navigator.share({ title: 'FitScan Export', text: t('Am Computer öffnen:'), url: PC_URL }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+        try { await navigator.clipboard.writeText(PC_URL); toast(t('Link kopiert')); } catch { toast(PC_SHORT); }
+      };
+    });
+    return;
+  }
+  openSheet(`${head}
+    <div class="pc-art pa-scan" aria-hidden="true"><div class="pa-lap"><div class="pa-scr"><span class="pa-qr q1">${fakeQr(7)}</span><span class="pa-qr q2">${fakeQr(31)}</span><span class="pa-qr q3">${fakeQr(59)}</span></div><div class="pa-base"></div></div>
+      <div class="pa-ph"><div><span class="pa-cam">${fakeQr(31)}</span><i class="pa-frame"></i><i class="pa-beam"></i><span class="pa-dots"><i></i><i></i><i></i></span></div></div></div>
+    <h2 class="wz-title">${t('Am Ende den Code scannen')}</h2>
+    <p class="lead">${t('Folge am Computer den Schritten. Zum Schluss zeigt er einen Code, der alle paar Sekunden wechselt.')}</p>
+    <p class="lead">${t('Tippe dann auf „Code scannen“ und halte das Handy ruhig davor, etwa 30 cm entfernt – bis alle Teile da sind.')}</p>
+    <div class="stack"><button class="btn block big" id="pcScan">${I('scan')}${t('Code scannen')}</button></div>`, sh => {
+    $('#gBack', sh).onclick = () => mfpPc(0);
     $('#pcScan', sh).onclick = () => { closeSheet(); qrImport(); };
-    $('#pcShare', sh).onclick = async () => {
-      if (navigator.share) { try { await navigator.share({ title: 'FitScan Export', text: t('Am Computer öffnen:'), url: PC_URL }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-      try { await navigator.clipboard.writeText(PC_URL); toast(t('Link kopiert')); } catch { toast(PC_SHORT); }
-    };
   });
 }
 // Full-screen QR reader: collects the parts of one transfer, then hands the weights to the normal import preview.

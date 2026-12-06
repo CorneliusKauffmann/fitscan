@@ -1,6 +1,6 @@
 'use strict';
 /* FitScan – UI shell: navigation, sheets, toasts and shared components. */
-let ui = { tab: 'diary', date: today(), targetMeal: null, libTab: 'recent', query: '', allW: false, chart: { metric: 'weight', range: 90, type: 'line', smooth: 'ema', meas: 'waist', bfm: 'pct' } };
+let ui = { tab: 'diary', date: today(), targetMeal: null, libTab: 'recent', query: '', allW: false, chart: { metric: 'weight', range: 90, type: 'line', meas: 'waist', bfm: 'pct' } };
 
 // ---------- Toast ----------
 function toast(msg, action) {

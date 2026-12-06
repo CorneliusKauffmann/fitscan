@@ -120,7 +120,8 @@ function weightSeries() {
   const ds = Object.keys(S.weights).sort(); if (!ds.length) return [];
   const end = ds.at(-1) > today() ? ds.at(-1) : today(), out = []; let trend = null, last = null;
   // After a break of more than 3 weeks (e.g. imported history from another app) the trend restarts instead of lagging behind.
-  for (let d = ds[0]; d <= end; d = addDays(d, 1)) { const w = S.weights[d]; if (w != null) { trend = trend == null || daysBetween(last, d) > 21 ? w : trend + 0.1 * (w - trend); last = d; } out.push({ d, w: w ?? null, t: trend }); }
+  // The smoothing runs per day, not per weigh-in: weighed once a week, a weigh-in counts like 7 days, so the trend keeps up.
+  for (let d = ds[0]; d <= end; d = addDays(d, 1)) { const w = S.weights[d]; if (w != null) { const gap = last ? daysBetween(last, d) : 0; trend = trend == null || gap > 21 ? w : trend + (1 - 0.9 ** gap) * (w - trend); last = d; } out.push({ d, w: w ?? null, t: trend }); }
   return out;
 }
 const trendAt = (series, d) => { const s = series.length ? series[daysBetween(series[0].d, d)] : null; return s?.d === d ? s.t : series.find(x => x.d === d)?.t ?? null; };
