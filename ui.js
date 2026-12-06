@@ -109,15 +109,17 @@ function applyTheme() {
 mqDark.addEventListener?.('change', () => { if (S.settings.theme === 'system') { applyTheme(); render(); } });
 
 // ---------- Navigation ----------
-const TITLES = { diary: 'Tagebuch', library: 'Lebensmittel', progress: 'Fortschritt', profile: 'Profil' };
+const TITLES = { diary: 'Tagebuch', library: 'Lebensmittel', progress: 'Fortschritt', profile: 'Profil', settings: 'Einstellungen' };
+// pages under a tab: the tab stays marked
+const TAB_OF = { library: 'diary', settings: 'profile' };
 function go(tab, opts = {}) { closeAddMenu(); if (tab !== 'library') { endMulti(); $('#mealBar')?.remove(); document.body.classList.remove('has-bar'); } const changed = tab !== ui.tab; ui.tab = tab; Object.assign(ui, opts); window.scrollTo(0, 0); render(changed); }
 // enter = the tab was just opened: cards rise in, numbers count up and rings fill. Plain re-renders (a glass of water, an edit) stay still.
 let firstRender = true;
 function render(enter = false) {
-  $$('.tabbar [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === (ui.tab === 'library' ? 'diary' : ui.tab)));
+  $$('.tabbar [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === (TAB_OF[ui.tab] || ui.tab)));
   $('#pageTitle').textContent = t(TITLES[ui.tab]); $('#pageSub').textContent = ''; $('#topActions').innerHTML = '';
   const v = $('#view'); enter ||= firstRender; firstRender = false;
-  ({ diary: renderDiary, library: renderLibrary, progress: renderProgress, profile: renderProfile })[ui.tab](v);
+  ({ diary: renderDiary, library: renderLibrary, progress: renderProgress, profile: renderProfile, settings: renderSettings })[ui.tab](v);
   $('#pageSub').classList.toggle('hidden', !$('#pageSub').textContent);
   v.classList.remove('enter');
   if (enter && !matchMedia('(prefers-reduced-motion: reduce)').matches) { void v.offsetWidth; v.classList.add('enter'); countUp(v); clearTimeout(v._enter); v._enter = setTimeout(() => v.classList.remove('enter'), 1300); }
@@ -165,7 +167,7 @@ function addMenu() {
     // the meal follows the time of day; it can be changed in the scanner and in the product sheet
     if (k === 'scan') { ui.targetMeal = null; ui.date = d; return openScanner(); }
     if (k === 'photo') return MS.start({ date: d });
-    go('library', { targetMeal: k, query: '' }); $('#lq')?.focus();   // inside the tap, so iOS opens the keyboard
+    go('library', { targetMeal: k, query: '', libFrom: null }); $('#lq')?.focus();   // inside the tap, so iOS opens the keyboard
   };
   addEventListener('keydown', amKey);
 }

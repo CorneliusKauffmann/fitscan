@@ -120,7 +120,7 @@ const GD = (() => {
     catch (e) { lastErr = e.kind || 'error'; if (e.kind === 'clash') { if (!quiet) clashSheet(); return false; } if (!quiet) toast(t('Backup gerade nicht möglich – FitScan versucht es später wieder.')); return false; }
     finally { busy = false; refresh(); }
   }
-  const refresh = () => { if (typeof ui !== 'undefined' && ui.tab === 'profile' && !sheetOpen()) rerender(); };
+  const refresh = () => { if (typeof ui !== 'undefined' && (ui.tab === 'profile' || ui.tab === 'settings') && !sheetOpen()) rerender(); };
   document.addEventListener('visibilitychange', () => { if (document.hidden && timer) sync(); });
 
   // At start: finish what the redirect was for; otherwise fetch a fresh token silently when there is something new.

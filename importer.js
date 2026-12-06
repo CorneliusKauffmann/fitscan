@@ -524,7 +524,7 @@ function mfpPc(step = 0) {
       <div class="pc-art pa-send" aria-hidden="true"><div class="pa-lap"><div class="pa-scr"><span class="pa-url">${PC_SHORT.replace(/^www\./, '')}</span><i class="pa-ln" style="top:28px;width:56%"></i><i class="pa-ln" style="top:40px;width:72%"></i><i class="pa-ln" style="top:50px;width:48%"></i><span class="pa-btn"></span></div><div class="pa-base"></div></div>
         <div class="pa-ph"><div><span class="pa-share">${I('share')}</span></div></div><span class="pa-fly">${I('share')}</span></div>
       <h2 class="wz-title">${t('Öffne am Computer diese Seite')}</h2>
-      <span class="pc-url pc-url-big">${PC_SHORT}</span>
+      <span class="pc-url pc-url-big" style="--n:${PC_SHORT.length}">${PC_SHORT}</span>
       <p class="lead" style="margin-top:12px">${t('Sie führt dich dort Schritt für Schritt: einen Knopf in die Lesezeichenleiste ziehen, MyFitnessPal öffnen, einmal klicken. Etwa 1 Minute.')}</p>
       <div class="stack"><button class="btn block secondary" id="pcShare">${I('share')}${t('Link an den Computer schicken')}</button>
         <button class="btn block big" id="pcNext">${t('Die Seite ist offen – weiter')}</button></div>

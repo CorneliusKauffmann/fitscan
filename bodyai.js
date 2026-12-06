@@ -154,15 +154,15 @@ const BA = (() => {
     cues: { type: 'array', items: obj({ region: { type: 'string', enum: REGIONS }, seen: STR }) },
     muscularity: INT, bf: NUM, bf_low: NUM, bf_high: NUM, confidence: { type: 'string', enum: ['high', 'medium', 'low'] }, summary: STR,
   });
-  const SYSTEM = `You estimate a person's whole-body fat percentage as a DXA scan would measure it, from privacy-processed photos, for a fitness app. Your estimate is combined with a separate model that knows weight, height, age and waist size but cannot see whether the body under the waist is muscle or fat. Your job is exactly that part: judge from what is visible how lean and how muscular this body is.
+  const SYSTEM = `You estimate a person's whole-body fat percentage as a DXA scan would measure it, from privacy-processed photos and the person's data, for a fitness app. Your estimate is the app's result. Judge from what is visible how lean and how muscular this body is, and check it against what sex, age, height, weight and activity make likely.
 
-The pictures show the same person from the front, the side, the back and the other side (some may be missing), taken seconds apart. They were processed on the phone before sending: everything above the neck is removed, the background is replaced by flat light grey, and dark grey bars cover the groin and buttocks (sometimes also the chest). The bars are not clothing or body parts: ignore them and do not guess what is under them.
+The pictures show the same person from the front, the side and the back (some may be missing), taken seconds apart, usually from the head down to mid-thigh. They were processed on the phone before sending: everything above the neck is removed, the background is replaced by flat light grey, and dark grey bars cover the groin and buttocks (sometimes also the chest). The bars are not clothing or body parts: ignore them and do not guess what is under them.
 
 How to judge:
 1. Check the photos: lighting (harsh light from above exaggerates definition; dim or flat light hides it), clothing (loose clothes hide the shape), pose (tensing, sucking in), sharpness.
 2. Look region by region and note only what you actually see: abdomen (no outline / faint upper outline / upper abs visible / full six-pack; lower belly), flanks and waist (love handles, oblique lines), lower back, chest, shoulders and upper back (separation, V-taper), arms (separation of deltoid, biceps and triceps; veins), legs (quad separation, inner thighs), and where the fat sits.
 3. Rate muscularity against an average untrained person of the same sex, age and height: 1 = clearly less muscle, 2 = somewhat less, 3 = average, 4 = somewhat more, 5 = clearly more (years of strength training).
-4. Use weight and height: at the same BMI, more visible muscle means less fat; little muscle at a normal BMI can still mean a high body-fat percentage.
+4. Use weight and height: at the same BMI, more visible muscle means less fat; little muscle at a normal BMI can still mean a high body-fat percentage. Regular hard training makes more muscle likely, but trust what you see. A tape-measured waist, if given, is exact – use it.
 5. Give the body-fat percentage on the DXA scale. DXA reads higher than the caliper-based numbers of most fitness charts, in lean people typically by 2–4 points. Rough DXA anchors for adults of average age (older people carry more fat at the same look):
    Men: about 10 % – abs and serratus sharp, veins on arms and lower belly; 13–15 % – abs clearly visible, flanks flat; 17–19 % – at most a faint upper-ab outline, smooth flanks, a little lower-belly fat; 21–24 % – no ab outline, soft waist, small love handles; 25–29 % – rounded belly, love handles, soft chest; 30–35 % – protruding belly, folds at the flanks; over 35 % – large belly, fat everywhere.
    Women: about 18 % – abs visible, very lean arms and legs; 21–24 % – athletic, ab outline, defined shoulders and legs; 25–29 % – fit, flat but soft belly, some fat on hips and thighs; 30–34 % – soft, no definition, fat on hips, thighs and belly; 35–40 % – rounder belly, clear fat on hips, thighs and upper arms; over 40 % – substantial fat everywhere.
@@ -176,7 +176,7 @@ Write problems, each cue's "seen" and the summary {LANG}, short and plain (a cue
     const parts = [], bmi = wt / (p.height / 100) ** 2;
     let i = 0;
     for (const k of ['front', 'side', 'back', 'side2']) if (pics[k]) { parts.push({ text: `Picture ${++i}: ${LABEL[k]}` }, { img: pics[k].data }); }
-    parts.push({ text: `Person: ${p.sex === 'f' ? 'female' : 'male'}, ${p.age} years, ${Math.round(p.height)} cm, ${Math.round(wt * 10) / 10} kg (BMI ${bmi.toFixed(1)}).${how.upper ? ' Only the upper body down to mid-thigh is in the pictures.' : ''}${how.mirror ? ' Taken in front of a mirror; one hand holds the phone.' : ''}` });
+    parts.push({ text: `Person: ${p.sex === 'f' ? 'female' : 'male'}, ${p.age} years, ${Math.round(p.height)} cm, ${Math.round(wt * 10) / 10} kg (BMI ${bmi.toFixed(1)}).${how.activity ? ` Activity: ${how.activity}.` : ''}${how.waist ? ` Waist measured with a tape today: ${how.waist} cm.` : ''}${how.upper ? ' Only the upper body down to mid-thigh is in the pictures.' : ''}${how.mirror ? ' Taken in front of a mirror; one hand holds the phone.' : ''}` });
     const res = await MS.vision({ system: SYSTEM.replace('{LANG}', LANG === 'en' ? 'in English' : 'in German'), parts, schema: SCHEMA, n: N, signal });
     const B = pool(res.outs, { lite: res.lite });
     // nothing usable: the model's reasons, so the person knows what to change
@@ -248,16 +248,16 @@ function baPreview() {
     $('#baSend', sh).onclick = e => { e.currentTarget.disabled = true; baRun(pics); };   // one tap, one request
   });
 }
-let baCtl = null;
+let baAiCtl = null;
 async function baRun(pics) {
   const P = bsPend, sc = P?.scans.at(-1); if (!sc) return;
   const ai = MS.name();
   openSheet(`${guideHead(t('KI-Blick'), t('{ai} schaut sich deine Fotos an', { ai }))}
     <div class="ba-pics run">${Object.values(pics).map(x => `<img src="${x.url}" alt="">`).join('')}<i class="ms-beam"></i></div>
     <div class="spinner"></div><p class="hint center">${t('Dauert etwa 10 bis 20 Sekunden.')}</p>`, sh => {
-    $('#gBack', sh).onclick = () => { baCtl?.abort(); bsResult(); };
+    $('#gBack', sh).onclick = () => { baAiCtl?.abort(); bsResult(); };
   });
-  baCtl?.abort(); baCtl = new AbortController(); const signal = baCtl.signal;
+  baAiCtl?.abort(); baAiCtl = new AbortController(); const signal = baAiCtl.signal;
   try {
     const r = await BA.ask(pics, S.profile, bsWeightAt(P.d), { upper: sc.upper, mirror: sc.mode?.startsWith('mirror') }, signal);
     if (signal.aborted || bsPend !== P) return;
@@ -269,3 +269,127 @@ async function baRun(pics) {
     toast(MS.errText(e)); bsResult();
   }
 }
+
+// ---------- Body fat by AI (fitscan-v37): start → camera guide → anonymized → AI → result ----------
+// One way, guided from start to end: three photos taken by themselves (bodyscan.js in AI mode), made anonymous on the
+// phone (BA.anonymize), sent with sex, age, height, weight and activity, and the AI's estimate is the result. Nothing to
+// confirm in between: what leaves the phone is said on the start screen and shown afterwards under "Was wurde gesendet?".
+const BA_ACT_EN = { 1.2: 'mostly sitting, little exercise', 1.375: 'light exercise 1–3 times a week', 1.55: 'moderate exercise 3–5 times a week', 1.725: 'hard exercise 6–7 times a week', 1.9: 'very hard exercise or a physical job' };
+const baActLabel = p => (ACT.find(a => a[0] === +p.activity) || [])[1];
+function baData(d) {
+  const p = S.profile, wt = bsWeightAt(d), act = baActLabel(p), tape = S.measures[d]?.waist;
+  return { p, wt, act, tape: tape >= 40 && tape <= 200 ? tape : null,
+    line: [t(p.sex === 'f' ? 'Frau' : 'Mann'), t('{n} Jahre', { n: p.age }), `${de(p.height, p.height % 1 ? 1 : 0)} cm`, `${de(wt, 1)} kg`, act ? t(act) : ''].filter(Boolean).join(' · ') };
+}
+function bfAi(d = today()) {
+  bsDay = d;
+  const p = S.profile;
+  if (!p?.height || !p?.age) { toast(t('Bitte zuerst dein Profil mit Größe und Geburtsdatum einrichten')); return S.profile ? profileSheet() : onboarding(1); }
+  if (!currentWeight()) { toast(t('Bitte zuerst dein Gewicht eintragen')); return weightSheet(); }
+  const conn = MS.connected(), D = baData(d);
+  const fig = (k, n, cls = '') => `<div class="bs-fig ${cls}"><svg viewBox="0 0 40 80" aria-hidden="true">${BS_FIG[k]}</svg><span>${n}</span></div>`;
+  const row = (ic, a, b) => `<div class="ba-tip"><span class="row-ic">${I(ic)}</span><span class="grow"><b>${a}</b><span>${b}</span></span></div>`;
+  openSheet(`${sheetHead(t('Körperfett per KI'), t('Drei Fotos, etwa eine Minute'))}
+    <div class="ba-hero" aria-hidden="true"><div class="ba-hero-figs">${fig('front', t('Vorne'))}${fig('side', t('Seite'))}${fig('front', t('Hinten'), 'back')}</div><i class="ba-hero-scan"></i></div>
+    <div class="ba-tips">
+      ${row('camera', t('Handy auf Brusthöhe hinstellen'), t('An ein Regal oder eine Wand lehnen, dann ein, zwei Schritte zurück.'))}
+      ${row('person', t('Enge Kleidung oder Unterwäsche'), t('So sieht die KI deine Form.'))}
+      ${row('volume', t('Ton an'), t('FitScan sagt dir, wann du dich drehst, und löst selbst aus.'))}
+    </div>
+    <button class="ba-data" id="baData"><span class="grow"><span class="ba-data-l">${t('Das bekommt die KI dazu')}</span><b>${esc(D.line)}</b></span>${I('chevR', 'chev')}</button>
+    <button class="btn block big" id="baGo">${I(conn ? 'camera' : 'sparkle')}${conn ? t('Los geht’s') : t('Mit Gemini verbinden – kostenlos')}</button>
+    ${conn ? `<button class="btn block plain" id="baHelp">${t('Jemand fotografiert mich')}</button>` : ''}
+    <p class="ba-priv">${I('check')}<span>${t('Vor dem Senden entfernt FitScan Kopf und Hintergrund und deckt den Intimbereich ab. Kein Foto wird gespeichert.')}</span></p>`, sh => {
+    const go = cam => { if (!MS.connected()) return MS.connectSheet(() => bfAi(d), 0, 'gemini', 'body'); closeSheet(); bsStart(cam, true, true); };
+    $('#baGo', sh).onclick = () => go('user');
+    if ($('#baHelp', sh)) $('#baHelp', sh).onclick = () => go('environment');
+    $('#baData', sh).onclick = () => profileSheet();
+  });
+}
+// The camera guide is done: one picture per view, made anonymous, then straight to the AI.
+function baDone(s) {
+  const d = bsD(), pics = {}, chest = !!S.settings.bsAiChest;
+  for (const [k, fr] of Object.entries(s.views)) {
+    const f = fr.find(x => x.img); if (!f) continue;
+    const a = BA.anonymize({ img: f.img, lm: f.lm, mask: f.mask, w: f.w, h: f.h }, k.startsWith('side') ? 'side' : k === 'back' ? 'back' : 'front', { chest });
+    if (a) pics[k] = a;
+  }
+  bsSay(s, t('Fertig! Die KI schaut sich jetzt deine Fotos an.'), true); bsStop(true);
+  if (!Object.keys(pics).length) { toast(t('Auf den Fotos war dein Körper nicht gut genug zu erkennen. Bitte nochmal.')); return bfAi(d); }
+  baAnalyze({ d, pics, upper: s.upper, cam: s.cam });
+}
+// Full screen, like the meal photo: the anonymous pictures under a sweeping light, the steps below.
+function baAnalyze(job) {
+  baAiCtl?.abort(); baAiCtl = new AbortController(); const signal = baAiCtl.signal, ai = MS.name(), D = baData(job.d);
+  $('#bascan')?.remove();
+  const el = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'bascan', className: 'bscan ms-scan think' }));
+  const dots = Array.from({ length: 12 }, (_, i) => `<i style="left:${8 + Math.random() * 84}%;top:${10 + Math.random() * 80}%;animation-delay:${(i * 0.4 + Math.random() * 0.3).toFixed(2)}s"></i>`).join('');
+  const n = Object.keys(job.pics).length;
+  el.innerHTML = `<div class="ms-stage"><div class="ba-fig" style="--n:${n}">${Object.values(job.pics).map(x => `<img src="${x.url}" alt="">`).join('')}
+      <div class="ms-fx" aria-hidden="true"><i class="ms-sweep"><b></b></i><span class="ms-dots">${dots}</span><i class="ms-corners"></i><i class="ms-flash"></i></div></div></div>
+    <div class="bs-top"><button class="glass-btn" id="baClose" aria-label="${t('Schließen')}">${I('x')}</button><span></span><span style="width:42px"></span></div>
+    <div class="bs-card"><span class="bs-step">${t('KI-Analyse')}</span>
+      <ul class="ms-steps"><li class="ok">${t('Fotos anonymisiert')}</li><li class="run" id="ba2">${t('{ai} schätzt dein Körperfett', { ai })}</li><li id="ba3">${t('Ergebnis')}</li></ul>
+      <div class="ms-err hidden" id="baErr"><p id="baErrT"></p><div class="btn-row"><button class="btn secondary" id="baNew">${t('Neu aufnehmen')}</button><button class="btn" id="baRetry">${I('repeat')}${t('Nochmal versuchen')}</button></div></div></div>`;
+  const close = () => { baAiCtl?.abort(); el.remove(); };
+  $('#baClose', el).onclick = close;
+  $('#baNew', el).onclick = () => { close(); bfAi(job.d); };
+  $('#baRetry', el).onclick = () => baAnalyze(job);
+  const li2 = $('#ba2', el), who = li2.textContent, t0 = Date.now();
+  const tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); li2.textContent = s >= 6 ? `${who} · ${s} s` : who; }, 1000);
+  const failed = (msg, retry) => { clearInterval(tick); el.classList.remove('think'); el.classList.add('done', 'fail'); li2.className = 'bad'; $('#baErrT', el).textContent = msg; $('#baErr', el).classList.remove('hidden'); $('#baRetry', el).classList.toggle('hidden', !retry); };
+  (async () => {
+    let r;
+    try { r = await BA.ask(job.pics, D.p, D.wt, { upper: job.upper, activity: BA_ACT_EN[+D.p.activity] || '', waist: D.tape }, signal); }
+    catch (e) { if (signal.aborted) return; return failed(MS.errText(e), ['timeout', 'net', 'http', 'cut', 'rate', 'quota'].includes(e.kind)); }
+    if (signal.aborted) return;
+    if (!Number.isFinite(r.bf)) return failed(t('Die KI konnte deinen Körper auf diesen Fotos nicht gut genug sehen.') + (r.problems?.length ? ' ' + r.problems[0] : ''), false);
+    clearInterval(tick); li2.className = 'ok'; li2.textContent = t('{ai} hat geschätzt · {s} s', { ai, s: Math.round((Date.now() - t0) / 1000) }); $('#ba3', el).className = 'ok';
+    el.classList.remove('think'); el.classList.add('done');
+    setTimeout(() => { el.remove(); baResult({ ...job, r, wt: D.wt }); }, 800);
+  })();
+}
+function baResult(job) {
+  const { d, r, pics, wt } = job, p = S.profile, r1 = x => Math.round(x * 10) / 10;
+  let lo = r.lo > 0 && r.lo < r.bf + 0.01 ? r.lo : r.bf - 3, hi = r.hi > r.bf - 0.01 ? r.hi : r.bf + 3;
+  lo = Math.min(lo, r.bf); hi = Math.max(hi, r.bf);
+  const comp = bodyComp(r.bf, wt, p.height), pos = x => Math.max(0, Math.min(100, (x - 3) / (45 - 3) * 100));
+  const prevD = Object.keys(S.measures).filter(k => k < d && S.measures[k].bf != null).sort().at(-1), here = S.measures[d]?.bf != null ? S.measures[d] : null;
+  const ai = MS.name(), stat = (l, v, u) => `<div class="ba-st"><span>${l}</span><b>${v}${u ? `<small> ${u}</small>` : ''}</b></div>`;
+  openSheet(`${sheetHead(t('Dein Ergebnis'), [fmtDate(d), r.model].filter(Boolean).map(esc).join(' · '))}
+    <div class="ba-res">
+      <div class="ba-num"><span class="metric-l">${t('Körperfett')}</span>
+        <div class="metric-v"><span data-count="${r.bf}" data-dec="1">${de(r.bf, 1)}</span><small>%</small></div>
+        <span class="pill acc">${bfClass(r.bf, p.sex)}</span></div>
+      <div class="ba-thumbs">${Object.values(pics).map(x => `<img src="${x.url}" alt="">`).join('')}</div>
+    </div>
+    <div class="ci big"><div class="ci-track"></div><div class="ci-band" style="left:${pos(lo).toFixed(1)}%;width:${(pos(hi) - pos(lo)).toFixed(1)}%"></div><div class="ci-dot" style="left:${pos(r.bf).toFixed(1)}%"></div></div>
+    <div class="ci-l"><span>3 %</span><span>${t('Spanne laut KI: {a}–{b} %', { a: de(lo, 0), b: de(hi, 0) })}</span><span>45 %</span></div>
+    <div class="ba-stats">${comp ? stat(t('Fettmasse'), de(comp.fat, 1), 'kg') + stat(t('Magermasse'), de(comp.lean, 1), 'kg') : ''}${stat(t('Muskeln'), t(BA_MUSC_SHORT[r.musc] || BA_MUSC_SHORT[3]))}</div>
+    ${here ? `<p class="hint center">${t('Ersetzt beim Speichern: {v} %', { v: de(here.bf, 1) })}</p>` : prevD ? `<p class="hint center">${t('Davor: {v} % ({d})', { v: de(S.measures[prevD].bf, 1), d: fmtShort(prevD) })}</p>` : ''}
+    ${r.problems?.length ? `<div class="bs-warn">${I('zap')}<span>${r.problems.map(esc).join(' · ')}</span></div>` : ''}
+    ${r.summary || r.cues?.length ? `<section class="card ba-seen"><div class="ba-seen-h"><span class="bs-ai-ic sm">${I('sparkle')}</span><b>${t('Was die KI sieht')}</b></div>
+      ${r.summary ? `<p>${esc(r.summary)}</p>` : ''}
+      <ul class="bs-ai-cues">${(r.cues || []).map(c => `<li><b>${t(BA_REGION[c.region] || 'Insgesamt')}</b> ${esc(c.seen || '')}</li>`).join('')}</ul></section>` : ''}
+    <div class="stack"><button class="btn block big" id="baSave">${t('Ergebnis speichern')}</button><button class="btn block secondary" id="baAgain">${t('Neu aufnehmen')}</button></div>
+    <details class="explain"><summary>${t('Was wurde gesendet?')}</summary>
+      <p>${t('Nur die drei Bilder oben – ohne Kopf, mit grauem Hintergrund, Intimbereich abgedeckt, ohne Ort und Gerätedaten – und: {d}. Kein Name, keine E-Mail. FitScan speichert keine Fotos.', { d: esc(baData(d).line) })}</p>
+      <p>${MS.provider() === 'gemini' ? t('Google nutzt die Bilder in der EU nicht zum Trainieren und speichert sie nur begrenzte Zeit, um Missbrauch zu erkennen.') : t('Anthropic nutzt die Bilder nicht zum Trainieren und löscht sie nach spätestens 30 Tagen.')}</p>
+      <div class="card list">${switchRow('baChest', t('Brust zusätzlich abdecken'), !!S.settings.bsAiChest, t('Gilt ab der nächsten Aufnahme · etwas weniger genau'))}</div></details>
+    <details class="explain"><summary>${t('Wie genau ist das?')}</summary>
+      <p>${t('{ai} schätzt aus deinen Fotos und Daten, wie viel Fett und wie viele Muskeln dein Körper hat – auf der Skala einer DEXA-Messung. Wie genau eine allgemeine KI das kann, hat noch keine Studie mit DEXA geprüft; spezialisierte Foto-Apps liegen im Schnitt 1,5–3 Prozentpunkte daneben.', { ai })}</p>
+      <p>${t('Am aussagekräftigsten ist der Verlauf: gleiche Tageszeit (am besten morgens), gleiche Kleidung, gleiches Licht. Ein Maßband-Wert der Taille vom selben Tag geht automatisch mit an die KI.')}</p></details>`, sh => {
+    countUp(sh);
+    $('#baChest', sh).onchange = e => { S.settings.bsAiChest = e.target.checked; save(); };
+    $('#baAgain', sh).onclick = () => { closeSheet(); setTimeout(() => bfAi(d), 250); };
+    $('#baSave', sh).onclick = () => {
+      // bfai: the AI's numbers only (no picture, no text)
+      const prev = { ...(S.measures[d] || {}) }; delete prev.bfcam; delete prev.bfv; delete prev.bfai;
+      S.measures[d] = { ...prev, bf: r1(r.bf), bfm: 'ai', bfci: [r1(lo), r1(hi)], bfai: { bf: r.bf, lo: r1(lo), hi: r1(hi), m: r.model || ai, mu: r.musc } };
+      save(); closeSheet();
+      if (ui.tab === 'progress' || ui.tab === 'diary') rerender(); else go('progress');
+      toast(t('Körperfett {v} % gespeichert', { v: de(S.measures[d].bf, 1) }));
+    };
+  });
+}
+const BA_MUSC_SHORT = ['', 'deutlich weniger', 'etwas weniger', 'durchschnittlich', 'etwas mehr', 'deutlich mehr'];

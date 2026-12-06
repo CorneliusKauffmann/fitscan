@@ -109,7 +109,7 @@ function weighInsSheet() {
 function bfSec(bh, lb, w, p) {
   const add = addBtn('bfAdd', t('Körperfett messen'));
   if (!lb) return `<section class="card psec" id="secB">${secHead('target', t('Körperfett'), 'var(--p)', add)}
-    <p class="hint flush">${t('Lass die Kamera schätzen oder miss mit dem Maßband – dann siehst du hier, wie dein Körperfett sinkt.')}</p></section>`;
+    <p class="hint flush">${t('Lass die KI schätzen oder miss mit dem Maßband – dann siehst du hier, wie dein Körperfett sinkt.')}</p></section>`;
   const fb = bh[0], comp = p && w ? bodyComp(lb.v, w, p.height) : null, ci = lb.ci, cam = bfCamChange(bh);
   const ch = cam || (bh.length > 1 ? { delta: lb.v - fb.v, from: fb.d, sure: true } : null);
   const chPill = ch && Math.abs(ch.delta) >= 0.1 ? `<span class="pill${!ch.sure ? '' : ch.delta < 0 ? ' good' : ' warn'}" title="${cam ? esc(bfChangeText(cam)) : ''}">${I(ch.delta < 0 ? 'trendDown' : 'trendUp')}${signed(ch.delta, 1)} % ${t('seit {d}', { d: fmtShort(ch.from) })}${ch.sure ? '' : ' · ' + t('Messschwankung')}</span>` : '';
@@ -152,7 +152,7 @@ function foodSec(cur, prev) {
 // The + on the body-fat card: estimate with the camera or measure (tape, caliper, scale …).
 function bfAddSheet() {
   openSheet(`${sheetHead(t('Körperfett messen'), t('Wie möchtest du messen?'))}
-    <div class="card list wrap">${navRow('bfaCam', 'camera', t('Kamera'), t('Schätzung aus Fotos – etwa 1 Minute'))}
+    <div class="card list wrap">${navRow('bfaCam', 'sparkle', t('KI-Analyse'), t('Drei Fotos – etwa 1 Minute'))}
       ${navRow('bfaTape', 'ruler', t('Messen'), t('Maßband, Hautfaltenzange, Waage oder Wert eintragen'))}</div>`, sh => {
     $('#bfaCam', sh).onclick = () => { closeSheet(); setTimeout(() => bfCamera(), 220); };
     $('#bfaTape', sh).onclick = () => bodyFatSheet();
@@ -301,7 +301,7 @@ function drawChart(key) {
       if (days.some(d => S.measures[d]?.bfci)) datasets.push({ type: 'line', label: '_hi', data: hi, borderWidth: 0, pointRadius: 0, pointHoverRadius: 0, fill: '+1', backgroundColor: col.p + '22', spanGaps: true, tension: .3 },
         { type: 'line', label: '_lo', data: lo, borderWidth: 0, pointRadius: 0, pointHoverRadius: 0, fill: false, spanGaps: true, tension: .3 });
       const vals = bf.filter(x => x != null);
-      info = vals.length > 1 ? t('{n} Messungen · {d} % im Zeitraum', { n: vals.length, d: signed(vals.at(-1) - vals[0], 1) }) + (days.some(d => S.measures[d]?.bfci) ? ' · ' + t('Fläche = Unsicherheit der Kamera-Schätzung') : '') : vals.length ? t('Eine Messung im Zeitraum – miss regelmäßig, z. B. jede Woche.') : t('Noch keine Körperfettwerte in diesem Zeitraum.');
+      info = vals.length > 1 ? t('{n} Messungen · {d} % im Zeitraum', { n: vals.length, d: signed(vals.at(-1) - vals[0], 1) }) + (days.some(d => S.measures[d]?.bfci) ? ' · ' + t('Fläche = Spanne der Schätzung') : '') : vals.length ? t('Eine Messung im Zeitraum – miss regelmäßig, z. B. jede Woche.') : t('Noch keine Körperfettwerte in diesem Zeitraum.');
     }
   } else if (metric === 'kcal' || metric === 'protein') {
     const k = metric === 'kcal' ? 'kcal' : 'p', c = k === 'kcal' ? col.acc : col.p, typ = C.type === 'bar' ? 'bar' : 'line', raw = days.map(d => isLogged(d) ? r0(totals(d)[k]) : null);

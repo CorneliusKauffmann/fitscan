@@ -64,7 +64,7 @@ function renderDiary(v) {
   $('#sum').onclick = () => dayDetailSheet(d);
   $('#sum').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); dayDetailSheet(d); } };
   if ($('#copyDay')) $('#copyDay').onclick = () => copyEntries(S.entries[addDays(d, -1)], d);
-  $$('[data-add]', v).forEach(b => b.onclick = () => go('library', { targetMeal: b.dataset.add, query: '' }));
+  $$('[data-add]', v).forEach(b => b.onclick = () => go('library', { targetMeal: b.dataset.add, query: '', libFrom: null }));
   // Tapping a meal row (not its +) opens the meal on its own: every food, dish ingredients and all nutrients.
   const tap = (el, fn) => { el.onclick = e => { if (!e.target.closest('button')) fn(); }; el.onkeydown = e => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); fn(); } }; };
   $$('[data-meal]', v).forEach(r => tap(r, () => mealSheet(d, r.dataset.meal)));
@@ -94,7 +94,7 @@ function bfRow(d) {
   const m = S.measures[d], hist = bfHistory().filter(x => x.d <= d), prev = hist.filter(x => x.d < d).at(-1);
   const spark = sparkline(hist.slice(-12).map(x => x.v), { w: 72, h: 28, pad: 3, fill: false, color: '#7c3aed' });
   const sub = m?.bf != null ? (m.bfci ? t('Bereich {a}–{b} %', { a: de(m.bfci[0]), b: de(m.bfci[1]) }) : t('Gemessen'))
-    : prev ? t('Zuletzt {v} % ({d})', { v: de(prev.v, 1), d: fmtShort(prev.d) }) : t('Per Kamera scannen');
+    : prev ? t('Zuletzt {v} % ({d})', { v: de(prev.v, 1), d: fmtShort(prev.d) }) : t('Per KI schätzen');
   return `<div class="day-row" id="dBf" role="button" tabindex="0"><div class="grow"><h3>${t('Körperfett')}</h3><span class="sub">${sub}</span></div>
     ${spark ? spark.replace('class="spark"', 'class="spark" style="width:72px;height:28px"') : ''}<span class="day-k">${m?.bf != null ? `<b>${de(m.bf, 1)}</b> %` : ''}</span>
     <button class="add-btn" id="bfScan" aria-label="${t('Körperfett scannen')}">${I('camera')}</button></div>`;
@@ -296,7 +296,7 @@ function mealSheet(d, id) {
     ${Object.keys(mic).length ? `<div class="sec"><h4>${t('Mikronährstoffe')}</h4></div><div class="card list">${MICROS.filter(m => mic[m[0]]).map(([k, l, u, f]) => `<div class="row-item"><span class="grow">${t(l)}</span><span class="sub">${t('{a} von {b} Einträgen', { a: cover[k], b: es.length })}</span><b class="row-val">${de(mic[k] * f, u === 'g' ? 1 : 0)} ${u}</b></div>`).join('')}</div>` : ''}
     <div class="stack"><button class="btn plain block" id="mvDish">${I('utensils')}${t('Als Gericht speichern')}</button><button class="btn plain block" id="mvShare">${I('share')}${t('Mahlzeit teilen')}</button></div>` : ''}</div>`, sh => {
     $$('[data-eid]', sh).forEach(el => el.onclick = () => { const e = es.find(x => x.id === el.dataset.eid); if (!e) return; e.quick ? quickAddSheet(e.meal, e, back) : foodSheet(e.food, { entry: e, date: d, back }); });
-    $('#mvAdd').onclick = () => { closeSheet(); go('library', { targetMeal: id, query: '' }); };
+    $('#mvAdd').onclick = () => { closeSheet(); go('library', { targetMeal: id, query: '', libFrom: 'meal' }); };
     $('#mvQuick').onclick = () => quickAddSheet(id, null, back);
     if (!es.length) return;
     $('#mvShare').onclick = () => shareMeal(d, id);

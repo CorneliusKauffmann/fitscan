@@ -437,7 +437,13 @@ const BS_STEPS_MIRROR = [
   { k: 'side', view: 'side', title: 'Von der Seite', say: 'Super. Jetzt eine Vierteldrehung, sodass deine Seite zum Spiegel zeigt. Handy auf Brusthöhe halten, den freien Arm gerade nach unten hängen lassen.', hint: 'Seite zum Spiegel · Handy auf Brusthöhe' },
   { k: 'side2', view: 'side', title: 'Andere Seite', say: 'Jetzt dreh dich einmal ganz um, bis deine andere Seite zum Spiegel zeigt. Handy wieder auf Brusthöhe.', hint: 'Ganz umdrehen · andere Seite zum Spiegel' },
 ];
-const bsSteps = s => s.cam === 'mirror' ? BS_STEPS_MIRROR : BS_STEPS;
+// For the AI analysis (bodyai.js): front, side and back – what a person would look at to judge body fat.
+const BS_STEPS_AI = [
+  { k: 'front', view: 'front', title: 'Von vorne', say: 'Stell dich frontal zur Kamera, vom Kopf bis zur Mitte der Oberschenkel im Bild. Arme locker, eine Handbreit vom Körper. Normal atmen, Bauch nicht einziehen.', hint: 'Frontal · Arme eine Handbreit vom Körper' },
+  { k: 'side', view: 'side', title: 'Von der Seite', say: 'Super. Jetzt eine Vierteldrehung zur Seite. Arme locker nach unten hängen lassen.', hint: 'Seitlich · Arme locker nach unten' },
+  { k: 'back', view: 'front', title: 'Von hinten', say: 'Und noch eine Vierteldrehung, Rücken zur Kamera. Arme wieder eine Handbreit vom Körper.', hint: 'Rücken zur Kamera · Arme eine Handbreit vom Körper' },
+];
+const bsSteps = s => s.ai ? BS_STEPS_AI : s.cam === 'mirror' ? BS_STEPS_MIRROR : BS_STEPS;
 const BS_MSG = {
   none: 'Ich sehe dich noch nicht – stell dich ganz ins Bild.', feet: 'Deine Füße fehlen – geh einen Schritt zurück.', head: 'Dein Kopf ist angeschnitten – geh etwas zurück.',
   hips: 'Deine Hüfte fehlt – geh einen Schritt zurück.', armsMirror: 'Halte das Handy neben dem Kopf und die freie Hand etwas vom Körper weg.',
@@ -458,7 +464,10 @@ let bsSession = null;
 // The day a scan is saved for: the day it was started from (diary or + menu), today by default.
 let bsDay = null;
 const bsD = () => bsDay && bsDay < today() ? bsDay : today();
-function bfCamera(d = today(), more = false) {
+// Body fat by photo: the AI analysis (bodyai.js). The camera's own measurement below (bfCameraMeasure, bsFinish,
+// bsResult) is no longer offered; it stays for the values saved with it (bsRetrack).
+function bfCamera(d = today()) { return bfAi(d); }
+function bfCameraMeasure(d = today(), more = false) {
   bsDay = d; if (!more) bsPend = null;
   const p = S.profile;
   if (!p?.height || !p?.age) { toast(t('Bitte zuerst dein Profil mit Größe und Geburtsdatum einrichten')); return S.profile ? profileSheet() : onboarding(1); }
@@ -523,13 +532,13 @@ async function bsWiden(stream) {
   } catch {}
 }
 
-function bsStart(cam, upper = false) {
+function bsStart(cam, upper = false, ai = false) {
   // iOS only allows sound and speech that start inside a tap: both are unlocked right here
   let audio = null; try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
   const facing = cam === 'user' ? 'user' : 'environment';
-  const s = bsSession = { cam, facing, upper, mirror: cam === 'mirror', step: 0, views: {}, stream: null, raf: 0, last: null, still: 0, countdown: null, lastCode: '', codeSince: 0, lastSpoken: 0, spoken: '',
+  const s = bsSession = { cam, facing, upper, ai, mirror: cam === 'mirror', step: 0, views: {}, stream: null, raf: 0, last: null, still: 0, countdown: null, lastCode: '', codeSince: 0, lastSpoken: 0, spoken: '',
     audio, voice: S.settings.bsVoice !== false, closed: false, t0: 0, lastRun: 0, frame: document.createElement('canvas') };
-  s.steps = bsSteps(s); bsTiltStart(s); s.ghost = S.settings.bsGhost?.[bsMode(cam, upper)] || null;
+  s.steps = bsSteps(s); if (!ai) bsTiltStart(s); s.ghost = ai ? null : S.settings.bsGhost?.[bsMode(cam, upper)] || null;
   // the front camera is shown mirrored like a mirror; in front of a real mirror the picture already is one
   const el = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'bscan', className: 'bscan' + (facing === 'user' ? ' mirror' : '') }));
   el.innerHTML = `<video id="bsVideo" playsinline muted autoplay></video><canvas id="bsCanvas"></canvas>
@@ -593,11 +602,11 @@ function bsTilted(s) {
   const lim = s.mirror ? 15 : 20;
   return Math.abs(a.pitch) > lim || Math.abs(a.roll) > lim;
 }
-function bsStop() {
+function bsStop(keepVoice = false) {
   const s = bsSession; if (!s) return; s.closed = true; bsSession = null; s.untilt?.();
   cancelAnimationFrame(s.raf); if (s.countdown) clearInterval(s.countdown);
   s.stream?.getTracks().forEach(x => x.stop()); s.wake?.release?.().catch(() => {});
-  try { speechSynthesis.cancel(); } catch {} s.audio?.close?.().catch(() => {});
+  if (!keepVoice) try { speechSynthesis.cancel(); } catch {} s.audio?.close?.().catch(() => {});
   $('#bscan')?.remove();
 }
 function bsSay(s, text, force = false) {
@@ -639,9 +648,9 @@ function bsTick(s) {
     // front/back: the outline shows whether an arm touches the waist (the landmarks alone can't tell)
     if (chk.ok && st.view === 'front' && !BS.armsFree(f, s.upper)) chk = { ok: false, code: 'armsGap' };
     if (chk.ok && !s.upper && BS.feetHidden(f)) chk = { ok: false, code: 'feetHidden' };
-    if (chk.ok && bsTilted(s)) chk = { ok: false, code: 'tilt' };
+    if (chk.ok && !s.ai && bsTilted(s)) chk = { ok: false, code: 'tilt' };
     // no motion sensor (iOS: not allowed) – the tilt can then neither be checked nor corrected: say so once
-    if (!s.tilt && !s.noSensor && s.t0 && now - s.t0 > 3000 && /iPhone|iPad|Android/i.test(navigator.userAgent)) { s.noSensor = true; toast(t('Ohne Bewegungssensor kann FitScan die Neigung nicht ausgleichen – halte das Handy möglichst senkrecht.')); }
+    if (!s.ai && !s.tilt && !s.noSensor && s.t0 && now - s.t0 > 3000 && /iPhone|iPad|Android/i.test(navigator.userAgent)) { s.noSensor = true; toast(t('Ohne Bewegungssensor kann FitScan die Neigung nicht ausgleichen – halte das Handy möglichst senkrecht.')); }
     if (st.view === 'side' && f) {
       const p = f.lm, torso = Math.max(0.01, (p[23].y + p[24].y - p[11].y - p[12].y) / 2), wide = Math.abs(p[11].x - p[12].x) * aspect / torso;
       if (s.needTurn && wide > 0.45) s.needTurn = false;   // seen from the front or back while turning
@@ -680,13 +689,13 @@ const BS_BURST = 4;
 async function bsCapture(s) {
   const v = $('#bsVideo'), st = s.steps[s.step]; if (!v || s.closed) return;
   s.busy = true; const frames = [];
-  for (let i = 0; i < BS_BURST && !s.closed; i++) {
+  for (let i = 0; i < (s.ai ? 2 : BS_BURST) && !s.closed; i++) {
     if (i) await new Promise(r => setTimeout(r, 150));
     let f; try { f = BS.detect(bsGrab(s, v), true); } catch (e) { console.warn(e); s.busy = false; s.still = 0; s.reviving = true; BS.revive().catch(() => {}).finally(() => { s.reviving = false; }); return; }
     const chk = BS.check(f, st.view, v.videoWidth / v.videoHeight, s), g = f?.mask ? BS.geometry(f, s.upper) : null;
     if (f) { f.up = bsUp(s, v); if (s.fk) f.fk = s.fk; }
     // the first good frame of each view keeps its picture (in memory only) for the optional AI view
-    if (chk.ok && g && !g.cut && g.top >= 0 && (st.view !== 'front' || BS.armsFree(f, s.upper)) && (s.upper || !BS.feetHidden(f)) && !bsTilted(s)) { if (!frames.length) f.img = bsCopy(s.frame); frames.push(f); }
+    if (chk.ok && g && !g.cut && g.top >= 0 && (st.view !== 'front' || BS.armsFree(f, s.upper)) && (s.upper || !BS.feetHidden(f)) && (s.ai || !bsTilted(s))) { if (!frames.length) f.img = bsCopy(s.frame); frames.push(f); }
   }
   s.busy = false;
   if (s.closed) return;
@@ -696,7 +705,7 @@ async function bsCapture(s) {
   bsBeep(s, 1320, 0.18); const el = $('#bscan'); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 300);
   if (s.step < s.steps.length - 1) return bsNextStep(s, s.step + 1);
   s.captured = true; $('#bsTitle').textContent = t('Wird ausgewertet …'); $('#bsMsg').textContent = ''; $('#bsStep').textContent = '';
-  setTimeout(() => bsFinish(s), 60);
+  setTimeout(() => s.ai ? baDone(s) : bsFinish(s), 60);
 }
 const bsCopy = src => { const c = document.createElement('canvas'); c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0); return c; };
 // Skeleton overlay: white while searching, green when the pose fits.
@@ -788,7 +797,7 @@ function bsFailed(upper = false) {
     <div class="card list bs-tips">${[['👕', 'Enge Kleidung tragen'], ['💡', 'Hellen, ruhigen Hintergrund wählen'], ['🚶', upper ? 'Kopf bis Oberschenkel im Bild' : 'Ganzer Körper im Bild, Füße sichtbar'], ['🙆', 'Vorne und hinten: eine Handbreit Luft zwischen Arm und Taille'], ['🔄', 'Für die zweite Seite ganz umdrehen']]
       .map(([e, a]) => `<div class="row-item"><span class="bs-emo">${e}</span><span class="grow nm">${t(a)}</span></div>`).join('')}</div>
     <div class="stack"><button class="btn block" id="bsAgain">${t('Nochmal versuchen')}</button><button class="btn block secondary" id="bsTape">${I('ruler')}${t('Lieber mit Maßband messen')}</button></div>`, sh => {
-    $('#bsAgain', sh).onclick = () => { closeSheet(); setTimeout(() => bfCamera(bsD(), true), 250); };
+    $('#bsAgain', sh).onclick = () => { closeSheet(); setTimeout(() => bfCameraMeasure(bsD(), true), 250); };
     $('#bsTape', sh).onclick = () => bodyFatSheet(bsD(), 'tape');
   });
 }
@@ -899,7 +908,7 @@ function bsResult() {
       <p>${t('Kleidung, Haltung, Licht und Haare verändern das Ergebnis. Am aussagekräftigsten ist der Verlauf: gleiche Tageszeit, gleiche Kleidung, gleicher Ort. Eine DEXA-Messung ist genauer.')}</p></details>
     <button class="btn block plain" id="bsDrop">${t('Diesen Scan verwerfen')}</button>`, sh => {
     countUp(sh); baBind(sh);
-    $('#bsAgain', sh).onclick = () => { closeSheet(); setTimeout(() => bfCamera(d, true), 250); };
+    $('#bsAgain', sh).onclick = () => { closeSheet(); setTimeout(() => bfCameraMeasure(d, true), 250); };
     $('#bsDrop', sh).onclick = () => { P.scans.pop(); if (P.ai && P.ai.scan >= P.scans.length) P.ai = null; if (P.scans.length) return bsResult(); bsPend = null; closeSheet(); toast(t('Scan verworfen')); };
     $('#bsTapeGo', sh).onclick = () => {
       const w = num($('#bsTapeW', sh).value, 0, 300);

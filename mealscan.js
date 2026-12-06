@@ -101,6 +101,7 @@ const MS = (() => {
       shape: { type: 'string', enum: Object.keys(SHAPE_K) }, density: NUM, visible: BOOL, grams: NUM,
       kcal: NUM, protein: NUM, carbs: NUM, fat: NUM, fiber: NUM, sugar: NUM,
       confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
+      parts: { type: 'array', items: obj({ name: STR, name_en: STR, count: NUM, unit: STR, unit_en: STR, g_each: NUM, kcal: NUM, protein: NUM, carbs: NUM, fat: NUM, fiber: NUM, sugar: NUM }) },
     }) },
   });
   // Claude reads boxes in the pixels of the image; Gemini is trained on boxes normalised to 0–1000.
@@ -123,6 +124,7 @@ For every distinct component (e.g. rice, chicken breast, sauce, broccoli, a slic
 - visible: false for things that are in the meal but cannot be measured (cooking oil or butter it was fried in, dressing soaked in, sugar in a drink); give them a box of zeros, fill 0, height 0, and only your gram estimate.
 - name: a short generic German name as in a nutrition table (e.g. "Reis, gekocht", "Hähnchenbrust, gebraten"); name_en the same in English.
 - confidence: how sure you are about what the item is and how much of it there is.
+- parts: for a composite food that is eaten as one thing but built from distinct ingredients (burger, sandwich, wrap, döner, hot dog, pizza, toast, sushi, a bowl with toppings, a filled roll), work it out bottom-up: list every ingredient once with count × g_each – what you can see (two stacked patties = count 2, three cheese slices = count 3) plus what such a dish normally contains although hidden (sauce, butter, oil). unit: how it is counted in German ("Stück", "Scheibe", "Hälfte", "EL", "Blatt", "Portion"), unit_en in English. Nutrition per 100 g of that ingredient as prepared. Example cheeseburger: bun 1 Stück × 75 g, beef patty 1 Stück × 110 g, cheddar 1 Scheibe × 20 g, burger sauce 1 EL × 15 g, lettuce 2 Blatt × 5 g, tomato 2 Scheibe × 12 g. Then grams of the item is the sum of the parts and its kcal … sugar are the weighted mix per 100 g. For a simple food (rice, a steak, an apple, a glass of water) parts is an empty list. Two burgers on a plate are two items, each with its own box and parts.
 
 Leave out plates, cutlery, packaging and any hand. Do not list the same food twice. Merge garnish under 5 g into the item it lies on.
 
@@ -267,7 +269,74 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     const name = (LANG === 'en' ? it.name_en : it.name) || it.name || it.name_en || t('Zutat');
     const base = baseMatch(it.name, n.kcal);
     const food = base || { id: 'ai:' + norm(it.name).replace(/ /g, '-').slice(0, 40), src: 'ai', name, cat: t('Foto-Schätzung'), n };
+    // A composite food (burger, sandwich …) is counted bottom-up from its ingredients: count × weight each, adjustable
+    // one by one. Its weight is their sum – the geometry of a burger (an airy bun, a box around the lettuce) says little.
+    const parts = (Array.isArray(it.parts) ? it.parts : []).filter(q => q && +q.count > 0 && +q.g_each > 0).map(q => {
+      const qn = { kcal: clamp(q.kcal, 0, 900), p: clamp(q.protein, 0, 100), c: clamp(q.carbs, 0, 100), f: clamp(q.fat, 0, 100), fib: clamp(q.fiber, 0, 100), sug: clamp(q.sugar, 0, 100), salt: 0 };
+      const qname = (LANG === 'en' ? q.name_en : q.name) || q.name || q.name_en || t('Zutat');
+      const qfood = baseMatch(q.name, qn.kcal) || { id: 'ai:' + norm(q.name).replace(/ /g, '-').slice(0, 40), src: 'ai', name: qname, cat: t('Foto-Schätzung'), n: qn };
+      const cnt = Math.round(clamp(q.count, 0.5, 40) * 2) / 2;
+      return { name: qname, unit: String((LANG === 'en' ? q.unit_en : q.unit) || q.unit || '').slice(0, 16), cnt, each: clamp(q.g_each, 0.5, 1500), food: qfood };
+    });
+    if (parts.length >= 2) {
+      const x = { name, box, geo, ai, u: Math.sqrt(0.15 ** 2 + ({ high: 0.05, medium: 0.12, low: 0.25 }[it.confidence] ?? 0.12) ** 2), food, parts, shape: it.shape, conf: it.confidence, on: true };
+      sumParts(x); return x;
+    }
     return { name, box, geo, ai, g: Math.round(g), u, food, shape: it.shape, conf: it.confidence, on: true };
+  }
+  const partG = q => q.cnt * q.each;
+  function sumParts(x) { x.g = Math.round(x.parts.reduce((s, q) => s + partG(q), 0)); }
+  // nutrition of a result row: a composite adds up its ingredients
+  function itemN(x, g = x.g) {
+    if (!x.parts) return nutr(x.food, g);
+    const k = x.g ? g / x.g : 1, out = { kcal: 0, p: 0, c: 0, f: 0 };
+    for (const q of x.parts) { const n = nutr(q.food, partG(q) * k); for (const j in out) out[j] += n[j] || 0; }
+    return out;
+  }
+  function dishFood(x) {
+    const n = Object.fromEntries(NKEYS.map(k => [k, 0]));
+    for (const q of x.parts) { const v = nutr(q.food, partG(q)); for (const k of NKEYS) n[k] += v[k] || 0; }
+    if (x.g) for (const k of NKEYS) n[k] = Math.round(n[k] / x.g * 1000) / 10;
+    return { id: 'ai:' + norm(x.name).replace(/ /g, '-').slice(0, 40), src: 'ai', name: x.name, cat: t('Foto-Schätzung'), n };
+  }
+  const cntTxt = q => de(q.cnt, q.cnt % 1 ? 1 : 0);
+  // the AI names the unit in the singular: "2 Scheiben", "2 slices"
+  const PLURAL_U = { Scheibe: 'Scheiben', 'Hälfte': 'Hälften', Portion: 'Portionen', Kugel: 'Kugeln', Dose: 'Dosen', Flasche: 'Flaschen', Tasse: 'Tassen', Prise: 'Prisen',
+    Zehe: 'Zehen', Rolle: 'Rollen', Ecke: 'Ecken', Spalte: 'Spalten', Handvoll: 'Handvoll', slice: 'slices', piece: 'pieces', leaf: 'leaves', half: 'halves', portion: 'portions',
+    scoop: 'scoops', cup: 'cups', clove: 'cloves', strip: 'strips', roll: 'rolls', wedge: 'wedges', bun: 'buns', patty: 'patties', serving: 'servings', handful: 'handfuls' };
+  const unitN = (u, n) => n > 1 ? PLURAL_U[u] || u : u;
+  const partLabel = (cnt, unit, g) => unit ? `${de(cnt, cnt % 1 ? 1 : 0)} ${unitN(unit, cnt)} (${de(g)} g)` : `${de(g)} g`;
+
+  // ---------- Connection ----------
+  // Is the key accepted and does the provider answer? A model list request: no photo, no quota used. The key works on
+  // its own – no Google or Anthropic sign-in on this device is involved.
+  let pinged = null;   // { at, ok, ms, kind, msg }
+  async function ping(force = false) {
+    if (!force && pinged && Date.now() - pinged.at < 180000) return pinged;
+    const t0 = performance.now(), p = active(), k = key();
+    try {
+      if (p === 'claude') await Promise.race([(async () => { try { await (await client(k)).models.list({ limit: 1 }); } catch (e) { throw claudeError(e); } })(),
+        new Promise((_, rej) => setTimeout(() => rej(fail('timeout')), 15000))]);
+      else await gemFetch('models?pageSize=1', k, null, null, 15000);
+      pinged = { at: Date.now(), ok: true, ms: performance.now() - t0 };
+    } catch (e) { pinged = { at: Date.now(), ok: false, kind: e?.kind || 'net', msg: e?.msg || '' }; }
+    return pinged;
+  }
+  const pingText = (r, ai = aiName()) => r.ok ? t('{ai} ist bereit · antwortet in {s} s', { ai, s: de(r.ms / 1000, 1) })
+    : r.kind === 'auth' ? t('Der Schlüssel wird nicht mehr angenommen – bitte neu verbinden.')
+    : r.kind === 'timeout' ? t('{ai} antwortet gerade nicht – die Server sind wohl ausgelastet.', { ai })
+    : r.kind === 'net' ? t('Keine Verbindung zu {ai}. Bist du online?', { ai }) : errText(r, ai);
+  const LAST = 'fitscan-ms-last';
+  const lastRun = r => { try { localStorage.setItem(LAST, JSON.stringify({ ...r, at: Date.now() })); } catch {} };
+  const lastText = () => { let r; try { r = JSON.parse(localStorage.getItem(LAST)); } catch {} if (!r?.at) return '';
+    const ago = relTime(r.at);
+    return r.ok ? t('Letztes Foto {ago}: fertig nach {s} s · {m}', { ago, s: r.s, m: r.model }) : t('Letztes Foto {ago}: ohne Ergebnis nach {s} s', { ago, s: r.s }); };
+  // the status line on the capture screen and in the settings: checking … → ready / the problem
+  function connLine(box, force = false) {
+    if (!box) return;
+    const show = r => { box.className = 'ms-conn ' + (r ? (r.ok ? 'ok' : 'bad') : 'wait'); $('span', box).textContent = r ? pingText(r) : t('Verbindung zu {ai} wird geprüft …', { ai: aiName() }); };
+    show(!force && pinged && Date.now() - pinged.at < 180000 ? pinged : null);
+    ping(force).then(r => box.isConnected && show(r));
   }
 
   // ---------- Flow ----------
@@ -278,6 +347,7 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     const m = meal || mealDefault(), ai = aiName();
     handModel().catch(() => {}); if (active() === 'claude') sdk().catch(() => {});   // load while the user aims the camera
     openSheet(`${sheetHead(t('Mahlzeit fotografieren'), mealName(m))}
+      <button class="ms-conn wait" id="msConn"><i></i><span></span></button>
       ${artHtml()}
       <h2 class="wz-title">${t('Einfach von oben fotografieren')}</h2>
       <ol class="ms-tips"><li>${t('Den ganzen Teller von oben ins Bild nehmen')}</li><li>${t('{ai} erkennt jede Zutat und schätzt die Menge', { ai })}</li><li>${t('Du prüfst kurz und trägst alles mit einem Tipp ein')}</li></ol>
@@ -285,6 +355,7 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
         <label class="btn block secondary">${I('image')}${t('Aus Fotos wählen')}<input type="file" accept="image/*" hidden class="msFile"></label></div>
       <div class="ms-tip">${I('zap')}<span><b>${t('Noch genauer:')}</b> ${t('Leg eine Hand flach neben den Teller. FitScan misst sie und weiß dann, wie groß alles ist. Ohne Hand schätzt {ai} das über Teller und Besteck.', { ai })}</span></div>`, sh => {
       $$('.msFile', sh).forEach(i => i.onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) { closeSheet(); analyze(f, { date, meal: m }); } });
+      const box = $('#msConn', sh); connLine(box); box.onclick = () => pinged && !pinged.ok && pinged.kind === 'auth' ? settingsSheet() : connLine(box, true);
     });
   }
 
@@ -323,7 +394,7 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     const onModel = m => { who = t('{m} springt ein', { m }); li2.textContent = who; };
     let out;
     try { out = await ask(cv, hand, signal, onModel); }
-    catch (e) { if (signal.aborted) return; return failed(errText(e, ai), ['timeout', 'net', 'http', 'cut', 'rate', 'quota'].includes(e.kind)); }
+    catch (e) { if (signal.aborted) return; lastRun({ ok: false, s: Math.round((Date.now() - t0) / 1000), kind: e.kind || 'net' }); pinged = null; return failed(errText(e, ai), ['timeout', 'net', 'http', 'cut', 'rate', 'quota'].includes(e.kind)); }
     finally { clearInterval(tick); }
     if (!out.is_food || !out.items?.length) { step(2, 'bad'); return failed(out.note || t('Auf dem Foto ist kein Essen zu erkennen.')); }
     step(2, 'ok', t('{n} Zutaten erkannt', { n: out.items.length }));
@@ -331,7 +402,8 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     step(3, 'run');
     const ppc = hand?.ppc || clamp(out.px_per_cm, 0, 500), src = hand ? 'hand' : ppc ? 'plate' : null;
     const items = out.items.map(it => measure(it, W, H, ppc, src)).filter(x => x.g >= 1);
-    st = { W, H, img: img.src, hand, ppc, src, items, date, meal, ai, model: out.model || '', dish: (LANG === 'en' ? out.dish_en : out.dish) || out.dish || '', note: out.note || '', cents: out.cents };
+    st = { W, H, img: img.src, hand, ppc, src, items, date, meal, ai, model: out.model || '', dish: (LANG === 'en' ? out.dish_en : out.dish) || out.dish || '', note: out.note || '', cents: out.cents, whole: localStorage.getItem('fitscan-ms-whole') === '1', open: new Set(items.map((x, i) => x.parts ? i : -1).filter(i => i >= 0)) };
+    lastRun({ ok: true, s: Math.round((Date.now() - t0) / 1000), model: out.model || ai });
     ov.insertAdjacentHTML('beforeend', boxesSvg(items, W));
     step(3, 'ok'); el.classList.remove('think'); el.classList.add('done');
     setTimeout(() => { el.remove(); resultSheet(); }, 900);
@@ -341,10 +413,10 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     switch (e?.kind) {
       case 'refusal': return t('{ai} hat dieses Foto nicht ausgewertet. Versuch es mit einem anderen Foto.', { ai });
       case 'cut': return t('Die Antwort von {ai} war unvollständig. Bitte noch einmal versuchen.', { ai });
-      case 'auth': return t('Dein {ai}-Schlüssel funktioniert nicht mehr. Verbinde FitScan unter Profil › KI-Fotoanalyse neu.', { ai });
+      case 'auth': return t('Dein {ai}-Schlüssel funktioniert nicht mehr. Verbinde FitScan unter Profil › Einstellungen › KI-Fotoanalyse neu.', { ai });
       case 'rate': return t('Zu viele Anfragen in kurzer Zeit. Warte einen Moment und versuch es noch einmal.');
       case 'quota': return t('Die kostenlosen Anfragen sind gerade aufgebraucht. Versuch es in einer Minute noch einmal – ist das Tageskontingent leer, geht es morgen früh wieder.');
-      case 'credit': return t('Dein Claude-Konto hat kein Guthaben. Kostenlos geht es mit Google Gemini – unter Profil › KI-Fotoanalyse.');
+      case 'credit': return t('Dein Claude-Konto hat kein Guthaben. Kostenlos geht es mit Google Gemini – unter Profil › Einstellungen › KI-Fotoanalyse.');
       case 'bad': case 'model': return t('{ai} meldet: {m}', { ai, m: e.msg || e.message });
       case 'http': return t('{ai} ist gerade nicht erreichbar ({s}). Bitte gleich noch einmal versuchen.', { ai, s: e.status || '–' });
       case 'timeout': return t('{ai} hat nicht rechtzeitig geantwortet – die Server sind wohl gerade ausgelastet. Versuch es gleich noch einmal.', { ai });
@@ -355,10 +427,11 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
   // ---------- Result ----------
   function totals() {
     const on = st.items.filter(x => x.on), tot = { kcal: 0, p: 0, c: 0, f: 0 }; let v = 0;
-    for (const x of on) { const n = nutr(x.food, x.g); for (const k in tot) tot[k] += n[k]; v += (n.kcal * x.u) ** 2; }
+    for (const x of on) { const n = itemN(x); for (const k in tot) tot[k] += n[k]; v += (n.kcal * x.u) ** 2; }
     return { ...tot, sd: Math.sqrt(v), n: on.length };
   }
-  const calc = x => (st.ai ||= aiName(), x.geo)
+  const calc = x => x.parts ? x.parts.filter(q => q.cnt > 0).map(q => `${cntTxt(q)}× ${esc(q.name)}`).join(' · ')
+    : (st.ai ||= aiName(), x.geo)
     ? t('{a} cm² × {h} cm ({s}) × {r} g/ml = {g} g · {ai} {c} g', { a: de(x.geo.area, 0), h: de(x.geo.h, 1), s: t(SHAPE_L[x.shape] || x.shape), r: de(x.geo.rho, 2), g: de(x.geo.g, 0), ai: st.ai, c: de(x.ai, 0) })
     : x.box ? t('{ai} schätzt {c} g', { ai: st.ai, c: de(x.ai, 0) }) : t('Nicht sichtbar · {ai} schätzt {c} g', { ai: st.ai, c: de(x.ai, 0) });
   function resultSheet() {
@@ -370,24 +443,52 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
         <div class="ms-mac">${MACROS.map(([k, l]) => `<span><i style="background:var(--${k})"></i>${t(l)} <b>${r0(tt[k])} g</b></span>`).join('')}</div></div>
       <div class="ms-meta"><span class="pill${st.src === 'hand' ? ' good' : ''}">${scale}</span>${cost ? `<span class="pill">${esc(cost)}</span>` : ''}</div>
       ${st.note ? `<p class="hint">${esc(st.note)}</p>` : ''}
-      <div class="card list">${st.items.map((x, i) => `<div class="row-item ms-it${x.on ? '' : ' off'}" data-i="${i}">
+      <div class="card list">${st.items.map((x, i) => {
+        const open = x.parts && st.open.has(i);
+        const head = `<div class="row-item ms-it${x.on ? '' : ' off'}${x.parts ? ' ms-comp' : ''}" data-i="${i}">
         <span class="ms-num" style="background:${COLORS[i % COLORS.length]}">${i + 1}</span>
-        <span class="grow"><span class="nm">${esc(x.name)}</span><span class="sub">${calc(x)}</span></span>
-        <button class="ms-g" data-g="${i}">${de(x.g)} g</button><span class="ms-kc">${de(nutr(x.food, x.g).kcal)}<small> kcal</small></span>
-        <button class="icon-plain ms-rm" data-rm="${i}" aria-label="${x.on ? t('Entfernen') : t('Wieder aufnehmen')}">${I(x.on ? 'x' : 'undo')}</button></div>`).join('')}</div>
-      <p class="hint">${t('Tippe auf eine Menge, um sie zu ändern. Jede Zutat landet einzeln im Tagebuch.')}</p>
+        <span class="grow"${x.parts ? ` data-x="${i}" role="button" aria-expanded="${open}"` : ''}><span class="nm">${esc(x.name)}${x.parts ? `<span class="ms-chev${open ? ' up' : ''}">${I('chevR')}</span>` : ''}</span><span class="sub">${open && x.on ? t('{n} Zutaten', { n: x.parts.length }) : calc(x)}</span></span>
+        <button class="ms-g" data-g="${i}">${de(x.g)} g</button><span class="ms-kc">${de(itemN(x).kcal)}<small> kcal</small></span>
+        <button class="icon-plain ms-rm" data-rm="${i}" aria-label="${x.on ? t('Entfernen') : t('Wieder aufnehmen')}">${I(x.on ? 'x' : 'undo')}</button></div>`;
+        if (!open || !x.on) return head;
+        // the ingredients, bottom-up: − count + · weight (tap to type it) · kcal
+        return head + `<div class="ms-parts">${x.parts.map((q, j) => `<div class="ms-pt${q.cnt ? '' : ' off'}">
+          <span class="grow"><span class="nm">${esc(q.name)}</span><span class="sub">${q.unit ? `${cntTxt(q)} ${esc(unitN(q.unit, q.cnt))} × ` : `${cntTxt(q)} × `}${de(q.each, q.each < 10 ? 1 : 0)} g</span></span>
+          <span class="ms-step"><button data-pm="${i}:${j}:-1" aria-label="${t('Weniger')}">${I('minus')}</button><b>${cntTxt(q)}</b><button data-pm="${i}:${j}:1" aria-label="${t('Mehr')}">${I('plus')}</button></span>
+          <button class="ms-g" data-pg="${i}:${j}">${de(partG(q))} g</button><span class="ms-kc">${de(nutr(q.food, partG(q)).kcal)}</span></div>`).join('')}</div>`;
+      }).join('')}</div>
+      ${st.items.some(x => x.parts) ? `<div class="ms-how"><span>${t('Gerichte eintragen als')}</span>${seg('msHow', [['parts', t('Einzelne Zutaten')], ['whole', t('Ganzes Gericht')]], st.whole ? 'whole' : 'parts', 'sm')}</div>
+      <p class="hint">${st.whole ? t('Gerichte wie Burger landen als ein Eintrag im Tagebuch, mit den Werten der Zutaten oben. Andere Lebensmittel einzeln.')
+        : t('Gerichte wie Burger sind in ihre Zutaten zerlegt: Stück mit − und + ändern, Gewicht antippen. Jede Zutat landet einzeln im Tagebuch.')}</p>`
+        : `<p class="hint">${t('Tippe auf eine Menge, um sie zu ändern. Jede Zutat landet einzeln im Tagebuch.')}</p>`}
       ${seg('msMeal', MEALS.map(([k]) => [k, mealName(k)]), st.meal, 'sm ms-meals')}
       <div class="stack"><button class="btn block big" id="msAdd"${tt.n ? '' : ' disabled'}>${t('{n} kcal eintragen', { n: de(tt.kcal) })}</button></div>`, sh => {
       bindSeg(sh, 'msMeal', m => { st.meal = m; });
+      if ($('#msHow', sh)) bindSeg(sh, 'msHow', k => { st.whole = k === 'whole'; try { localStorage.setItem('fitscan-ms-whole', st.whole ? '1' : ''); } catch {} resultSheet(); });
       $$('[data-g]', sh).forEach(b => b.onclick = () => { const x = st.items[+b.dataset.g];
-        numPad({ title: x.name, value: x.g, unit: 'g', step: 10, min: 1, max: 3000, digits: 4, info: v => `${de(nutr(x.food, v).kcal)} kcal`,
-          onDone: v => { x.g = v; x.u = Math.min(x.u, 0.1); x.on = true; resultSheet(); } }); });
+        numPad({ title: x.name, value: x.g, unit: 'g', step: 10, min: 1, max: 3000, digits: 4, info: v => `${de(itemN(x, v).kcal)} kcal`,
+          onDone: v => { if (x.parts) { const k = x.g ? v / x.g : 1; x.parts.forEach(q => q.each *= k); sumParts(x); } else x.g = v; x.u = Math.min(x.u, 0.1); x.on = true; resultSheet(); } }); });
+      $$('[data-x]', sh).forEach(b => b.onclick = () => { const i = +b.dataset.x; st.open.has(i) ? st.open.delete(i) : st.open.add(i); resultSheet(); });
+      $$('[data-pm]', sh).forEach(b => b.onclick = () => { const [i, j, d] = b.dataset.pm.split(':').map(Number), x = st.items[i], q = x.parts[j];
+        q.cnt = Math.max(0, q.cnt % 1 ? (d > 0 ? Math.ceil(q.cnt) : Math.floor(q.cnt)) : q.cnt + d); sumParts(x); x.u = Math.min(x.u, 0.1); resultSheet(); });
+      $$('[data-pg]', sh).forEach(b => b.onclick = () => { const [i, j] = b.dataset.pg.split(':').map(Number), x = st.items[i], q = x.parts[j];
+        numPad({ title: q.name, value: partG(q), unit: 'g', step: 5, min: 0, max: 2000, digits: 4, info: v => `${de(nutr(q.food, v).kcal)} kcal`,
+          onDone: v => { if (!v) q.cnt = 0; else { q.cnt ||= 1; q.each = v / q.cnt; } sumParts(x); x.u = Math.min(x.u, 0.1); resultSheet(); } }); });
       $$('[data-rm]', sh).forEach(b => b.onclick = () => { const x = st.items[+b.dataset.rm]; x.on = !x.on; resultSheet(); });
       $('#msAdd', sh).onclick = add;
     }, { keepScroll: true });
   }
   function add() {
-    const { date, meal } = st, added = st.items.filter(x => x.on).map(x => addEntry(x.food, x.g, `${de(x.g)} g`, meal, date, { ai: 1 }));
+    const { date, meal } = st, rows = [];
+    for (const x of st.items.filter(x => x.on && x.g > 0)) {
+      if (!x.parts) { rows.push({ food: x.food, g: x.g, cnt: 0, unit: '' }); continue; }
+      if (st.whole) { rows.push({ food: dishFood(x), g: x.g, cnt: 0, unit: '' }); continue; }
+      for (const q of x.parts.filter(q => q.cnt > 0)) {
+        const same = rows.find(r => r.food.id === q.food.id && r.unit === q.unit && r.part);
+        if (same) { same.g += partG(q); same.cnt += q.cnt; } else rows.push({ food: q.food, g: partG(q), cnt: q.cnt, unit: q.unit, part: true });
+      }
+    }
+    const added = rows.map(r => { const g = Math.round(r.g); return addEntry(r.food, g, r.part ? partLabel(r.cnt, r.unit, g) : `${de(g)} g`, meal, date, { ai: 1 }); });
     const kcal = added.reduce((s, e) => s + nutr(e.food, e.g).kcal, 0);
     closeSheet(); go('diary', { date });
     undoable(t('{n} kcal zu {m} hinzugefügt', { n: de(kcal), m: mealName(meal) }), () => { S.entries[date] = (S.entries[date] || []).filter(e => !added.includes(e)); save(); rerender(); });
@@ -493,14 +594,14 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
         const q = v.startsWith('sk-ant-') ? 'claude' : p === 'claude' && looksLike('gemini', v) ? 'gemini' : p, qa = PROV[q].name;
         if (!looksLike(q, v)) return msg(q === 'claude' ? t('Das sieht nicht wie ein Claude-Schlüssel aus (er beginnt mit sk-ant-).') : t('Das sieht nicht wie ein API-Schlüssel aus. Bitte neu kopieren.'), 'bad');
         busy = true; msg(t('Wird geprüft …'));
-        try { if (q === 'claude') { try { await (await client(v)).models.list({ limit: 1 }); } catch (e) { throw claudeError(e); } } else await gemFetch('models?pageSize=1', v); }
+        try { if (q === 'claude') { try { await (await client(v)).models.list({ limit: 1 }); } catch (e) { throw claudeError(e); } } else await gemFetch('models?pageSize=1', v); pinged = null; }
         catch (e) {
           busy = false;
           return msg(e?.kind === 'auth' ? t('Dieser Schlüssel wird nicht angenommen. Bitte neu kopieren.') + (e.msg ? ` (${e.msg})` : '')
             : e?.kind === 'net' || !e?.kind ? t('Keine Verbindung zu {ai}. Bist du online?', { ai: qa }) : t('{ai} meldet: {m}', { ai: qa, m: e.msg || e.status || e.message }), 'bad');
         }
         setKey(q, v); msg(t('Verbunden'), 'ok'); inp.value = '';
-        setTimeout(() => { busy = false; if (next) next(); else { closeSheet(); toast(t('Mit {ai} verbunden', { ai: qa })); if (ui.tab === 'profile') rerender(); } }, 700);
+        setTimeout(() => { busy = false; if (next) next(); else { closeSheet(); toast(t('Mit {ai} verbunden', { ai: qa })); if (ui.tab === 'profile' || ui.tab === 'settings') rerender(); } }, 700);
       };
       $('#msPaste', sh).onclick = async () => {
         try { const v = await navigator.clipboard.readText(); inp.value = v.trim(); tryKey(v); }
@@ -516,7 +617,10 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     const p = active(), P = PROV[p], k = key(), ai = P.name;
     const row = (href, ic, nm, sub, id = '') => `<${href ? `a href="${href}" target="_blank" rel="noopener"` : `button${id ? ` id="${id}"` : ''}`} class="row-item nav"><span class="row-ic">${I(ic)}</span><span class="grow"><span class="nm">${nm}</span><span class="sub">${sub}</span></span>${I('chevR', 'chev')}</${href ? 'a' : 'button'}>`;
     openSheet(`${sheetHead(t('KI-Fotoanalyse'), t('Mit {ai} verbunden', { ai }))}
+      <button class="ms-conn wait" id="msConn"><i></i><span></span></button>
+      ${lastText() ? `<p class="hint ms-last">${esc(lastText())}</p>` : ''}
       <div class="card list"><div class="row-item"><span class="row-ic">${I('check')}</span><span class="grow"><span class="nm">${t('Schlüssel')}</span><span class="sub">${esc(k.slice(0, 8))}…${esc(k.slice(-4))}</span></span></div>
+        <button class="row-item nav" id="msPing"><span class="row-ic">${I('repeat')}</span><span class="grow"><span class="nm">${t('Verbindung prüfen')}</span><span class="sub">${t('Fragt kurz bei {ai} nach – kostet kein Foto aus dem Kontingent', { ai })}</span></span></button>
         ${p === 'gemini' ? row(P.usageUrl, 'chart', t('Kontingent ansehen'), t('Wie viele Fotos heute noch kostenlos gehen – in Google AI Studio'))
           : row(P.usageUrl, 'chart', t('Verbrauch ansehen'), t('Kosten in deinem Claude-Konto')) + row(CREDITS_URL, 'star', t('Guthaben aus dem Abo'), t('Max, Ultra und Team: monatliches API-Guthaben verknüpfen'))
             + row('', 'sparkle', t('Kostenlos mit Google Gemini'), t('Zu Gemini wechseln – ohne Kosten'), 'msGem')}</div>
@@ -524,9 +628,10 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
         : t('Fotos gehen direkt an Claude, erscheinen nicht in deinen Chats und werden nach spätestens 30 Tagen gelöscht. FitScan speichert kein Foto.')}</p>
       <div class="card list"><button class="row-item danger-row" id="msOff">${t('Verbindung trennen')}</button></div>`, sh => {
       if ($('#msGem', sh)) $('#msGem', sh).onclick = () => connectSheet(null, 0, 'gemini');
-      $('#msOff', sh).onclick = () => { for (const q in PROV) localStorage.removeItem(PROV[q].key); closeSheet(); toast(t('Verbindung getrennt')); if (ui.tab === 'profile') rerender(); };
+      connLine($('#msConn', sh)); $('#msConn', sh).onclick = $('#msPing', sh).onclick = () => connLine($('#msConn', sh), true);
+      $('#msOff', sh).onclick = () => { for (const q in PROV) localStorage.removeItem(PROV[q].key); closeSheet(); toast(t('Verbindung getrennt')); if (ui.tab === 'profile' || ui.tab === 'settings') rerender(); };
     });
   }
 
-  return { start, connected, status, connectSheet, settingsSheet, vision, errText, provider: active, name: () => aiName(), _measure: measure, _findHand: findHand, _handRef: handRef, _set: s => { st = s; resultSheet(); }, _gem: gemFetch };
+  return { start, connected, status, connectSheet, settingsSheet, vision, errText, provider: active, name: () => aiName(), _measure: measure, _findHand: findHand, _handRef: handRef, _set: s => { st = s; resultSheet(); }, _gem: gemFetch, _ping: ping };
 })();

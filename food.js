@@ -205,17 +205,18 @@ function aiFoodLookup(q) {
 }
 
 // ---------- Meal bar ----------
-// While adding to a meal: name, entries and kcal so far at the bottom. Tapping it opens the meal, "Fertig" goes to the diary.
+// While adding to a meal: name, entries and kcal so far at the bottom – also while it is still empty, so there is always
+// a way back. Tapping it opens the meal; "Fertig" goes back to where the list was opened: the meal view or the diary.
 function mealBar() {
   const meal = ui.targetMeal || mealDefault(), d = ui.date, es = (S.entries[d] || []).filter(e => e.meal === meal);
-  if (multi || ui.tab !== 'library' || !es.length) { $('#mealBar')?.remove(); return document.body.classList.toggle('has-bar', multi && ui.tab === 'library'); }
+  if (multi || ui.tab !== 'library') { $('#mealBar')?.remove(); return document.body.classList.toggle('has-bar', multi && ui.tab === 'library'); }
   const bar = $('#mealBar') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'mealBar', className: 'multibar meal-bar' }));
   const kc = es.reduce((a, e) => a + nutr(e.food, e.g).kcal, 0);
-  bar.innerHTML = `<button class="mb-main" id="mbOpen"><b>${mealName(meal)}</b><span>${de(kc)} kcal · ${t(es.length === 1 ? '1 Eintrag' : '{n} Einträge', { n: es.length })}</span>${I('chevR', 'chev')}</button>
+  bar.innerHTML = `<button class="mb-main" id="mbOpen"><b>${mealName(meal)}</b><span>${es.length ? `${de(kc)} kcal · ${t(es.length === 1 ? '1 Eintrag' : '{n} Einträge', { n: es.length })}` : t('Noch nichts eingetragen')}</span>${I('chevR', 'chev')}</button>
     <button class="btn sm" id="mbDone">${t('Fertig')}</button>`;
   document.body.classList.add('has-bar');
   $('#mbOpen').onclick = () => mealSheet(d, meal);
-  $('#mbDone').onclick = () => { ui.targetMeal = null; go('diary', { date: d }); };
+  $('#mbDone').onclick = () => { const back = ui.libFrom === 'meal'; ui.targetMeal = null; ui.libFrom = null; go('diary', { date: d }); if (back) mealSheet(d, meal); };
 }
 
 // ---------- Multi-select ----------

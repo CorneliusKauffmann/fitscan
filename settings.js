@@ -6,9 +6,12 @@ const profileSummary = p => [p.name, t(p.sex === 'm' ? 'Männlich' : 'Weiblich')
 const switchRow = (id, title, on, sub = '') => `<label class="row-item"><span class="grow"><span class="nm">${title}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</span><input type="checkbox" class="switch" id="${id}" ${on ? 'checked' : ''}></label>`;
 const inputRow = (id, title, val, unit) => `<label class="row-item"><span class="grow nm">${title}</span><span class="inline-in"><input id="${id}" type="text" inputmode="numeric" autocomplete="off" value="${val}"><em>${unit}</em></span></label>`;
 
+// Profile: you and your goals. Everything about the app itself – data, backup, AI, scanner, diary options, look – is on
+// its own page, Settings, reached from the gear at the top or the row at the bottom.
 function renderProfile(v) {
-  const p = S.profile, g = S.goals, st = S.settings, lc = S.checkins.at(-1);
+  const p = S.profile, g = S.goals, lc = S.checkins.at(-1), bk = !backupOk();
   if (p?.name) $('#pageTitle').textContent = p.name;
+  gearBtn(bk);
   v.innerHTML = `${profileCard()}
   <section class="card plan-card"><span class="sub">${t('Dein Tagesziel')}</span><div class="plan-k"><b>${de(g.kcal)}</b> kcal</div>
     <div class="legend">${MACROS.map(([k, l]) => `<span><i class="dot" style="background:var(--${k})"></i>${t(l)} <b>${g[k]} g</b></span>`).join('')}</div>
@@ -19,31 +22,46 @@ function renderProfile(v) {
     ${navRow('pGoals', 'target', t('Tagesziele anpassen'), t('Kalorien und Makros manuell festlegen'))}
     ${navRow('pCheckin', 'calendar', t('Wöchentlicher Check-in'), checkinDue() ? t('Fällig') : lc ? t('Zuletzt {d}', { d: fmtDate(lc.date) }) : t('Ziel an echten Verbrauch anpassen'))}</div>
 
-  <div class="sec"><h4>${t('Deine Daten')}</h4></div>
-  ${dataCards(st)}
-
-  <div class="sec"><h4>${t('Tagebuch')}</h4></div>
-  <div class="card list">${switchRow('sWater', t('Wasser-Tracker'), st.showWater)}${inputRow('sWG', t('Wasserziel'), st.waterGoal, 'ml')}${inputRow('sGl', t('Glasgröße'), st.glass, 'ml')}
-    ${switchRow('sFast', t('Intervallfasten'), st.showFasting, t('Fasten-Timer im Tagebuch anzeigen'))}</div>
-
-  <div class="sec"><h4>${t('Scanner')}</h4></div>
-  <div class="card list">${switchRow('sBeep', t('Ton beim Scannen'), st.beep)}${switchRow('sCont', t('Serienscan'), st.continuousScan, t('Produkte direkt hinzufügen, Kamera bleibt offen'))}
-    ${navRow('sPhoto', 'camera', t('KI-Fotoanalyse'), MS.status())}</div>
-
-  <div class="sec"><h4>${t('Darstellung')}</h4></div>
-  <div class="card list"><div class="row-item"><span class="grow nm">${t('Design')}</span>${seg('sTheme', [['light', t('Hell')], ['dark', t('Dunkel')], ['system', t('Auto')]], st.theme, 'sm')}</div>
-    <div class="row-item"><span class="grow nm">${t('Sprache')}</span>${seg('sLang', [['de', 'Deutsch'], ['en', 'English']], LANG, 'sm')}</div></div>
-
-  <div class="sec"><h4>${t('Mehr')}</h4></div>
-  <div class="card list">${navRow('exCsvBtn', 'file', t('Als Tabelle exportieren'), t('Tagebuch oder Körperdaten als CSV'))}
-    ${navRow('demo', 'flask', t('Demo-Daten laden'), t('Sechs Wochen Beispieldaten'))}${navRow('sOnb', 'compass', t('Einrichtung erneut starten'))}</div>
-  <div class="card list"><button class="row-item danger-row" id="wipe">${t('Alle Daten löschen')}</button></div>
-  <p class="foot">${t('Alles bleibt auf diesem Gerät – kein Konto, keine Cloud, keine Paywall.')}<br>${t('{p} Produkte offline · {b} Lebensmittel & Gerichte eingebaut', { p: Object.keys(S.products).length, b: BASE_FOODS.length + CHAIN_FOODS.length })} · <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a><br>${t('Version {v}', { v: APP_VERSION })}</p>`;
+  <div class="card list set-entry">${navRow('pSettings', 'settings', t('Einstellungen'), bk ? `<span class="warn-t">${t('Backup braucht dich')}</span>` : t('Daten & Backup · KI-Fotoanalyse · Tagebuch · Darstellung'))}</div>`;
 
   bindProfileCard(v);
   $('#pProfile').onclick = () => S.profile ? profileSheet() : onboarding(1);
   $('#pGoals').onclick = goalsSheet;
   $('#pCheckin').onclick = checkinSheet;
+  $('#pSettings').onclick = () => go('settings');
+}
+// is the backup fine – on in Google Drive, or the last file recent enough?
+const backupOk = () => { if (GD.available() && GD.connected()) { const g = GD.info(); return g.on && !g.needsLogin && !g.clash; } return !!backupState().ok; };
+function gearBtn(dot) {
+  const b = Object.assign(document.createElement('button'), { className: 'top-btn icon gear', innerHTML: I('settings') + (dot ? '<i class="dot-warn"></i>' : '') });
+  b.setAttribute('aria-label', t('Einstellungen')); b.onclick = () => go('settings'); $('#topActions').appendChild(b);
+}
+
+// Settings: a page under Profile ("‹ Profil" above the title, the Profile tab stays marked).
+function renderSettings(v) {
+  const st = S.settings;
+  $('#pageSub').innerHTML = `<button class="back-link" id="setBack">${I('chevL')}${t('Profil')}</button>`;
+  v.innerHTML = `<div class="sec"><h4>${t('Daten & Backup')}</h4></div>
+  ${dataCards(st)}
+
+  <div class="sec"><h4>${t('KI & Scanner')}</h4></div>
+  <div class="card list">${navRow('sPhoto', 'camera', t('KI-Fotoanalyse'), MS.status())}
+    ${switchRow('sBeep', t('Ton beim Scannen'), st.beep)}${switchRow('sCont', t('Serienscan'), st.continuousScan, t('Produkte direkt hinzufügen, Kamera bleibt offen'))}</div>
+
+  <div class="sec"><h4>${t('Tagebuch')}</h4></div>
+  <div class="card list">${switchRow('sWater', t('Wasser-Tracker'), st.showWater)}${inputRow('sWG', t('Wasserziel'), st.waterGoal, 'ml')}${inputRow('sGl', t('Glasgröße'), st.glass, 'ml')}
+    ${switchRow('sFast', t('Intervallfasten'), st.showFasting, t('Fasten-Timer im Tagebuch anzeigen'))}</div>
+
+  <div class="sec"><h4>${t('Darstellung')}</h4></div>
+  <div class="card list"><div class="row-item"><span class="grow nm">${t('Design')}</span>${seg('sTheme', [['light', t('Hell')], ['dark', t('Dunkel')], ['system', t('Auto')]], st.theme, 'sm')}</div>
+    <div class="row-item"><span class="grow nm">${t('Sprache')}</span>${seg('sLang', [['de', 'Deutsch'], ['en', 'English']], LANG, 'sm')}</div></div>
+
+  <div class="sec"><h4>${t('Hilfe & Extras')}</h4></div>
+  <div class="card list">${navRow('sOnb', 'compass', t('Einrichtung erneut starten'))}${navRow('demo', 'flask', t('Demo-Daten laden'), t('Sechs Wochen Beispieldaten'))}</div>
+  <div class="card list"><button class="row-item danger-row" id="wipe">${t('Alle Daten löschen')}</button></div>
+  <p class="foot">${t('Alles bleibt auf diesem Gerät – kein Konto, keine Cloud, keine Paywall.')}<br>${t('{p} Produkte offline · {b} Lebensmittel & Gerichte eingebaut', { p: Object.keys(S.products).length, b: BASE_FOODS.length + CHAIN_FOODS.length })} · <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a><br>${t('Version {v}', { v: APP_VERSION })}</p>`;
+
+  $('#setBack').onclick = () => go('profile');
   $('#sPhoto').onclick = () => MS.settingsSheet();
   const sv = () => {
     st.showWater = $('#sWater').checked; st.showFasting = $('#sFast').checked; st.beep = $('#sBeep').checked; st.continuousScan = $('#sCont').checked;
@@ -68,7 +86,7 @@ function renderProfile(v) {
   $('#sOnb').onclick = () => onboarding(0, S.profile ? { ...S.profile } : null);
   $('#wipe').onclick = async () => {
     if (!await confirmSheet({ title: t('Alle Daten löschen?'), text: t('Tagebuch, Gewicht, eigene Lebensmittel und Einstellungen werden von diesem Gerät entfernt. Das kann nicht rückgängig gemacht werden.'), ok: t('Alle Daten löschen'), danger: true })) return;
-    const { theme, lang } = S.settings; S = sanitize({}); Object.assign(S.settings, { theme, lang }); save(); ui.date = today(); render(); toast(t('Alle Daten gelöscht'));
+    const { theme, lang } = S.settings; S = sanitize({}); Object.assign(S.settings, { theme, lang }); save(); ui.date = today(); go('profile'); toast(t('Alle Daten gelöscht'));
   };
 }
 
@@ -80,7 +98,7 @@ function dataCards(st) {
   return `${GD.available() ? driveCard() : fileCard()}
   <button class="card imp-card" id="imOtherBtn"><span class="imp-art" aria-hidden="true"><span class="imp-app">${I('utensils')}</span>${I('chevR', 'imp-arr')}<img src="icons/icon-192.png" alt=""></span>
     <span class="grow"><b>${t('Von einer anderen App umziehen')}</b><span class="sub">${p ? importResumeText(p) : t('MyFitnessPal, Apple Health, Withings, Fitbit oder CSV – dein Verlauf kommt mit')}</span></span>${I('chevR', 'chev')}</button>
-  <div class="card list">${navRow('dClean', 'trash', t('Einträge löschen'), t('Alte oder falsche Tage entfernen'))}</div>`;
+  <div class="card list">${navRow('exCsvBtn', 'file', t('Als Tabelle exportieren'), t('Tagebuch oder Körperdaten als CSV'))}${navRow('dClean', 'trash', t('Einträge löschen'), t('Alte oder falsche Tage entfernen'))}</div>`;
 }
 
 // Deleting old days: a period and what goes. Meals logged here are on, weight is off – a weight history imported
@@ -272,7 +290,7 @@ function driveConnectSheet() {
     ${guideList([
       [t('„Mit Google verbinden“ tippen'), t('Google fragt nach deinem Konto – zum Beispiel dasselbe wie für Gemini.')],
       [t('Zugriff erlauben'), t('FitScan darf nur seine eigene Backup-Datei anlegen und lesen – nichts anderes in deinem Drive.')],
-      [t('Fertig'), t('Ab jetzt sichert FitScan jede Änderung von selbst. Ausschalten kannst du es jederzeit im Profil.')]])}
+      [t('Fertig'), t('Ab jetzt sichert FitScan jede Änderung von selbst. Ausschalten kannst du es jederzeit unter Profil › Einstellungen.')]])}
     <div class="stack"><button class="btn block big" id="gdConnect">${I('cloud')}${t('Mit Google verbinden')}</button>
       <button class="btn plain block" id="gdFile">${t('Lieber als Datei in iCloud Drive sichern')}</button></div>
     <p class="hint">${t('Die Datei {n} liegt in deinem Google Drive im Ordner „FitScan“. Auch auf einem neuen Handy holst du dort alles zurück.', { n: BACKUP_NAME })}</p>`, sh => {

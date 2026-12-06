@@ -794,7 +794,8 @@ a.btn { text-decoration: none; }
 .pa-dots i:nth-child(2) { animation-delay: .9s; } .pa-dots i:nth-child(3) { animation-delay: 1.8s; }
 @keyframes paDot { 0%, 20% { background: rgba(255,255,255,.3); } 25%, 85% { background: #4ade80; } 100% { background: rgba(255,255,255,.3); } }
 @media (prefers-reduced-motion: reduce) { .pc-art * { animation: none !important; opacity: 1 !important; } .pa-fly { display: none; } .pa-qr:not(.q1) { display: none; } }
-.pc-url.pc-url-big { display: block; margin: 0 4px; padding: 12px 14px; font-size: 16px; text-align: center; }
+/* the address on one line: the font shrinks with the screen width and the address length (bold iOS type ≈ 0.53 em per character, a little room kept) */
+.pc-url.pc-url-big { display: block; margin: 0 4px; padding: 12px 10px; font-size: min(16px, calc((100vw - 76px) / (var(--n, 44) * 0.56))); letter-spacing: -.01em; text-align: center; white-space: nowrap; word-break: normal; overflow: hidden; text-overflow: ellipsis; }
 .pc-url { display: inline-block; margin-top: 6px; padding: 8px 12px; border-radius: 12px; background: var(--acc-soft); color: var(--acc); font-weight: 700; font-size: 15px; word-break: break-all; user-select: all; -webkit-user-select: all; }
 .qr-frame { position: absolute; z-index: 1; left: 50%; top: 42%; width: min(72vw, 340px); aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 28px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .4); border: 3px solid rgba(255, 255, 255, .85); transition: border-color .2s; }
 .bscan.hit .qr-frame { border-color: #34d399; }
@@ -1094,3 +1095,77 @@ button.bk-top { width: 100%; padding: 0; border: 0; background: none; font: inhe
   .ms-beam { display: none; }
 }
 @keyframes msGlow { from { opacity: .15; } to { opacity: .85; } }
+
+/* Meal photo: connection status (capture screen, settings) */
+.ms-conn { display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 100%; margin: 0 0 12px; padding: 9px 12px; border: 0; border-radius: 12px; background: var(--fill); color: var(--txt2, var(--txt)); font: inherit; font-size: 13.5px; font-weight: 600; text-align: left; }
+.ms-conn i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--mut); }
+.ms-conn.ok i { background: #10b981; box-shadow: 0 0 0 4px rgba(16, 185, 129, .18); }
+.ms-conn.bad { background: rgba(239, 68, 68, .1); color: #b91c1c; }
+[data-theme=dark] .ms-conn.bad { color: #fca5a5; }
+.ms-conn.bad i { background: #ef4444; box-shadow: 0 0 0 4px rgba(239, 68, 68, .18); }
+.ms-conn.wait i { animation: msGlow .8s ease-in-out infinite alternate; }
+.ms-last { margin: -4px 4px 12px; }
+/* Meal photo: a composite dish and its ingredients */
+.ms-comp .grow[data-x] { cursor: pointer; }
+.ms-chev { display: inline-flex; vertical-align: -3px; margin-left: 4px; color: var(--mut); transition: transform .2s; transform: rotate(90deg); }
+.ms-chev svg { width: 16px; height: 16px; }
+.ms-chev.up { transform: rotate(-90deg); }
+.ms-parts { margin: -4px 0 6px 34px; padding-left: 10px; border-left: 2px solid var(--line, rgba(127, 127, 127, .2)); }
+.ms-pt { display: flex; align-items: center; gap: 8px; padding: 7px 6px 7px 0; }
+.ms-pt .grow { min-width: 0; }
+.ms-pt .nm { display: block; font-size: 14px; font-weight: 650; line-height: 1.25; }
+.ms-pt .sub { display: block; font-size: 12px; color: var(--mut); font-variant-numeric: tabular-nums; }
+.ms-pt.off .nm, .ms-pt.off .sub, .ms-pt.off .ms-g, .ms-pt.off .ms-kc { opacity: .4; text-decoration: line-through; }
+.ms-pt .ms-g { height: 30px; font-size: 13px; padding: 0 8px; }
+.ms-pt .ms-kc { min-width: 40px; font-size: 13px; }
+.ms-step { flex: none; display: flex; align-items: center; gap: 2px; background: var(--fill); border-radius: 10px; }
+.ms-step button { width: 30px; height: 30px; border: 0; background: none; color: var(--acc); display: flex; align-items: center; justify-content: center; }
+.ms-step button svg { width: 16px; height: 16px; }
+.ms-how { display: grid; gap: 8px; margin: 16px 4px 0; font-size: 13px; font-weight: 700; color: var(--mut); text-transform: uppercase; letter-spacing: .04em; }
+.ms-how .seg { margin: 0; text-transform: none; letter-spacing: 0; }
+.ms-how + .hint { margin-top: 8px; }
+.ms-step b { min-width: 18px; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
+
+/* Profile → Settings */
+.back-link { display: inline-flex; align-items: center; gap: 2px; margin-left: -6px; padding: 2px 6px 2px 0; border: 0; background: none; color: var(--acc); font: inherit; font-size: 15px; font-weight: 650; letter-spacing: 0; text-transform: none; }
+.back-link svg { width: 20px; height: 20px; }
+.top-btn.gear { position: relative; }
+.dot-warn { position: absolute; top: 6px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: #f59e0b; box-shadow: 0 0 0 2px var(--bg); }
+.set-entry { margin-top: 22px; }
+.warn-t { color: #d97706; font-weight: 650; }
+[data-theme=dark] .warn-t { color: #fbbf24; }
+
+/* Body fat by AI (bodyai.js bfAi): a calm start screen, the analysis like the meal photo, a clear result */
+.ba-hero { position: relative; overflow: hidden; margin: 2px 0 16px; padding: 22px 18px 14px; border-radius: 24px; background: linear-gradient(160deg, var(--acc-soft), color-mix(in srgb, var(--acc-soft) 55%, transparent)); }
+.ba-hero-figs { display: flex; justify-content: space-around; }
+.ba-hero .bs-fig svg { width: 40px; height: 80px; }
+.ba-hero-scan { position: absolute; left: 10%; right: 10%; top: 0; height: 2px; border-radius: 2px; background: var(--acc); box-shadow: 0 0 12px 3px color-mix(in srgb, var(--acc) 55%, transparent); animation: baHeroScan 2.6s ease-in-out infinite; }
+@keyframes baHeroScan { 0% { transform: translateY(14px); opacity: 0; } 12% { opacity: 1; } 80% { opacity: 1; } 100% { transform: translateY(112px); opacity: 0; } }
+.ba-tips { display: grid; gap: 14px; margin: 0 4px 16px; }
+.ba-tip { display: flex; align-items: flex-start; gap: 12px; }
+.ba-tip .grow { display: grid; gap: 2px; }
+.ba-tip b { font-size: 15.5px; font-weight: 700; }
+.ba-tip .grow span { font-size: 13.5px; color: var(--mut); line-height: 1.35; }
+.ba-data { display: flex; align-items: center; gap: 10px; width: 100%; margin: 0 0 14px; padding: 12px 14px; border: 0; border-radius: 16px; background: var(--fill); color: var(--txt); font: inherit; text-align: left; }
+.ba-data .grow { display: grid; gap: 2px; min-width: 0; }
+.ba-data-l { font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--mut); }
+.ba-data b { font-size: 14px; font-weight: 650; }
+.ba-data .chev { width: 18px; height: 18px; color: var(--mut); flex: none; }
+.ba-priv { display: flex; gap: 8px; align-items: flex-start; margin: 10px 6px 4px; font-size: 12.5px; line-height: 1.4; color: var(--mut); }
+.ba-priv svg { flex: none; width: 15px; height: 15px; margin-top: 1px; color: #10b981; }
+#bascan .ms-stage { padding: 0 16px; }
+.ba-fig { position: relative; display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); gap: 8px; width: 100%; max-width: 520px; align-items: center; border-radius: 18px; }
+.ba-fig img { width: 100%; height: auto; max-height: calc(100vh - 300px); object-fit: contain; border-radius: 14px; background: rgb(217, 221, 227); }
+.ba-res { display: flex; align-items: center; gap: 14px; margin: 4px 0 10px; }
+.ba-num { flex: 1; display: grid; gap: 6px; justify-items: start; }
+.ba-thumbs { flex: none; display: flex; gap: 5px; }
+.ba-thumbs img { width: 46px; height: 96px; object-fit: cover; border-radius: 10px; background: rgb(217, 221, 227); }
+.ba-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0 12px; }
+.ba-st { display: grid; gap: 3px; padding: 11px 12px; border-radius: 14px; background: var(--fill); }
+.ba-st span { font-size: 12px; color: var(--mut); font-weight: 600; }
+.ba-st b { font-size: 16px; font-weight: 750; }
+.ba-st small { font-size: 12px; font-weight: 600; color: var(--mut); }
+.ba-seen { padding: 14px 16px; }
+.ba-seen-h { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.ba-seen p { margin: 4px 0 8px; font-size: 14.5px; line-height: 1.45; }
+@media (prefers-reduced-motion: reduce) { .ba-hero-scan { display: none; } }

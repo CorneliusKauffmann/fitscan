@@ -35,7 +35,7 @@ const BF_LOOK = {
     [30, '28–32 %', 'Runder an Hüfte, Po und Oberschenkeln, leichter Bauch'], [35, '33–37 %', 'Deutliche Rundungen, Bauch und Oberarme weicher'], [41, 'über 38 %', 'Fett an Bauch, Hüfte und Oberschenkeln deutlich']],
 };
 const BF_METHODS = [['tape', 'Maßband'], ['skin', 'Zange'], ['look', 'Optik'], ['scale', 'Waage']];
-const BF_METHOD_NAME = { tape: 'Maßband', skin: 'Hautfaltenzange', look: 'Optische Schätzung', scale: 'Waage / Messung', bmi: 'Schätzung aus BMI', cam: 'Kamera-Schätzung' };
+const BF_METHOD_NAME = { tape: 'Maßband', skin: 'Hautfaltenzange', look: 'Optische Schätzung', scale: 'Waage / Messung', bmi: 'Schätzung aus BMI', cam: 'Kamera-Schätzung', ai: 'KI-Analyse' };
 const bfMethodName = x => t(x.m === 'cam' && x.ai?.w > 0 ? 'Kamera + KI-Blick' : BF_METHOD_NAME[x.m] || 'Messung');
 
 // Latest measured value (any method) or null.
@@ -82,7 +82,7 @@ function bodyFatSheet(d = today(), method = null) {
     $('#bfSave', sh).disabled = res == null;
   };
   openSheet(`${sheetHead(t('Körperfett bestimmen'), t('Wähle eine Methode. Am aussagekräftigsten ist der Verlauf – miss immer gleich.'))}<div class="form">
-    <button class="cam-cta" id="bfCamGo"><span class="cam-ic">${I('camera')}</span><span class="grow"><b>${t('Mit der Kamera schätzen')}</b><span class="sub">${t('Ein paar Fotos, ohne Maßband · mit Genauigkeitsangabe')}</span></span>${I('chevR')}</button>
+    <button class="cam-cta" id="bfCamGo"><span class="cam-ic">${I('camera')}</span><span class="grow"><b>${t('Mit KI schätzen')}</b><span class="sub">${t('Drei Fotos, etwa eine Minute – die KI schätzt dein Körperfett')}</span></span>${I('chevR')}</button>
     ${seg('bfM', BF_METHODS.map(([k, l]) => [k, t(l)]), m)}
     <div id="bfBody"></div>
     <div class="card plan-mini" id="bfOut"></div>
