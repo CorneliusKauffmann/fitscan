@@ -191,7 +191,12 @@ const woKcal = (type, int, min) => Math.max(0, Math.round((woType(type)[3] * (WO
 function workoutsSheet(d) {
   const ws = S.workouts[d] || [];
   openSheet(`${sheetHead(t('Training'), fmtLong(d))}${workoutCard(d)}<button class="btn block" id="woNew">${I('plus')}${t('Training hinzufügen')}</button>`, sh => {
-    $$('[data-wid]', sh).forEach(el => el.onclick = () => { const w = ws.find(x => x.id === el.dataset.wid); if (w) workoutSheet(d, w); });
+    $$('[data-wid]', sh).forEach(el => el.onclick = () => { const w = ws.find(x => x.id === el.dataset.wid), gs = w?.gym && S.gym.sessions.find(s => s.id === w.gym); if (gs) gxSessionSheet(gs); else if (w) workoutSheet(d, w); });
+    $$('[data-wid]', sh).forEach(el => { const w = ws.find(x => x.id === el.dataset.wid); if (w) swipeRow(el, () => {
+      const arr = S.workouts[d] || [], i = arr.indexOf(w); if (i < 0) return;
+      arr.splice(i, 1); if (!arr.length) delete S.workouts[d]; save(); rerender(); workoutsSheet(d);
+      undoable(t('Eintrag gelöscht'), () => { (S.workouts[d] ||= []).splice(i, 0, w); save(); rerender(); if (sheetOpen()) workoutsSheet(d); });
+    }); });
     $('#woNew', sh).onclick = () => workoutSheet(d);
   });
 }
@@ -296,6 +301,7 @@ function mealSheet(d, id) {
     ${Object.keys(mic).length ? `<div class="sec"><h4>${t('Mikronährstoffe')}</h4></div><div class="card list">${MICROS.filter(m => mic[m[0]]).map(([k, l, u, f]) => `<div class="row-item"><span class="grow">${t(l)}</span><span class="sub">${t('{a} von {b} Einträgen', { a: cover[k], b: es.length })}</span><b class="row-val">${de(mic[k] * f, u === 'g' ? 1 : 0)} ${u}</b></div>`).join('')}</div>` : ''}
     <div class="stack"><button class="btn plain block" id="mvDish">${I('utensils')}${t('Als Gericht speichern')}</button><button class="btn plain block" id="mvShare">${I('share')}${t('Mahlzeit teilen')}</button></div>` : ''}</div>`, sh => {
     $$('[data-eid]', sh).forEach(el => el.onclick = () => { const e = es.find(x => x.id === el.dataset.eid); if (!e) return; e.quick ? quickAddSheet(e.meal, e, back) : foodSheet(e.food, { entry: e, date: d, back }); });
+    $$('.m-entry', sh).forEach(el => { const e = es.find(x => x.id === $('[data-eid]', el)?.dataset.eid); if (e) swipeRow(el, () => deleteEntry(d, e, back)); });
     $('#mvAdd').onclick = () => { closeSheet(); go('library', { targetMeal: id, query: '', libFrom: 'meal' }); };
     $('#mvQuick').onclick = () => quickAddSheet(id, null, back);
     if (!es.length) return;

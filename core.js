@@ -30,6 +30,7 @@ const cleanName = s => String(s).replace(/\s*\d+[.,]\d\d\s?€/g, '').replace(/\
 // ---------- State ----------
 const DEFAULT = () => ({ profile: null, goals: { kcal: 2200, p: 140, c: 240, f: 75, manual: false }, entries: {}, weights: {},
   foods: {}, products: {}, fixes: {}, recipes: {}, recents: [], favorites: {}, water: {}, measures: {}, workouts: {}, checkins: [], scanHistory: [], fast: null, fastLog: [],
+  gym: { sessions: [], plans: [], custom: {}, active: null, rest: 120 },
   settings: { theme: 'light', lang: null } });
 function sanitize(o) {
   const d = DEFAULT(); if (!isObj(o)) o = {};
@@ -45,6 +46,17 @@ function sanitize(o) {
   for (const [dk, es] of Object.entries(s.entries)) { if (!Array.isArray(es)) { delete s.entries[dk]; continue; } s.entries[dk] = es.filter(e => isObj(e) && isObj(e.food) && isObj(e.food.n) && Number.isFinite(+e.g)); }
   s.recents = s.recents.filter(f => isObj(f) && isObj(f.n));
   for (const [dk, ws] of Object.entries(s.workouts)) { const ok = Array.isArray(ws) ? ws.filter(w => isObj(w) && +w.min > 0 && Number.isFinite(+w.kcal)) : []; if (ok.length) s.workouts[dk] = ok; else delete s.workouts[dk]; }
+  // training: finished workouts, plans, own exercises and the workout running right now
+  const g = s.gym = isObj(s.gym) ? s.gym : DEFAULT().gym, okEx = en => isObj(en) && typeof en.x === 'string' && Array.isArray(en.sets);
+  const okSet = x => isObj(x) && Number.isFinite(+x.r) && (x.w == null || Number.isFinite(+x.w));
+  for (const k of ['sessions', 'plans']) if (!Array.isArray(g[k])) g[k] = [];
+  if (!isObj(g.custom)) g.custom = {};
+  for (const [id, c] of Object.entries(g.custom)) if (!isObj(c) || !c.name) delete g.custom[id];
+  g.sessions = g.sessions.filter(x => isObj(x) && /^\d{4}-\d{2}-\d{2}$/.test(x.d) && Array.isArray(x.ex)).map(x => ({ ...x, t0: +x.t0 || new Date(x.d + 'T12:00:00').getTime(), ex: x.ex.filter(okEx).map(en => ({ ...en, sets: en.sets.filter(okSet) })).filter(en => en.sets.length) })).filter(x => x.ex.length);
+  g.plans = g.plans.filter(p => isObj(p) && p.id && Array.isArray(p.ex)).map(p => ({ ...p, name: String(p.name || ''), ex: p.ex.filter(x => isObj(x) && typeof x.x === 'string') }));
+  if (g.active && !(isObj(g.active) && +g.active.t0 > 0 && Array.isArray(g.active.ex))) g.active = null;
+  if (g.active) g.active.ex = g.active.ex.filter(okEx).map(en => ({ ...en, sets: en.sets.filter(x => isObj(x)) }));
+  g.rest = +g.rest >= 0 ? +g.rest : 120;
   if (s.fast && !(+s.fast.start > 0 && +s.fast.start <= Date.now())) s.fast = null;
   s.fastLog = s.fastLog.filter(x => x && Number.isFinite(+x.h));
   const st = s.settings;

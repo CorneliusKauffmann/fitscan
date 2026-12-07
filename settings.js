@@ -226,7 +226,9 @@ const iosSave = () => LANG === 'en' ? 'Save' : 'Sichern';   // the button in iOS
 const canShareFiles = () => matchMedia('(pointer: coarse)').matches && !!navigator.canShare?.({ files: [new File(['{}'], BACKUP_NAME, { type: 'application/json' })] });
 // A fingerprint of everything worth keeping (not the settings), to know whether there is something new to back up.
 function dataHash(d = S) {
-  const s = JSON.stringify([d.entries, d.weights, d.measures, d.foods, d.recipes, d.water, d.goals, d.profile, d.checkins, d.workouts]);
+  const parts = [d.entries, d.weights, d.measures, d.foods, d.recipes, d.water, d.goals, d.profile, d.checkins, d.workouts];
+  if (d.gym && (d.gym.sessions?.length || d.gym.plans?.length || Object.keys(d.gym.custom || {}).length)) parts.push(d.gym.sessions, d.gym.plans, d.gym.custom);
+  const s = JSON.stringify(parts);
   let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) | 0;
   return h;
 }

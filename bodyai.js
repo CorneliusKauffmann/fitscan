@@ -91,6 +91,52 @@ const BA = (() => {
     }
     return out;
   }
+  // Background the mask took for body – typically wall between arm and torso just below the armpit, a gap too narrow for
+  // MediaPipe's coarse mask, which then often counts it as body with full confidence. Brightness alone can't tell beige
+  // tiles from skin, colour can: each pixel near the background is compared with the colour of the sure body nearby
+  // (deep inside the mask) and of the sure background nearby. Mostly by hue (R−G, G−B), less by brightness, because
+  // shadows on the skin change the brightness, hardly the hue. Pixels clearly closer to the background lose their
+  // weight, but only where the two colours really differ – the mask is only ever reduced, never extended. The colour
+  // statistics run at half size (local means are smooth anyway). p: mask 0…1 at picture size, changed in place.
+  function colorCut(px, p, W, H) {
+    const w2 = W >> 1, h2 = H >> 1, n2 = w2 * h2, F = [new Float32Array(n2), new Float32Array(n2), new Float32Array(n2)], q = new Float32Array(n2);
+    const feat = (j, out, o) => { const r = px[j] / 255, g = px[j + 1] / 255, b = px[j + 2] / 255; out[0][o] = 0.5 * (r + g + b) / 3; out[1][o] = r - g; out[2][o] = g - b; };
+    const one = [[0], [0], [0]];
+    for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) {
+      const o = y * w2 + x; let a = 0, f0 = 0, f1 = 0, f2 = 0;
+      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const i = (2 * y + dy) * W + 2 * x + dx; feat(i * 4, one, 0); f0 += one[0][0]; f1 += one[1][0]; f2 += one[2][0]; a += p[i]; }
+      F[0][o] = f0 / 4; F[1][o] = f1 / 4; F[2][o] = f2 / 4; q[o] = a / 4;
+    }
+    const m = Math.min(w2, h2), tmp = new Float32Array(n2);
+    // sure body (for its colour): more than e px inside the mask; sure background: mask below 0.15; checked: every mask
+    // pixel within D of the background (a filled gap can reach well inside the mask)
+    const core = new Float32Array(n2), bg = new Float32Array(n2);
+    for (let i = 0; i < n2; i++) { core[i] = q[i] > 0.5 ? 1 : 0; bg[i] = q[i] < 0.15 ? 1 : 0; }
+    boxMean(core, w2, h2, Math.max(4, Math.round(m * 0.035)), core, tmp);
+    for (let i = 0; i < n2; i++) core[i] = core[i] > 0.995 ? 1 : 0;
+    const near = boxMean(bg, w2, h2, Math.max(6, Math.round(m * 0.1)), new Float32Array(n2), tmp);
+    // local mean colours of both (window Rw), as sums: count and three feature sums each
+    const Rw = Math.max(8, Math.round(m * 0.08)), cF = boxMean(core, w2, h2, Rw, new Float32Array(n2), tmp), cB = boxMean(bg, w2, h2, Rw, new Float32Array(n2), tmp);
+    const sF = F.map(f => { const a = new Float32Array(n2); for (let i = 0; i < n2; i++) a[i] = f[i] * core[i]; return boxMean(a, w2, h2, Rw, a, tmp); });
+    const sB = F.map(f => { const a = new Float32Array(n2); for (let i = 0; i < n2; i++) a[i] = f[i] * bg[i]; return boxMean(a, w2, h2, Rw, a, tmp); });
+    const keep = new Float32Array(W * H).fill(1), me = [[0], [0], [0]];
+    let changed = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x; if (p[i] < 0.05) continue;
+      const o = Math.min(h2 - 1, y >> 1) * w2 + Math.min(w2 - 1, x >> 1);
+      if (near[o] < 0.001 || cF[o] < 0.03 || cB[o] < 0.03) continue;
+      feat(i * 4, me, 0);
+      let dF = 0, dB = 0, sep = 0;
+      for (let k = 0; k < 3; k++) { const f = sF[k][o] / cF[o], b = sB[k][o] / cB[o], v = me[k][0]; dF += (v - f) ** 2; dB += (v - b) ** 2; sep += (f - b) ** 2; }
+      const w = Math.min(1, Math.max(0, (Math.sqrt(sep) - 0.04) / 0.06)); if (!w) continue;
+      const t = Math.min(1, Math.max(0, (dB / (dB + dF + 1e-6) - 0.25) / 0.35)), sm = t * t * (3 - 2 * t);
+      keep[i] = 1 - w * (1 - sm); if (keep[i] < 0.99) changed++;
+    }
+    // no single specks: the decision is evened out over a few pixels
+    boxMean(keep, W, H, 2, keep, new Float32Array(W * H));
+    for (let i = 0; i < W * H; i++) p[i] *= keep[i];
+    return changed;
+  }
   // MediaPipe computes the person mask coarsely and scales it up: its edge runs in steps and sits a few pixels off the
   // real outline – in the sent picture that looked like a jagged cut-out. A guided filter (He, Sun & Tang 2013) with
   // the photo's brightness as guide moves the edge onto the outline the photo shows and smooths the steps away; inside
@@ -110,6 +156,7 @@ const BA = (() => {
         }
       }
     }
+    colorCut(px, p, W, H);
     const r = Math.max(3, Math.round(Math.min(W, H) / 70)), eps = 0.004, tmp = new Float32Array(N);
     const mI = boxMean(I, W, H, r, new Float32Array(N), tmp), mP = boxMean(p, W, H, r, new Float32Array(N), tmp);
     const A = new Float32Array(N), B = new Float32Array(N);
@@ -219,14 +266,14 @@ Write problems, each cue's "seen" and the summary {LANG}, short and plain (a cue
     const parts = [], bmi = wt / (p.height / 100) ** 2;
     let i = 0;
     for (const k of ['front', 'side', 'back', 'side2']) if (pics[k]) { parts.push({ text: `Picture ${++i}: ${LABEL[k]}` }, { img: pics[k].data }); }
-    parts.push({ text: `Person: ${p.sex === 'f' ? 'female' : 'male'}, ${p.age} years, ${Math.round(p.height)} cm, ${Math.round(wt * 10) / 10} kg (BMI ${bmi.toFixed(1)}).${how.activity ? ` Activity: ${how.activity}.` : ''}${how.waist ? ` Waist measured with a tape today: ${how.waist} cm.` : ''}${how.upper ? ' Only the upper body down to mid-thigh is in the pictures.' : ''}${how.mirror ? ' Taken in front of a mirror; one hand holds the phone.' : ''}` });
+    parts.push({ text: `Person: ${p.sex === 'f' ? 'female' : 'male'}, ${p.age} years, ${Math.round(p.height)} cm, ${Math.round(wt * 10) / 10} kg (BMI ${bmi.toFixed(1)}).${how.activity ? ` Activity: ${how.activity}.` : ''}${how.training ? ` Logged training: ${how.training}.` : ''}${how.waist ? ` Waist measured with a tape today: ${how.waist} cm.` : ''}${how.upper ? ' Only the upper body down to mid-thigh is in the pictures.' : ''}${how.mirror ? ' Taken in front of a mirror; one hand holds the phone.' : ''}` });
     const res = await MS.vision({ system: SYSTEM.replace('{LANG}', LANG === 'en' ? 'in English' : 'in German'), parts, schema: SCHEMA, n: N, signal });
     const B = pool(res.outs, { lite: res.lite });
     // nothing usable: the model's reasons, so the person knows what to change
     if (!B) return { bf: NaN, problems: [...new Set(res.outs.flatMap(o => o?.problems || []))].slice(0, 2), model: res.model };
     return { ...B, model: res.model, cents: res.cents, answers: res.outs.length };
   }
-  return { ERR, pool, combine, repeat, anonymize, ask, SCHEMA, _system: () => SYSTEM, _refine: refine };
+  return { ERR, pool, combine, repeat, anonymize, ask, SCHEMA, _system: () => SYSTEM, _refine: refine, _colorCut: colorCut };
 })();
 
 // ---------- UI (in the scan's result sheet) ----------
@@ -320,9 +367,14 @@ async function baRun(pics) {
 const BA_ACT_EN = { 1.2: 'mostly sitting, little exercise', 1.375: 'light exercise 1–3 times a week', 1.55: 'moderate exercise 3–5 times a week', 1.725: 'hard exercise 6–7 times a week', 1.9: 'very hard exercise or a physical job' };
 const baActLabel = p => (ACT.find(a => a[0] === +p.activity) || [])[1];
 function baData(d) {
-  const p = S.profile, wt = bsWeightAt(d), act = baActLabel(p), tape = S.measures[d]?.waist;
-  return { p, wt, act, tape: tape >= 40 && tape <= 200 ? tape : null,
-    line: [t(p.sex === 'f' ? 'Frau' : 'Mann'), t('{n} Jahre', { n: p.age }), `${de(p.height, p.height % 1 ? 1 : 0)} cm`, `${de(wt, 1)} kg`, act ? t(act) : ''].filter(Boolean).join(' · ') };
+  // the scale's own reading of that day (else the last one before): the photos show today's body, and a smoothed trend
+  // lags a few hundred grams behind a fresh weigh-in
+  const wd = Object.keys(S.weights).filter(k => k <= d && S.weights[k] != null).sort().at(-1);
+  const p = S.profile, wt = wd ? S.weights[wd] : bsWeightAt(d), act = baActLabel(p), tape = S.measures[d]?.waist;
+  // logged strength training (how often, how strong): more muscle at the same weight means less fat
+  const train = typeof gxAiInfo === 'function' ? gxAiInfo(d) : null;
+  return { p, wt, act, train, tape: tape >= 40 && tape <= 200 ? tape : null,
+    line: [t(p.sex === 'f' ? 'Frau' : 'Mann'), t('{n} Jahre', { n: p.age }), `${de(p.height, p.height % 1 ? 1 : 0)} cm`, `${de(wt, 1)} kg${wd && wd !== d ? ` (${fmtShort(wd)})` : ''}`, act ? t(act) : '', train?.short || ''].filter(Boolean).join(' · ') };
 }
 function bfAi(d = today()) {
   bsDay = d;
@@ -383,7 +435,7 @@ function baAnalyze(job) {
   const failed = (msg, retry) => { clearInterval(tick); el.classList.remove('think'); el.classList.add('done', 'fail'); li2.className = 'bad'; $('#baErrT', el).textContent = msg; $('#baErr', el).classList.remove('hidden'); $('#baRetry', el).classList.toggle('hidden', !retry); };
   (async () => {
     let r;
-    try { r = await BA.ask(job.pics, D.p, D.wt, { activity: BA_ACT_EN[+D.p.activity] || '', waist: D.tape }, signal); }
+    try { r = await BA.ask(job.pics, D.p, D.wt, { activity: BA_ACT_EN[+D.p.activity] || '', waist: D.tape, training: D.train?.en || '' }, signal); }
     catch (e) { if (signal.aborted) return; return failed(MS.errText(e), ['timeout', 'net', 'http', 'cut', 'rate', 'quota'].includes(e.kind)); }
     if (signal.aborted) return;
     if (!Number.isFinite(r.bf)) return failed(t('Die KI konnte deinen Körper auf diesen Fotos nicht gut genug sehen.') + (r.problems?.length ? ' ' + r.problems[0] : ''), false);
@@ -403,7 +455,7 @@ function baResult(job) {
     <div class="ba-res">
       <div class="ba-num"><span class="metric-l">${t('Körperfett')}</span>
         <div class="metric-v"><span data-count="${r.bf}" data-dec="1">${de(r.bf, 1)}</span><small>%</small></div>
-        <span class="ba-scale">${t('DEXA-Skala')}<br>${t('≈ {r} in Fitness-Tabellen', { r: `<b>${de(baChart(r.bf, p.sex)[0], 0)}–${de(baChart(r.bf, p.sex)[1], 0)} %</b>` })}</span>
+        <span class="ba-scale">${t('wie eine DEXA-Messung (Röntgen)')}<br>${t('≈ {r} mit dem Caliper (Hautfalten)', { r: `<b>${de(baChart(r.bf, p.sex)[0], 0)}–${de(baChart(r.bf, p.sex)[1], 0)} %</b>` })}</span>
         <span class="pill acc">${bfClass(r.bf, p.sex)}</span></div>
       <div class="ba-thumbs">${Object.values(pics).map(x => `<img src="${x.url}" alt="">`).join('')}</div>
     </div>
@@ -420,8 +472,8 @@ function baResult(job) {
       <p>${t('Nur die drei Bilder oben – ohne Kopf, mit grauem Hintergrund, Intimbereich abgedeckt, ohne Ort und Gerätedaten – und: {d}. Kein Name, keine E-Mail. FitScan speichert keine Fotos.', { d: esc(baData(d).line) })}</p>
       <p>${MS.provider() === 'gemini' ? t('Google nutzt die Bilder in der EU nicht zum Trainieren und speichert sie nur begrenzte Zeit, um Missbrauch zu erkennen.') : t('Anthropic nutzt die Bilder nicht zum Trainieren und löscht sie nach spätestens 30 Tagen.')}</p>
       <div class="card list">${switchRow('baChest', t('Brust zusätzlich abdecken'), !!S.settings.bsAiChest, t('Gilt ab der nächsten Aufnahme · etwas weniger genau'))}</div></details>
-    <details class="explain"><summary>${t('Warum zeigen Fitness-Tabellen weniger?')}</summary>
-      <p>${t('FitScan rechnet auf der Skala einer DEXA-Messung (Röntgenscan, erfasst alles Fett, auch im Bauchraum und in den Muskeln). Die meisten Fitness-Tabellen, Bildtafeln und Caliper-Messungen erfassen nur das Fett unter der Haut und rechnen hoch – bei schlanken Menschen kommen sie meist 2–4 Prozentpunkte niedriger heraus. Beides beschreibt denselben Körper. Für deinen Verlauf zählt: immer dieselbe Skala.')}</p></details>
+    <details class="explain"><summary>${t('DEXA und Caliper – warum zwei Werte?')}</summary>
+      <p>${t('DEXA ist ein Röntgenscan mit zwei Energien: Er erfasst alles Fett im Körper, auch im Bauchraum und in den Muskeln. Der Caliper misst dagegen nur die Dicke von Hautfalten an 3–7 Stellen, und eine Formel (meist Jackson-Pollock) rechnet daraus den Körperfettanteil hoch – Fett um die Organe sieht er nicht. Auf dieser Messung beruhen die meisten Fitness-Tabellen und Bildtafeln („so sehen 15 % aus“). Bei schlanken Menschen liegt der Caliper meist 2–4 Prozentpunkte unter DEXA. Beides beschreibt denselben Körper – für deinen Verlauf zählt, immer dieselbe Methode zu vergleichen.')}</p></details>
     <details class="explain"><summary>${t('Wie genau ist das?')}</summary>
       <p>${t('{ai} schätzt aus deinen Fotos und Daten, wie viel Fett und wie viele Muskeln dein Körper hat – auf der Skala einer DEXA-Messung. Wie genau eine allgemeine KI das kann, hat noch keine Studie mit DEXA geprüft; spezialisierte Foto-Apps liegen im Schnitt 1,5–3 Prozentpunkte daneben.', { ai })}</p>
       <p>${t('Am aussagekräftigsten ist der Verlauf: gleiche Tageszeit (am besten morgens), gleiche Kleidung, gleiches Licht. Ein Maßband-Wert der Taille vom selben Tag geht automatisch mit an die KI.')}</p></details>`, sh => {
@@ -438,7 +490,7 @@ function baResult(job) {
     };
   });
 }
-// DEXA → the scale of most fitness charts (skinfold-based): DEXA reads higher, in lean people typically by 2–4 points,
+// DEXA → a skinfold caliper (Jackson-Pollock; the scale of most fitness charts): DEXA reads higher, in lean people typically by 2–4 points,
 // less at higher body fat. Shown as a range, because the gap differs from person to person.
 const baChart = (bf, sex) => { const lean = bf < (sex === 'f' ? 30 : 22), lo = lean ? 4 : 3, hi = lean ? 2 : 1; return [Math.max(3, bf - lo), Math.max(3, bf - hi)]; };
 const BA_MUSC_SHORT = ['', 'deutlich weniger', 'etwas weniger', 'durchschnittlich', 'etwas mehr', 'deutlich mehr'];

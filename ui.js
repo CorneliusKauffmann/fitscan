@@ -109,7 +109,7 @@ function applyTheme() {
 mqDark.addEventListener?.('change', () => { if (S.settings.theme === 'system') { applyTheme(); render(); } });
 
 // ---------- Navigation ----------
-const TITLES = { diary: 'Tagebuch', library: 'Lebensmittel', progress: 'Fortschritt', profile: 'Profil', settings: 'Einstellungen' };
+const TITLES = { diary: 'Tagebuch', library: 'Lebensmittel', gym: 'Training', progress: 'Fortschritt', profile: 'Profil', settings: 'Einstellungen' };
 // pages under a tab: the tab stays marked
 const TAB_OF = { library: 'diary', settings: 'profile' };
 function go(tab, opts = {}) { closeAddMenu(); if (tab !== 'library') { endMulti(); $('#mealBar')?.remove(); document.body.classList.remove('has-bar'); } const changed = tab !== ui.tab; ui.tab = tab; Object.assign(ui, opts); window.scrollTo(0, 0); render(changed); }
@@ -119,7 +119,8 @@ function render(enter = false) {
   $$('.tabbar [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === (TAB_OF[ui.tab] || ui.tab)));
   $('#pageTitle').textContent = t(TITLES[ui.tab]); $('#pageSub').textContent = ''; $('#topActions').innerHTML = '';
   const v = $('#view'); enter ||= firstRender; firstRender = false;
-  ({ diary: renderDiary, library: renderLibrary, progress: renderProgress, profile: renderProfile, settings: renderSettings })[ui.tab](v);
+  ({ diary: renderDiary, library: renderLibrary, gym: renderGym, progress: renderProgress, profile: renderProfile, settings: renderSettings })[ui.tab](v);
+  gxResumeBar();
   $('#pageSub').classList.toggle('hidden', !$('#pageSub').textContent);
   v.classList.remove('enter');
   if (enter && !matchMedia('(prefers-reduced-motion: reduce)').matches) { void v.offsetWidth; v.classList.add('enter'); countUp(v); clearTimeout(v._enter); v._enter = setTimeout(() => v.classList.remove('enter'), 1300); }
@@ -162,7 +163,7 @@ function addMenu() {
     }
     closeAddMenu();
     if (k === 'weight') return weightSheet(d);
-    if (k === 'workout') return workoutSheet(d);
+    if (k === 'workout') return gxStartSheet(d);
     if (k === 'bodyfat') return bfCamera(d);
     // the meal follows the time of day; it can be changed in the scanner and in the product sheet
     if (k === 'scan') { ui.targetMeal = null; ui.date = d; return openScanner(); }
@@ -185,6 +186,62 @@ const dayTick = () => { const d = today(); if (d !== lastToday) { if (ui.date ==
 // iOS ignores user-scalable=no; block the pinch gesture itself so the app never zooms.
 ['gesturestart', 'gesturechange'].forEach(ev => document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
 setInterval(dayTick, 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) dayTick(); });
+
+// ---------- Swipe to delete ----------
+// As on the iPhone: drag a row to the left and a red Delete button appears behind it; drag all the way (or tap the
+// button) and the row slides out, folds away and is deleted. A tap on an open row, or anywhere else, closes it.
+// Vertical drags scroll as usual (touch-action: pan-y), so only sideways moves are taken.
+let swOpen = null;
+const swClose = () => { if (swOpen) { swOpen._set(0, true); swOpen = null; } };
+document.addEventListener('pointerdown', e => { if (swOpen && !swOpen.contains(e.target)) swClose(); }, true);
+function swipeRow(row, onDelete) {
+  if (!row || row._sw) return; row._sw = true;
+  // a plain list row keeps its padding: it moves as a whole inside a new wrapper
+  if (row.classList.contains('row-item')) { const w = document.createElement('div'); w.className = 'sw-row'; row.before(w); w.appendChild(row); row = w; }
+  const c = document.createElement('div'), btn = document.createElement('button');
+  c.className = 'sw-c'; while (row.firstChild) c.appendChild(row.firstChild);
+  btn.className = 'sw-del'; btn.type = 'button'; btn.innerHTML = `${I('trash')}<span>${t('Löschen')}</span>`; btn.setAttribute('aria-label', t('Löschen'));
+  row.classList.add('sw'); row.append(btn, c);
+  const OPEN = 92, W = () => row.offsetWidth;
+  let x0 = null, y0 = 0, base = 0, x = 0, mode = null, pid = null, full = false, moved = false;
+  row._x = 0;
+  const set = row._set = (v, anim = false) => {
+    const tr = anim ? 'transform .32s cubic-bezier(.2, .8, .2, 1)' : 'none';
+    c.style.transition = tr; btn.style.transition = anim ? 'width .32s cubic-bezier(.2, .8, .2, 1)' : 'none';
+    c.style.transform = v ? `translate3d(${v}px, 0, 0)` : ''; btn.style.width = Math.max(0, -v) + 'px';
+    row._x = v; row.classList.toggle('sw-open', v < 0);
+  };
+  const del = () => {
+    swOpen = null; try { navigator.vibrate?.(12); } catch {}
+    row.classList.add('sw-full'); set(-W(), true); btn.style.width = W() + 'px';
+    setTimeout(() => { row.style.height = row.offsetHeight + 'px'; void row.offsetHeight; row.classList.add('sw-gone'); row.style.height = '0px'; }, 230);
+    setTimeout(onDelete, 480);
+  };
+  c.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button) return; if (swOpen && swOpen !== row) swClose(); x0 = e.clientX; y0 = e.clientY; mode = null; base = row._x; pid = e.pointerId; moved = false; });
+  c.addEventListener('pointermove', e => {
+    if (x0 == null || e.pointerId !== pid) return;
+    const dx = e.clientX - x0, dy = e.clientY - y0;
+    if (!mode) { if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return; moved = true; mode = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'h' : 'v'; if (mode === 'h') { try { c.setPointerCapture(pid); } catch {} } }
+    if (mode !== 'h') return;
+    e.preventDefault();
+    x = base + dx; if (x > 0) x = Math.min(24, x / 4);
+    set(x);
+    const f = -x > W() * 0.55; if (f !== full) { full = f; row.classList.toggle('sw-full', f); if (f) try { navigator.vibrate?.(8); } catch {} }
+  });
+  const end = () => {
+    if (x0 == null) return; x0 = null;
+    if (mode !== 'h') return;
+    if (full) { full = false; return del(); }
+    if (-x > (base ? OPEN * 0.75 : OPEN * 0.45)) { set(-OPEN, true); swOpen = row; } else { set(0, true); if (swOpen === row) swOpen = null; }
+  };
+  c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
+  // a swipe is not a tap; a tap on an open row only closes it
+  row.addEventListener('click', e => {
+    if (e.target.closest('.sw-del')) return;
+    if (moved || row._x) { e.stopPropagation(); e.preventDefault(); if (!moved && row._x) { set(0, true); swOpen = null; } moved = false; }
+  }, true);
+  btn.onclick = e => { e.stopPropagation(); del(); };
+}
 
 // ---------- Components ----------
 function ring(val, goal, size, stroke, color = 'var(--acc)', { track = 'var(--track)', over = 'var(--danger)' } = {}) {
