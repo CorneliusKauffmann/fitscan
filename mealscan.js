@@ -20,10 +20,15 @@ const MS = (() => {
   };
   const CREDITS_URL = 'https://claude.ai/settings/billing';
   const MODEL = 'claude-opus-5-5', PRICE = { in: 4, out: 20 };   // US$ per million tokens
-  // Gemini: the better Flash first, thinking "low" (its default "medium" keeps you waiting far longer). Flash-Lite steps
-  // in when Flash's free daily quota is used up, when Google is overloaded (5xx) or when Flash has not answered in time.
+  // Gemini: the best Flash first, thinking "low" (its default "medium" keeps you waiting far longer). The next model steps
+  // in when one has used up its free daily quota, is overloaded (5xx – Gemini 3.8 Flash often is) or has not answered in
+  // time; each runs on its own capacity. A short overload gets one more try after ~2 s; a model that stays overloaded is
+  // skipped for a few minutes, so "Try again" goes straight to one that answers. All of it within GEM_BUDGET.
   const GEM = 'https://generativelanguage.googleapis.com/v1beta/';
-  const GEM_MODELS = [['gemini-3.8-flash', 'Gemini 3.8 Flash', 'low', 45000], ['gemini-3.5-flash-lite', 'Gemini Flash-Lite', null, 45000]];
+  const GEM_MODELS = [['gemini-3.8-flash', 'Gemini 3.8 Flash', 'low', 40000], ['gemini-3.5-flash', 'Gemini 3.5 Flash', 'low', 35000],
+    ['gemini-3.5-flash-lite', 'Gemini Flash-Lite', null, 30000]];
+  const GEM_BUDGET = 100000, GEM_REST = 5 * 60000;
+  const gemBusy = {};   // model id → until when it is skipped
   // Long edge sent: inside both models' image limits, so the photo arrives sharp and the boxes fit ours.
   const MAX_EDGE = 1568;
   // Extra photos from other angles only show heights and fill levels: smaller is enough. At most 3 photos per meal.
@@ -204,23 +209,38 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     if (s === 400) throw fail('bad', { msg });
     throw fail('http', { status: s, msg });
   }
-  // One picture question to Gemini, Flash first, Flash-Lite when Flash cannot answer (see GEM_MODELS). onModel(name) is
-  // told when Flash-Lite steps in. → { out, model, lite }
+  const gemWait = (ms, signal) => new Promise(res => { const id = setTimeout(res, ms); signal?.addEventListener('abort', () => { clearTimeout(id); res(); }, { once: true }); });
+  // One picture question to Gemini, the best model that answers (see GEM_MODELS). onModel(name) is told when another
+  // model steps in. → { out, model, lite }
   async function visGemini(sys, parts, schema, signal, onModel) {
     const body = { systemInstruction: { parts: [{ text: sys }] },
       contents: [{ role: 'user', parts: parts.map(x => x.img ? { inlineData: { mimeType: 'image/jpeg', data: x.img } } : { text: x.text }) }],
       generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema, maxOutputTokens: 16384 } };
-    let j, used, lite = false;
-    for (const [i, [id, label, think, ms]] of GEM_MODELS.entries()) {
-      if (i) onModel?.(label);
-      const gc = think ? { ...body.generationConfig, thinkingConfig: { thinkingLevel: think } } : body.generationConfig;
-      try { j = await gemFetch(`models/${id}:generateContent`, key(), { ...body, generationConfig: gc }, signal, ms); used = label; lite = i > 0; break; }
-      catch (e) {
-        const next = ['quota', 'model', 'timeout'].includes(e.kind) || (e.kind === 'http' && e.status >= 500);
-        if (i < GEM_MODELS.length - 1 && next && !signal?.aborted) continue;
-        throw e;
+    const t0 = Date.now(), now = Date.now(), left = () => GEM_BUDGET - (Date.now() - t0);
+    const free = GEM_MODELS.filter(m => !(gemBusy[m[0]] > now)), list = free.length ? free : GEM_MODELS;
+    let j = null, used, err = null;
+    for (const [i, [id, label, think, ms]] of list.entries()) {
+      if (i || id !== GEM_MODELS[0][0]) onModel?.(label);
+      let thinking = think;
+      for (let a = 0; a < 3 && !j; a++) {
+        const gc = thinking ? { ...body.generationConfig, thinkingConfig: { thinkingLevel: thinking } } : body.generationConfig;
+        try { j = await gemFetch(`models/${id}:generateContent`, key(), { ...body, generationConfig: gc }, signal, Math.max(8000, Math.min(ms, left()))); used = label; }
+        catch (e) {
+          err = e; if (signal?.aborted) throw e;
+          if (e.kind === 'bad' && thinking && /thinking/i.test(e.msg || '')) { thinking = null; continue; }   // a model without thinking levels
+          const over = e.kind === 'http' && e.status >= 500;
+          if (over && a === 0 && left() > 20000) { await gemWait(1500 + Math.random() * 1000, signal); continue; }
+          if (over || e.kind === 'timeout') gemBusy[id] = Date.now() + GEM_REST;
+          if (e.kind === 'model') gemBusy[id] = Date.now() + 24 * 3600e3;
+          break;
+        }
       }
+      if (j) { delete gemBusy[id]; break; }
+      const next = ['quota', 'model', 'timeout'].includes(err.kind) || (err.kind === 'http' && err.status >= 500);
+      if (!next || left() < 10000) break;
     }
+    if (!j) { if (err?.kind === 'http' && err.status >= 500) err.tried = list.length; throw err; }
+    const lite = /lite/i.test(used || '');
     const c = j.candidates?.[0];
     if (!c) throw fail(j.promptFeedback?.blockReason ? 'refusal' : 'cut');
     if (c.finishReason === 'MAX_TOKENS') throw fail('cut');
@@ -427,7 +447,9 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
       case 'quota': return t('Die kostenlosen Anfragen sind gerade aufgebraucht. Versuch es in einer Minute noch einmal – ist das Tageskontingent leer, geht es morgen früh wieder.');
       case 'credit': return t('Dein Claude-Konto hat kein Guthaben. Kostenlos geht es mit Google Gemini – unter Profil › Einstellungen › KI-Fotoanalyse.');
       case 'bad': case 'model': return t('{ai} meldet: {m}', { ai, m: e.msg || e.message });
-      case 'http': return t('{ai} ist gerade nicht erreichbar ({s}). Bitte gleich noch einmal versuchen.', { ai, s: e.status || '–' });
+      case 'http': return e.status >= 500 && e.status !== 501
+        ? t('{ai} ist gerade überlastet ({s}) – an deinem Foto liegt es nicht. Meist klappt es nach ein, zwei Minuten wieder.', { ai, s: e.status })
+        : t('{ai} ist gerade nicht erreichbar ({s}). Bitte gleich noch einmal versuchen.', { ai, s: e.status || '–' });
       case 'timeout': return t('{ai} hat nicht rechtzeitig geantwortet – die Server sind wohl gerade ausgelastet. Versuch es gleich noch einmal.', { ai });
       default: return t('Keine Verbindung zu {ai}. Bist du online?', { ai });
     }

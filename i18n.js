@@ -1100,6 +1100,7 @@ const EN = {
   'Danke! „{n}“ finden jetzt alle beim Scannen.': 'Thanks! Everyone now finds “{n}” when scanning.', 'Open Food Facts hat „{n}“ nicht angenommen – in deiner App bleibt es gespeichert.': 'Open Food Facts did not accept “{n}” – it stays saved in your app.',
   'Für alle FitScan-Nutzer teilen': 'Share with all FitScan users', 'Über Open Food Facts – dann findet jeder das Produkt beim Scannen.': 'Through Open Food Facts – then everyone finds the product when scanning.',
   'Fotos mitschicken': 'Include the photos', 'Werden öffentlich – nur, wenn nichts Privates darauf zu sehen ist.': 'They become public – only if nothing private is visible.',
+  '{ai} ist gerade überlastet ({s}) – an deinem Foto liegt es nicht. Meist klappt es nach ein, zwei Minuten wieder.': '{ai} is overloaded right now ({s}) – it’s not your photo. It usually works again in a minute or two.',
   // Reading the package with AI
   'Packung wird gelesen': 'Reading the package', '{ai} liest Name und Nährwerte ab': '{ai} is reading the name and nutrition values',
   'Dauert ein paar Sekunden. Gesendet werden nur die Fotos.': 'Takes a few seconds. Only the photos are sent.', 'Nochmal fotografieren': 'Take the photo again', 'Selbst eintippen': 'Type it in yourself',
