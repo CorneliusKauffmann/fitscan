@@ -2,7 +2,7 @@
 /* FitScan – progress: an overview, then weight, body fat, body measurements, nutrition, expenditure and water, each with its chart. */
 const MEAS = [['waist', 'Taille'], ['hip', 'Hüfte'], ['chest', 'Brust'], ['arm', 'Oberarm'], ['thigh', 'Oberschenkel'], ['neck', 'Hals'], ['bf', 'Körperfett']];
 const measUnit = k => k === 'bf' ? '%' : 'cm';
-const METRICS = [['weight', 'Gewicht'], ['bf', 'Körperfett'], ['kcal', 'Kalorien'], ['tdee', 'Verbrauch'], ['macros', 'Makros'], ['protein', 'Protein'], ['weekly', 'Wochenschnitt'], ['meas', 'Körpermaße'], ['water', 'Wasser']];
+const METRICS = [['weight', 'Gewicht'], ['bf', 'Körperfett'], ['kcal', 'Kalorien'], ['tdee', 'Verbrauch'], ['macros', 'Makros'], ['protein', 'Protein'], ['weekly', 'Wochenschnitt'], ['meas', 'Körpermaße'], ['water', 'Wasser'], ['gym', 'Krafttraining']];
 const RANGES = [[7, 'Letzte 7 Tage'], [30, 'Letzte 30 Tage'], [90, 'Letzte 90 Tage'], [365, 'Letztes Jahr']];
 const RANGE_SHORT = { 7: '7 T', 30: '30 T', 90: '3 M', 365: '1 J' };
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
@@ -33,7 +33,7 @@ const bfChangeText = ch => t('Kamera-Verlauf seit {d}: {x} % (± {ci})', { d: fm
 // nutrition, expenditure, water – each with its numbers and its own chart. A tile scrolls to its section.
 const charts = {};
 let chartIO = null;
-const CHART_DEF = { weight: { range: 90 }, bf: { range: 0, bfm: 'pct' }, meas: { range: 0, meas: 'waist' }, food: { range: 30, sub: 'kcal', type: 'line' }, tdee: { range: 90 }, water: { range: 30 } };
+const CHART_DEF = { weight: { range: 90 }, bf: { range: 0, bfm: 'pct' }, meas: { range: 0, meas: 'waist' }, food: { range: 30, sub: 'kcal', type: 'line' }, tdee: { range: 90 }, water: { range: 30 }, gym: { range: 0, sub: 'idx' } };
 const cstate = k => ui.charts[k] ||= { ...CHART_DEF[k] };
 const secHead = (icon, title, color, right = '') => `<div class="psec-head"><h3 style="--sec-c:${color}">${I(icon)}<span>${title}</span></h3>${right}</div>`;
 const chartHtml = () => `<div class="chartbox"><canvas role="img"></canvas></div>
@@ -46,12 +46,15 @@ function renderProgress(v) {
   chartIO?.disconnect();
   const ws = weightSeries(), last = ws.at(-1), rate = weeklyRate(ws), p = S.profile, wd = Object.keys(S.weights).sort();
   const { cur, prev } = insights(), bh = bfHistory(), lb = bh.at(-1), w = currentWeight(), est = estimateTDEE();
+  gsData();   // the training numbers, once for the tile, the sections and the chart
   topAction(t('Wiegen'), () => weightSheet());
   let html = checkinDue() ? `<button class="card banner" id="ciOpen"><span class="banner-ic">${I('calendar')}</span><span class="grow"><b>${t('Wöchentlicher Check-in')}</b><span class="sub">${t('Ziele an deinen echten Verbrauch anpassen')}</span></span><span class="badge">${t('Fällig')}</span>${I('chevR', 'chev')}</button>` : '';
   html += overviewHtml({ last, rate, p, lb, w, est, cur });
   html += weightSec(ws, last, p, wd) + bfSec(bh, lb, w, p) + measSec() + foodSec(cur, prev) + energySec(est);
   if (Object.values(S.water).some(x => x > 0)) html += `<section class="card psec" id="secWa" data-chart="water">${secHead('drop', t('Wasser'), 'var(--acc)')}${chartHtml()}</section>`;
+  html += gymSecs();
   v.innerHTML = html;
+  gymBind(v);
 
   if ($('#ciOpen')) $('#ciOpen').onclick = checkinSheet;
   $('#wAdd').onclick = () => weightSheet();
@@ -83,7 +86,7 @@ function overviewHtml({ last, rate, p, lb, w, est, cur }) {
   const f = !est && p ? computeGoals({ ...p, weight: w || p.weight }) : null;
   const eT = est ? tile('secE', 'flame', 'var(--flame)', t('Verbrauch'), countNum(est.tdee), 'kcal', t('gemessen aus {n} Tagen', { n: est.N }), 'good')
     : tile('secE', 'flame', 'var(--flame)', t('Verbrauch'), f ? '≈ ' + de(f.tdee) : '–', f ? 'kcal' : '', t('Formel · {k}/14 Tage', { k: Math.min(14, tdeeProgress().logged) }));
-  return `<div class="ov-grid">${wT}${bT}${nT}${eT}</div>`;
+  return `<div class="ov-grid">${wT}${bT}${nT}${eT}${gsTile()}</div>`;
 }
 
 function weightSec(ws, last, p, wd) {
@@ -199,6 +202,7 @@ function chartOptions(key, root) {
     if (!(C.sub === 'kcal' && C.type === 'week')) top = avgPick('chartAvgFood');
     bottom = sel('type', [['line', t('Linie')], ['bar', t('Balken')], ...(C.sub === 'kcal' ? [['week', t('Pro Woche')]] : [])], C.sub !== 'kcal' && C.type === 'week' ? 'line' : C.type);
   }
+  if (key === 'gym' && (C.sub || 'idx') === 'idx' && Object.keys(S.weights).length) bottom = `<button class="opt-chip${S.settings.chartGymBw ? ' on' : ''}" id="gym-bw" aria-pressed="${!!S.settings.chartGymBw}"><i></i>${t('Körpergewicht')}</button>`;
   if (key === 'bf') bottom = sel('bfm', [['pct', t('Körperfett in %')], ['mass', t('Fett- & Magermasse')]], C.bfm || 'pct');
   if (head) head.innerHTML = top; if (el) el.innerHTML = bottom;
   const on = (id, ev, fn) => { const x = $(`#${key}-${id}`, root); if (x) x[ev] = fn; };
@@ -206,6 +210,7 @@ function chartOptions(key, root) {
   on('avg', 'onchange', e => { S.settings[key === 'food' ? 'chartAvgFood' : 'chartAvg'] = +e.target.value; save(); drawChart(key); });
   on('bfm', 'onchange', e => { C.bfm = e.target.value; drawChart(key); });
   on('lean', 'onclick', () => { S.settings.chartLean = !S.settings.chartLean; save(); drawChart(key); });
+  on('bw', 'onclick', () => { S.settings.chartGymBw = !S.settings.chartGymBw; save(); drawChart(key); });
 }
 const hasBf = () => Object.values(S.measures).some(m => m.bf != null);
 const AVGS = [[0, 'Aus'], [7, '7 T'], [14, '14 T'], [30, '30 T']];
@@ -231,6 +236,7 @@ function chartFirstDay(metric) {
   if (metric === 'bf') return first(Object.keys(S.measures).filter(d => S.measures[d].bf != null));
   if (metric === 'meas') return first(Object.keys(S.measures).filter(d => S.measures[d][cstate('meas').meas] != null));
   if (metric === 'water') return first(Object.keys(S.water).filter(d => S.water[d] > 0));
+  if (metric === 'gym') return first((S.gym?.sessions || []).map(s => s.d));
   if (metric === 'tdee') { const a = logged(), b = first(Object.keys(S.weights)); return a && b ? (a > b ? a : b) : null; }   // needs both
   return logged();
 }
@@ -238,7 +244,7 @@ function chartFirstDay(metric) {
 // few days only, there is nothing to pick.
 const fmtYearShort = d => new Date(d + 'T12:00:00').toLocaleDateString(LOC(), { day: 'numeric', month: 'numeric', year: '2-digit' });
 function chartRange(key, root, first, end) {
-  const C = cstate(key), span = first ? daysBetween(first, end) + 1 : 0, avail = RANGES.filter(([k]) => k < span);
+  const C = cstate(key), span = first ? daysBetween(first, end) + 1 : 0, avail = RANGES.filter(([k]) => k < span && !(key === 'gym' && k < 30));
   const range = avail.some(([k]) => k === C.range) ? C.range : 0, el = $('.c-range', root);
   if (el) {
     el.innerHTML = first && avail.length ? seg(key + '-range', [...avail.map(([k]) => [k, t(RANGE_SHORT[k])]), [0, t('Seit Anfang')]], range, 'sm range-seg') : '';
@@ -259,7 +265,7 @@ function drawChart(key) {
   const goalLine = (val, label = 'Ziel') => ({ type: 'line', label: t(label), data: days.map(() => val), borderColor: col.mut2, borderDash: [4, 4], borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 0 });
   const tot = {}; const totals = d => tot[d] ||= dayTotals(d);
   const long = days.length > 270, monthYear = d => new Date(d + 'T12:00:00').toLocaleDateString(LOC(), { month: 'short', year: '2-digit' });
-  let datasets = [], labels = days.map(long ? monthYear : fmtShort), info = '', stacked = false, unit = '', dec = 0, byDay = true, yLim = null, y2Lim = null;
+  let datasets = [], labels = days.map(long ? monthYear : fmtShort), info = '', stacked = false, unit = '', dec = 0, byDay = true, yLim = null, y2Lim = null, zero = null, y2Col = col.f;
   if (metric === 'weight') {
     // every weigh-in, joined by a line; the average on top when picked (then the weigh-ins step back)
     const raw = days.map(d => S.weights[d] ?? null), n = raw.filter(x => x != null).length, a = chartAvg(), dot = n > 150 ? 0 : n > 60 ? 2 : 3;
@@ -336,6 +342,9 @@ function drawChart(key) {
     datasets = [{ type: 'bar', label: t('Wasser'), data: days.map(d => S.water[d] ? S.water[d] / 1000 : null), backgroundColor: col.acc, borderRadius: 4, maxBarThickness: 18 }, goalLine(S.settings.waterGoal / 1000)];
     const wv = days.filter(d => S.water[d] > 0).map(d => S.water[d]);
     info = wv.length ? t('Ø {a} l an {n} Tagen', { a: de(avg(wv) / 1000, 1), n: wv.length }) : t('Keine Einträge in diesem Zeitraum.');
+  } else if (metric === 'gym') {
+    const g = gsChart(C, days, { col, fade }); byDay = false;
+    ({ labels, datasets, info, unit, dec, zero } = g); stacked = !!g.stacked; if (g.y2Col) y2Col = g.y2Col;
   }
   $('.c-info', root).textContent = info;
   cv.setAttribute('aria-label', t(METRICS.find(m => m[0] === metric)[1]) + ' – ' + info);
@@ -343,10 +352,10 @@ function drawChart(key) {
   charts[key] = new Chart(cv, { data: { labels, datasets }, options: { responsive: true, maintainAspectRatio: false, animation: { duration: 300 }, interaction: { mode: 'index', intersect: false },
     plugins: { legend: { display: datasets.filter(x => !x.label.startsWith('_')).length > 1, position: 'bottom', align: 'start', labels: { color: col.mut, boxWidth: 8, boxHeight: 8, usePointStyle: true, pointStyle: 'circle', padding: 14, filter: it => !it.text.startsWith('_'), sort: (a, b) => a.datasetIndex - b.datasetIndex } },
       tooltip: { backgroundColor: col.bg, titleColor: col.ink, bodyColor: col.ink, borderColor: col.line, borderWidth: 1, padding: 10, cornerRadius: 10, usePointStyle: true, boxPadding: 4,
-        filter: it => it.parsed.y != null && !it.dataset.label.startsWith('_'), callbacks: { title: it => it.length ? (byDay ? fmtDate(days[it[0].dataIndex]) + (long ? ' ' + days[it[0].dataIndex].slice(0, 4) : '') : it[0].label) : '', label: c => ` ${c.dataset.label}: ${de(c.parsed.y, dec)} ${unit}` } } },
+        filter: it => it.parsed.y != null && !it.dataset.label.startsWith('_'), callbacks: { title: it => it.length ? (byDay ? fmtDate(days[it[0].dataIndex]) + (long ? ' ' + days[it[0].dataIndex].slice(0, 4) : '') : it[0].label) : '', label: c => ` ${c.dataset.label}: ${c.dataset.fmt ? c.dataset.fmt(c.parsed.y) : `${de(c.parsed.y, c.dataset.dec ?? dec)} ${c.dataset.unit ?? unit}`}` } } },
     scales: { x: { stacked, ticks: { color: col.mut, maxTicksLimit: long ? 5 : 6, maxRotation: 0, autoSkipPadding: 14 }, grid: { display: false }, border: { display: false } },
-      y: { stacked, ticks: { color: col.mut, maxTicksLimit: 5 }, grid: { color: col.line }, border: { display: false }, beginAtZero: !['weight', 'meas', 'tdee', 'bf'].includes(metric), ...yLim },
-      ...(datasets.some(x => x.yAxisID === 'y2') ? { y2: { position: 'right', ticks: { color: col.f, maxTicksLimit: 5 }, grid: { display: false }, border: { display: false }, ...y2Lim } } : {}) } } });
+      y: { stacked, ticks: { color: col.mut, maxTicksLimit: 5 }, grid: { color: col.line }, border: { display: false }, beginAtZero: zero ?? !['weight', 'meas', 'tdee', 'bf'].includes(metric), ...yLim },
+      ...(datasets.some(x => x.yAxisID === 'y2') ? { y2: { position: 'right', ticks: { color: y2Col, maxTicksLimit: 5 }, grid: { display: false }, border: { display: false }, ...y2Lim } } : {}) } } });
 }
 
 function measureSheet(d = today()) {

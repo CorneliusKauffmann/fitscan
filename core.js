@@ -30,8 +30,46 @@ const cleanName = s => String(s).replace(/\s*\d+[.,]\d\d\s?€/g, '').replace(/\
 // ---------- State ----------
 const DEFAULT = () => ({ profile: null, goals: { kcal: 2200, p: 140, c: 240, f: 75, manual: false }, entries: {}, weights: {},
   foods: {}, products: {}, fixes: {}, recipes: {}, recents: [], favorites: {}, water: {}, measures: {}, workouts: {}, checkins: [], scanHistory: [], fast: null, fastLog: [],
-  gym: { sessions: [], plans: [], custom: {}, active: null, rest: 120 },
+  gym: { sessions: [], plans: [], custom: {}, active: null, rest: 120 }, trash: [],
   settings: { theme: 'light', lang: null } });
+// ---------- Trash ----------
+// Whatever is deleted stays TRASH_DAYS in the trash (Profile › Settings › Trash) and can be put back from there; the
+// undo in the toast does the same and takes it out again. An item holds what was removed, by kind:
+// e {day: [entries]}, water {day: ml}, wo {day: [workouts]}, w {day: kg}, bf {day: measures of that day},
+// gs [gym sessions], plans [plans]; i = where a single one stood; all = the whole state (Delete all data).
+// label is written when deleting, ic its icon.
+const TRASH_DAYS = 30, DAY_MS = 864e5;
+function trashPut(label, data, ic = 'trash') { const it = { id: uid(), at: Date.now(), label, ic, data }; S.trash.unshift(it); return it; }
+function trashRestore(it) {
+  if (it.data?.all) return trashRestoreAll(it);
+  const d = it.data || {}, same = (a, b) => a === b || (a?.id != null && a.id === b?.id);
+  const back = (arr, xs) => xs.forEach(x => { if (!arr.some(y => same(y, x))) arr.splice(xs.length === 1 && d.i != null ? Math.min(d.i, arr.length) : arr.length, 0, x); });
+  for (const [day, es] of Object.entries(d.e || {})) back(S.entries[day] ||= [], es);
+  for (const [day, ws] of Object.entries(d.wo || {})) back(S.workouts[day] ||= [], ws);
+  for (const [day, ml] of Object.entries(d.water || {})) if (!(S.water[day] > 0)) S.water[day] = ml;
+  for (const [day, kg] of Object.entries(d.w || {})) if (S.weights[day] == null) S.weights[day] = kg;
+  // a body-fat value measured again since then wins; the tape measures of the day are merged
+  for (const [day, m] of Object.entries(d.bf || {})) { const cur = S.measures[day] || {}; S.measures[day] = cur.bf != null ? { ...m, ...cur } : { ...cur, ...m }; }
+  if (d.gs) back(S.gym.sessions, d.gs);
+  if (d.plans) back(S.gym.plans, d.plans);
+  S.trash = S.trash.filter(x => x.id !== it.id);
+}
+// Everything at once (after Delete all data): the old state comes back as it was; what was entered since then is
+// kept as well (the newer weight of a day wins), and so is the trash.
+function trashRestoreAll(it) {
+  const o = JSON.parse(JSON.stringify(it.data.all)), cur = S, byId = (a, b) => b.forEach(x => { if (!a.some(y => y === x || (y?.id != null && y.id === x?.id))) a.push(x); });
+  for (const k of ['entries', 'workouts']) { o[k] ||= {}; for (const [day, xs] of Object.entries(cur[k] || {})) byId(o[k][day] ||= [], xs); }
+  for (const k of ['weights', 'foods', 'products', 'fixes', 'recipes', 'favorites']) o[k] = { ...(o[k] || {}), ...(cur[k] || {}) };
+  o.water ||= {}; for (const [day, ml] of Object.entries(cur.water || {})) if (ml > 0) o.water[day] = ml;
+  o.measures ||= {}; for (const [day, m] of Object.entries(cur.measures || {})) o.measures[day] = { ...(o.measures[day] || {}), ...m };
+  o.gym ||= { sessions: [], plans: [], custom: {} }; byId(o.gym.sessions ||= [], cur.gym.sessions); byId(o.gym.plans ||= [], cur.gym.plans);
+  o.gym.custom = { ...(o.gym.custom || {}), ...cur.gym.custom }; o.gym.active = cur.gym.active || o.gym.active || null;
+  o.profile ||= cur.profile; o.settings = { ...(o.settings || {}), theme: cur.settings.theme, lang: cur.settings.lang };
+  o.trash = cur.trash.filter(x => x.id !== it.id);
+  S = sanitize(o);
+}
+// the days an item touches, for its line in the trash
+const trashDays = it => { const d = it.data || {}; if (d.all) return [...new Set([...Object.keys(d.all.entries || {}).filter(k => d.all.entries[k]?.length), ...Object.keys(d.all.weights || {})])].sort(); return [...new Set([...['e', 'wo', 'water', 'w', 'bf'].flatMap(k => Object.keys(d[k] || {})), ...(d.gs || []).map(s => s.d)])].sort(); };
 function sanitize(o) {
   const d = DEFAULT(); if (!isObj(o)) o = {};
   const s = Object.assign(d, o);
@@ -57,6 +95,8 @@ function sanitize(o) {
   if (g.active && !(isObj(g.active) && +g.active.t0 > 0 && Array.isArray(g.active.ex))) g.active = null;
   if (g.active) g.active.ex = g.active.ex.filter(okEx).map(en => ({ ...en, sets: en.sets.filter(x => isObj(x)) }));
   g.rest = +g.rest >= 0 ? +g.rest : 120;
+  // the trash: well-formed items younger than TRASH_DAYS; older ones are gone for good
+  s.trash = Array.isArray(s.trash) ? s.trash.filter(x => isObj(x) && isObj(x.data) && +x.at > 0 && Date.now() - x.at < TRASH_DAYS * DAY_MS) : [];
   if (s.fast && !(+s.fast.start > 0 && +s.fast.start <= Date.now())) s.fast = null;
   s.fastLog = s.fastLog.filter(x => x && Number.isFinite(+x.h));
   const st = s.settings;

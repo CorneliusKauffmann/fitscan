@@ -97,7 +97,7 @@ function gxCard(en, i) {
       <button class="gx-v" data-a="val" data-i="${i}" data-s="${si}" data-f="r">${repTxt(e, s.r)}</button>
       <button class="gx-ck" data-a="ck" data-i="${i}" data-s="${si}" aria-label="${t('Satz abhaken')}">${I('check')}</button></div>`;
   }).join('');
-  const wl = e.kind === 'bw' ? t('+kg') : e.kind === 'assist' ? t('Hilfe') : 'kg', rl = e.kind === 'time' ? t('Zeit') : t('Wdh.');
+  const wl = e.kind === 'bw' ? t('+kg') : e.kind === 'assist' ? t('Hilfe') : e.eq === 'db' ? `kg<small>${t('je Hantel')}</small>` : 'kg', rl = e.kind === 'time' ? t('Zeit') : t('Wdh.');
   let line = '';
   if (info) {
     const up = info.d == null ? null : e.kind === 'time' ? (info.d > 0 ? 'up' : info.d < 0 ? 'down' : 'same') : info.pct > 1.5 ? 'up' : info.pct < -1.5 ? 'down' : 'same';
@@ -168,7 +168,7 @@ function gxPad({ e, s, field = 'w', title, prev, ok, onOk, onDel, noWu = false }
   const v = { w: s.w ?? (e.kind ? 0 : null), r: s.r ?? null }; let f = field, buf = null, wu = !!s.wu;
   const bd = document.createElement('div'), pd = document.createElement('div');
   bd.className = 'backdrop pad-bd'; pd.className = 'pad gx-pad'; pd.setAttribute('role', 'dialog'); pd.setAttribute('aria-modal', 'true'); pd.setAttribute('aria-label', title);
-  const unit = k => k === 'w' ? (e.kind === 'bw' ? t('kg extra') : e.kind === 'assist' ? t('kg Hilfe') : 'kg') : e.kind === 'time' ? t('Sek.') : t('Wdh.');
+  const unit = k => k === 'w' ? (e.kind === 'bw' ? t('kg extra') : e.kind === 'assist' ? t('kg Hilfe') : e.eq === 'db' ? t('kg je Hantel') : 'kg') : e.kind === 'time' ? t('Sek.') : t('Wdh.');
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'del'];
   pd.innerHTML = `<div class="grab"></div><header class="pad-head"><span class="pad-t">${esc(title)}</span><button class="close" data-x aria-label="${t('Schließen')}">${I('x')}</button></header>
     <div class="sp-vals">${['w', 'r'].map(k => `<div class="sp-v" data-f="${k}"><button class="sp-st" data-st="-1" data-k="${k}" aria-label="−">${I('minus')}</button>
@@ -441,8 +441,8 @@ function gxPlanEdit(plan, fromSession) {
     };
     if ($('#gpDel', sh)) $('#gpDel', sh).onclick = async () => {
       if (!await confirmSheet({ title: t('Plan löschen?'), text: t('Deine Trainings bleiben im Verlauf.'), ok: t('Löschen'), danger: true })) return;
-      const k = S.gym.plans.findIndex(q => q.id === p.id), [old] = S.gym.plans.splice(k, 1); save(); if (ui.tab === 'gym') rerender();
-      undoable(t('Plan gelöscht'), () => { S.gym.plans.splice(k, 0, old); save(); if (ui.tab === 'gym') rerender(); });
+      const k = S.gym.plans.findIndex(q => q.id === p.id), [old] = S.gym.plans.splice(k, 1), it = trashPut(t('Plan „{n}“', { n: old.name }), { plans: [old], i: k }, 'book'); save(); if (ui.tab === 'gym') rerender();
+      undoable(t('Plan gelöscht'), () => { trashRestore(it); save(); if (ui.tab === 'gym') rerender(); });
     };
   }, { keepScroll: true });
   draw();
@@ -489,8 +489,9 @@ function gxDelSession(s) {
   const k = S.gym.sessions.indexOf(s); if (k < 0) return;
   S.gym.sessions.splice(k, 1);
   const ws = S.workouts[s.d] || [], wi = ws.findIndex(w => w.gym === s.id), w = wi >= 0 ? ws.splice(wi, 1)[0] : null; if (w && !ws.length) delete S.workouts[s.d];
+  const it = trashPut(t('Training „{n}“', { n: s.name || t('Freies Training') }), { gs: [s], i: k, wo: w ? { [s.d]: [w] } : {} }, 'dumbbell');
   save(); closeSheet(); rerender();
-  undoable(t('Training gelöscht'), () => { S.gym.sessions.splice(k, 0, s); if (w) (S.workouts[s.d] ||= []).push(w); save(); rerender(); });
+  undoable(t('Training gelöscht'), () => { trashRestore(it); save(); rerender(); });
 }
 
 // ---------- Start (from the + menu) ----------

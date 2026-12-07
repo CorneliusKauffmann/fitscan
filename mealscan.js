@@ -26,6 +26,8 @@ const MS = (() => {
   const GEM_MODELS = [['gemini-3.8-flash', 'Gemini 3.8 Flash', 'low', 45000], ['gemini-3.5-flash-lite', 'Gemini Flash-Lite', null, 45000]];
   // Long edge sent: inside both models' image limits, so the photo arrives sharp and the boxes fit ours.
   const MAX_EDGE = 1568;
+  // Extra photos from other angles only show heights and fill levels: smaller is enough. At most 3 photos per meal.
+  const SIDE_EDGE = 1024, MAX_PHOTOS = 3;
   const COLORS = ['#2563eb', '#f59e0b', '#10b981', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#84cc16'];
   // volume = top area × height × k: a layer fills its outline, a heap is about half a cylinder (spherical cap),
   // a rounded piece two thirds (half ellipsoid), a loose pile has air in it, a glass is nearly a cylinder.
@@ -78,11 +80,11 @@ const MS = (() => {
   }
 
   // ---------- Photo ----------
-  function loadPhoto(file) {
+  function loadPhoto(file, edge = MAX_EDGE) {
     return new Promise((res, rej) => {
       const url = URL.createObjectURL(file), img = new Image();
       img.onload = () => {
-        const k = Math.min(1, MAX_EDGE / Math.max(img.naturalWidth, img.naturalHeight));
+        const k = Math.min(1, edge / Math.max(img.naturalWidth, img.naturalHeight));
         const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c);
       };
@@ -109,7 +111,7 @@ const MS = (() => {
     claude: 'Coordinates: pixels of the image exactly as given (origin top left, x to the right, y down). Use absolute pixels, never normalized values.',
     gemini: 'Coordinates: x0, y0, x1, y1 are normalized to 0–1000 (0, 0 is the top left corner, x0/x1 run across the width, y0/y1 down the height), as you usually give bounding boxes. px_per_cm, however, is in pixels of the full-size image stated in the request.',
   };
-  const SYSTEM = `You measure the food in a single photo for a calorie tracker. The app computes each item's weight bottom-up from your geometry (top area × height × shape factor × density) and combines it with your own weight estimate, so be precise about both.
+  const SYSTEM = `You measure the food in a photo of a meal for a calorie tracker (sometimes with extra photos of the same meal from other angles). The app computes each item's weight bottom-up from your geometry (top area × height × shape factor × density) and combines it with your own weight estimate, so be precise about both.
 
 {COORDS}
 
@@ -126,17 +128,22 @@ For every distinct component (e.g. rice, chicken breast, sauce, broccoli, a slic
 - confidence: how sure you are about what the item is and how much of it there is.
 - parts: for a composite food that is eaten as one thing but built from distinct ingredients (burger, sandwich, wrap, döner, hot dog, pizza, toast, sushi, a bowl with toppings, a filled roll), work it out bottom-up: list every ingredient once with count × g_each – what you can see (two stacked patties = count 2, three cheese slices = count 3) plus what such a dish normally contains although hidden (sauce, butter, oil). unit: how it is counted in German ("Stück", "Scheibe", "Hälfte", "EL", "Blatt", "Portion"), unit_en in English. Nutrition per 100 g of that ingredient as prepared. Example cheeseburger: bun 1 Stück × 75 g, beef patty 1 Stück × 110 g, cheddar 1 Scheibe × 20 g, burger sauce 1 EL × 15 g, lettuce 2 Blatt × 5 g, tomato 2 Scheibe × 12 g. Then grams of the item is the sum of the parts and its kcal … sugar are the weighted mix per 100 g. For a simple food (rice, a steak, an apple, a glass of water) parts is an empty list. Two burgers on a plate are two items, each with its own box and parts.
 
+Extra photos: when more than one photo is given, the first is the main photo (usually from above) and every box, fill and px_per_cm refers to it alone. The others show the same meal from the side or at a slant: use them for what a top view hides – the height of heaps and layers, how full a glass, cup or bowl is, how deep a bowl or plate is, food stacked on or hidden under other food – and base height_cm on them. Never list a food twice because it appears in several photos.
+
 Leave out plates, cutlery, packaging and any hand. Do not list the same food twice. Merge garnish under 5 g into the item it lies on.
 
 px_per_cm: the scale in the plane of the table. If the request gives a measured scale, return that value; otherwise estimate it from the plate, cutlery, glasses or other objects of known size (a dinner plate is usually 26–28 cm across).
 
 dish: a short German name of the whole meal, dish_en in English. If there is no food in the photo, set is_food to false, items to an empty list and say why in note. note: otherwise one short sentence {LANG} about anything that limits the estimate (empty when nothing does).`;
   const system = p => SYSTEM.replace('{COORDS}', COORDS[p]).replace('{LANG}', LANG === 'en' ? 'in English' : 'in German');
-  function request(cv, hand, p) {
-    const W = cv.width, H = cv.height, n = p === 'gemini', bx = b => n ? [b[0] / W, b[1] / H, b[2] / W, b[3] / H].map(v => Math.round(v * 1000)) : b;
+  // the question: photo 1 with its size and scale, then each extra photo with a line saying what it is for
+  function request(cvs, hand, p) {
+    const cv = cvs[0], W = cv.width, H = cv.height, n = p === 'gemini', bx = b => n ? [b[0] / W, b[1] / H, b[2] / W, b[3] / H].map(v => Math.round(v * 1000)) : b;
     const scale = hand ? `A hand lies flat on the table in the box (${bx(hand.box).join(', ')}); it is a size reference, not food. Measured scale: ${hand.ppc.toFixed(1)} px per cm (±8 %) in the plane of the table, in pixels of the full-size image.`
       : 'No reference hand was found. Estimate the scale yourself from the plate, cutlery or other objects.';
-    return { data: cv.toDataURL('image/jpeg', 0.86).split(',')[1], text: `Image size: ${W} × ${H} px. ${scale}` };
+    const more = cvs.slice(1).flatMap((c, i) => [{ text: `Photo ${i + 2}: the same meal from another angle (${c.width} × ${c.height} px). Use it for heights, fill levels and hidden food only; boxes and px_per_cm refer to photo 1.` },
+      { img: c.toDataURL('image/jpeg', 0.82).split(',')[1] }]);
+    return [{ img: cv.toDataURL('image/jpeg', 0.86).split(',')[1] }, { text: `${cvs.length > 1 ? 'Photo 1 (main photo). ' : ''}Image size: ${W} × ${H} px. ${scale}` }, ...more];
   }
   const parse = text => { try { return JSON.parse(String(text).replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, '')); } catch { throw fail('cut'); } };
 
@@ -159,9 +166,8 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     const cents = String(res.model || '').startsWith(MODEL) ? ((u.input_tokens || 0) * PRICE.in + (u.cache_read_input_tokens || 0) * PRICE.in * 0.1 + (u.output_tokens || 0) * PRICE.out) / 1e4 : null;
     return { out, model: 'Claude', cents };
   }
-  async function askClaude(cv, hand, signal) {
-    const { data, text } = request(cv, hand, 'claude');
-    const r = await visClaude(system('claude'), [{ img: data }, { text }], SCHEMA, signal);
+  async function askClaude(cvs, hand, signal) {
+    const r = await visClaude(system('claude'), request(cvs, hand, 'claude'), SCHEMA, signal);
     r.out.cents = r.cents;
     return r.out;
   }
@@ -222,15 +228,15 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     if (!out && c.finishReason && c.finishReason !== 'STOP') throw fail('refusal');
     return { out: parse(out), model: used, lite, cents: null };
   }
-  async function askGemini(cv, hand, signal, onModel) {
-    const { data, text } = request(cv, hand, 'gemini'), W = cv.width, H = cv.height;
-    const r = await visGemini(system('gemini'), [{ img: data }, { text }], SCHEMA, signal, onModel), res = r.out;
+  async function askGemini(cvs, hand, signal, onModel) {
+    const W = cvs[0].width, H = cvs[0].height;
+    const r = await visGemini(system('gemini'), request(cvs, hand, 'gemini'), SCHEMA, signal, onModel), res = r.out;
     // boxes back from 0–1000 to the pixels of our image
     for (const it of res.items || []) { it.x0 *= W / 1000; it.x1 *= W / 1000; it.y0 *= H / 1000; it.y1 *= H / 1000; }
     res.model = r.model; res.cents = null;
     return res;
   }
-  const ask = (cv, hand, signal, onModel) => active() === 'claude' ? askClaude(cv, hand, signal) : askGemini(cv, hand, signal, onModel);
+  const ask = (cvs, hand, signal, onModel) => active() === 'claude' ? askClaude(cvs, hand, signal) : askGemini(cvs, hand, signal, onModel);
   // Any picture question with the connected provider, n independent answers at once (fewer if some fail, e.g. the
   // quota runs out midway; the first error if none comes back). → { outs, model, lite, cents }
   async function vision({ system: sys, parts, schema, n = 1, signal }) {
@@ -352,33 +358,36 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
       <h2 class="wz-title">${t('Einfach von oben fotografieren')}</h2>
       <ol class="ms-tips"><li>${t('Den ganzen Teller von oben ins Bild nehmen')}</li><li>${t('{ai} erkennt jede Zutat und schätzt die Menge', { ai })}</li><li>${t('Du prüfst kurz und trägst alles mit einem Tipp ein')}</li></ol>
       <div class="stack"><label class="btn block big">${I('camera')}${t('Foto aufnehmen')}<input type="file" accept="image/*" capture="environment" hidden class="msFile"></label>
-        <label class="btn block secondary">${I('image')}${t('Aus Fotos wählen')}<input type="file" accept="image/*" hidden class="msFile"></label></div>
-      <div class="ms-tip">${I('zap')}<span><b>${t('Noch genauer:')}</b> ${t('Leg eine Hand flach neben den Teller. FitScan misst sie und weiß dann, wie groß alles ist. Ohne Hand schätzt {ai} das über Teller und Besteck.', { ai })}</span></div>`, sh => {
-      $$('.msFile', sh).forEach(i => i.onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) { closeSheet(); analyze(f, { date, meal: m }); } });
+        <label class="btn block secondary">${I('image')}${t('Aus Fotos wählen')}<input type="file" accept="image/*" multiple hidden class="msFile"></label></div>
+      <div class="ms-tip">${I('zap')}<span><b>${t('Noch genauer:')}</b> ${t('Leg eine Hand flach neben den Teller. FitScan misst sie und weiß dann, wie groß alles ist. Ohne Hand schätzt {ai} das über Teller und Besteck.', { ai })}</span></div>
+      <div class="ms-tip">${I('camera')}<span><b>${t('Glas, Schüssel, hohe Portion?')}</b> ${t('Ein zweites Foto schräg von der Seite zeigt Füllstand und Höhe. Du kannst es nach der Schätzung nachreichen oder gleich mehrere Fotos auswählen – das erste ist das Hauptfoto.')}</span></div>`, sh => {
+      $$('.msFile', sh).forEach(i => i.onchange = e => { const fs = [...e.target.files].slice(0, MAX_PHOTOS); e.target.value = ''; if (fs.length) { closeSheet(); analyze(fs, { date, meal: m }); } });
       const box = $('#msConn', sh); connLine(box); box.onclick = () => pinged && !pinged.ok && pinged.kind === 'auth' ? settingsSheet() : connLine(box, true);
     });
   }
 
-  async function analyze(file, { date, meal }) {
+  // files: the main photo first, then up to two from other angles
+  async function analyze(files, { date, meal }) {
     ctl?.abort(); ctl = new AbortController(); const signal = ctl.signal, ai = aiName();
     const el = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'mscan', className: 'bscan ms-scan' }));
     const close = () => { ctl?.abort(); el.remove(); };
     const dots = Array.from({ length: 14 }, (_, i) => `<i style="left:${8 + Math.random() * 84}%;top:${8 + Math.random() * 84}%;animation-delay:${(i * 0.37 + Math.random() * 0.3).toFixed(2)}s"></i>`).join('');
     el.innerHTML = `<div class="ms-stage"><div class="ms-fig"><img alt=""><svg class="ms-ov"></svg>
-      <div class="ms-fx" aria-hidden="true"><i class="ms-sweep"><b></b></i><span class="ms-dots">${dots}</span><i class="ms-corners"></i><i class="ms-flash"></i></div></div></div>
+      <div class="ms-fx" aria-hidden="true"><i class="ms-sweep"><b></b></i><span class="ms-dots">${dots}</span><i class="ms-corners"></i><i class="ms-flash"></i></div><div class="ms-thumbs"></div></div></div>
       <div class="bs-top"><button class="glass-btn" id="msClose" aria-label="${t('Schließen')}">${I('x')}</button><span></span><span style="width:42px"></span></div>
       <div class="bs-card"><span class="bs-step">${t('Foto-Schätzung')}</span>
         <ul class="ms-steps"><li id="ms1">${t('Maßstab suchen')}</li><li id="ms2">${t('{ai} erkennt die Zutaten', { ai })}</li><li id="ms3">${t('Mengen hochrechnen')}</li></ul>
         <div class="ms-err hidden" id="msErr"><p id="msErrT"></p><div class="btn-row"><button class="btn secondary" id="msAgain">${t('Neues Foto')}</button><button class="btn" id="msX">${t('Schließen')}</button><button class="btn hidden" id="msRetry">${I('repeat')}${t('Nochmal versuchen')}</button></div></div></div>`;
     $('#msClose', el).onclick = close; $('#msX', el).onclick = close;
     $('#msAgain', el).onclick = () => { close(); start({ date, meal }); };
-    $('#msRetry', el).onclick = () => { close(); analyze(file, { date, meal }); };
+    $('#msRetry', el).onclick = () => { close(); analyze(files, { date, meal }); };
     const step = (i, cls, label) => { const li = $('#ms' + i, el); li.className = cls; if (label) li.textContent = label; };
     const failed = (msg, retry = false) => { el.classList.remove('think'); el.classList.add('done', 'fail'); $('#msErrT', el).textContent = msg; $('#msErr', el).classList.remove('hidden'); $$('.ms-steps li.run', el).forEach(li => li.className = 'bad');
       $('#msRetry', el).classList.toggle('hidden', !retry); $('#msX', el).classList.toggle('hidden', retry); };
-    let cv; try { cv = await loadPhoto(file); } catch { return failed(t('Das Foto ließ sich nicht öffnen.')); }
-    const W = cv.width, H = cv.height, img = $('.ms-fig img', el), ov = $('.ms-ov', el);
+    let cvs; try { cvs = await Promise.all(files.map((f, i) => loadPhoto(f, i ? SIDE_EDGE : MAX_EDGE))); } catch { return failed(t('Das Foto ließ sich nicht öffnen.')); }
+    const cv = cvs[0], W = cv.width, H = cv.height, img = $('.ms-fig img', el), ov = $('.ms-ov', el), thumbs = cvs.slice(1).map(thumb);
     img.src = cv.toDataURL('image/jpeg', 0.8); ov.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    $('.ms-thumbs', el).innerHTML = thumbs.map(s => `<img src="${s}" alt="">`).join('');
     const fit = () => { const stg = $('.ms-stage', el), k = Math.min(stg.clientWidth / W, stg.clientHeight / H); Object.assign($('.ms-fig', el).style, { width: W * k + 'px', height: H * k + 'px' }); };
     fit(); addEventListener('resize', fit, { once: true });
 
@@ -388,12 +397,12 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     if (hand) { ov.innerHTML = handSvg(hand, W, H); step(1, 'ok', t('Hand erkannt · 1 cm ≈ {p} px', { p: de(hand.ppc, 0) })); }
     else step(1, 'warn', t('Keine Hand gefunden – {ai} schätzt den Maßstab', { ai }));
 
-    step(2, 'run'); el.classList.add('think');
+    step(2, 'run', cvs.length > 1 ? t('{ai} wertet {n} Fotos aus', { ai, n: cvs.length }) : ''); el.classList.add('think');
     const t0 = Date.now(), li2 = $('#ms2', el); let who = li2.textContent;
     const tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); li2.textContent = s >= 6 ? `${who} · ${s} s` : who; }, 1000);
     const onModel = m => { who = t('{m} springt ein', { m }); li2.textContent = who; };
     let out;
-    try { out = await ask(cv, hand, signal, onModel); }
+    try { out = await ask(cvs, hand, signal, onModel); }
     catch (e) { if (signal.aborted) return; lastRun({ ok: false, s: Math.round((Date.now() - t0) / 1000), kind: e.kind || 'net' }); pinged = null; return failed(errText(e, ai), ['timeout', 'net', 'http', 'cut', 'rate', 'quota'].includes(e.kind)); }
     finally { clearInterval(tick); }
     if (!out.is_food || !out.items?.length) { step(2, 'bad'); return failed(out.note || t('Auf dem Foto ist kein Essen zu erkennen.')); }
@@ -402,7 +411,7 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     step(3, 'run');
     const ppc = hand?.ppc || clamp(out.px_per_cm, 0, 500), src = hand ? 'hand' : ppc ? 'plate' : null;
     const items = out.items.map(it => measure(it, W, H, ppc, src)).filter(x => x.g >= 1);
-    st = { W, H, img: img.src, hand, ppc, src, items, date, meal, ai, model: out.model || '', dish: (LANG === 'en' ? out.dish_en : out.dish) || out.dish || '', note: out.note || '', cents: out.cents, whole: localStorage.getItem('fitscan-ms-whole') === '1', open: new Set(items.map((x, i) => x.parts ? i : -1).filter(i => i >= 0)) };
+    st = { W, H, img: img.src, files, thumbs, hand, ppc, src, items, date, meal, ai, model: out.model || '', dish: (LANG === 'en' ? out.dish_en : out.dish) || out.dish || '', note: out.note || '', cents: out.cents, whole: localStorage.getItem('fitscan-ms-whole') === '1', open: new Set(items.map((x, i) => x.parts ? i : -1).filter(i => i >= 0)) };
     lastRun({ ok: true, s: Math.round((Date.now() - t0) / 1000), model: out.model || ai });
     ov.insertAdjacentHTML('beforeend', boxesSvg(items, W));
     step(3, 'ok'); el.classList.remove('think'); el.classList.add('done');
@@ -438,11 +447,12 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     const tt = totals(), scale = st.src === 'hand' ? `${I('check')}${t('Hand als Maßstab')}` : st.src ? t('Maßstab aus Teller geschätzt') : t('Ohne Maßstab');
     const cost = st.cents != null ? t('≈ {c} Cent', { c: de(Math.max(0.1, st.cents), st.cents < 1 ? 1 : 0) }) : st.model ? t('Kostenlos · {m}', { m: st.model }) : '';
     openSheet(`${sheetHead(esc(st.dish || t('Mahlzeit')), t('Foto-Schätzung'))}
-      <div class="ms-photo"><img src="${st.img}" alt=""><svg class="ms-ov" viewBox="0 0 ${st.W} ${st.H}">${boxesSvg(st.items, st.W)}</svg></div>
+      <div class="ms-photo"><img src="${st.img}" alt=""><svg class="ms-ov" viewBox="0 0 ${st.W} ${st.H}">${boxesSvg(st.items, st.W)}</svg>${st.thumbs.length ? `<div class="ms-thumbs">${st.thumbs.map(s => `<img src="${s}" alt="">`).join('')}</div>` : ''}</div>
       <div class="ms-total"><div><b>${de(tt.kcal)}</b><span>kcal</span><span class="pm">± ${de(Math.max(10, Math.round(tt.sd / 10) * 10))}</span></div>
         <div class="ms-mac">${MACROS.map(([k, l]) => `<span><i style="background:var(--${k})"></i>${t(l)} <b>${r0(tt[k])} g</b></span>`).join('')}</div></div>
-      <div class="ms-meta"><span class="pill${st.src === 'hand' ? ' good' : ''}">${scale}</span>${cost ? `<span class="pill">${esc(cost)}</span>` : ''}</div>
+      <div class="ms-meta"><span class="pill${st.src === 'hand' ? ' good' : ''}">${scale}</span>${st.files.length > 1 ? `<span class="pill good">${I('camera')}${t('{n} Fotos', { n: st.files.length })}</span>` : ''}${cost ? `<span class="pill">${esc(cost)}</span>` : ''}</div>
       ${st.note ? `<p class="hint">${esc(st.note)}</p>` : ''}
+      ${st.files.length < MAX_PHOTOS ? `<label class="ms-angle"><span class="row-ic">${I('camera')}</span><span class="grow"><span class="nm">${st.files.length > 1 ? t('Noch ein Foto aus anderem Winkel') : t('Foto aus anderem Winkel')}</span><span class="sub">${t('Zeigt Füllstand und Höhe – {ai} schätzt dann neu', { ai: st.ai || aiName() })}</span></span>${I('plus', 'ms-angle-p')}<input type="file" accept="image/*" hidden id="msAngle"></label>` : ''}
       <div class="card list">${st.items.map((x, i) => {
         const open = x.parts && st.open.has(i);
         const head = `<div class="row-item ms-it${x.on ? '' : ' off'}${x.parts ? ' ms-comp' : ''}" data-i="${i}">
@@ -464,6 +474,7 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
       ${seg('msMeal', MEALS.map(([k]) => [k, mealName(k)]), st.meal, 'sm ms-meals')}
       <div class="stack"><button class="btn block big" id="msAdd"${tt.n ? '' : ' disabled'}>${t('{n} kcal eintragen', { n: de(tt.kcal) })}</button></div>`, sh => {
       bindSeg(sh, 'msMeal', m => { st.meal = m; });
+      if ($('#msAngle', sh)) $('#msAngle', sh).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) { closeSheet(); analyze([...st.files, f], { date: st.date, meal: st.meal }); } };
       if ($('#msHow', sh)) bindSeg(sh, 'msHow', k => { st.whole = k === 'whole'; try { localStorage.setItem('fitscan-ms-whole', st.whole ? '1' : ''); } catch {} resultSheet(); });
       $$('[data-g]', sh).forEach(b => b.onclick = () => { const x = st.items[+b.dataset.g];
         numPad({ title: x.name, value: x.g, unit: 'g', step: 10, min: 1, max: 3000, digits: 4, info: v => `${de(itemN(x, v).kcal)} kcal`,
@@ -495,6 +506,12 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
   }
 
   // ---------- Drawing ----------
+  // a small square preview of an extra photo
+  function thumb(cv) {
+    const s = 160, c = document.createElement('canvas'), k = s / Math.min(cv.width, cv.height); c.width = c.height = s;
+    c.getContext('2d').drawImage(cv, (s - cv.width * k) / 2, (s - cv.height * k) / 2, cv.width * k, cv.height * k);
+    return c.toDataURL('image/jpeg', 0.8);
+  }
   function boxesSvg(items, W) {
     const sw = Math.max(2, W / 260), fs = Math.max(14, W / 34);
     return items.map((x, i) => {

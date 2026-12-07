@@ -57,7 +57,7 @@ function renderSettings(v) {
     <div class="row-item"><span class="grow nm">${t('Sprache')}</span>${seg('sLang', [['de', 'Deutsch'], ['en', 'English']], LANG, 'sm')}</div></div>
 
   <div class="sec"><h4>${t('Hilfe & Extras')}</h4></div>
-  <div class="card list">${navRow('sOnb', 'compass', t('Einrichtung erneut starten'))}${navRow('demo', 'flask', t('Demo-Daten laden'), t('Sechs Wochen Beispieldaten'))}</div>
+  <div class="card list">${navRow('sOnb', 'compass', t('Einrichtung erneut starten'))}${hasOwnData() ? '' : navRow('demo', 'flask', t('Demo-Daten laden'), t('Sechs Wochen Beispieldaten'))}</div>
   <div class="card list"><button class="row-item danger-row" id="wipe">${t('Alle Daten löschen')}</button></div>
   <p class="foot">${t('Alles bleibt auf diesem Gerät – kein Konto, keine Cloud, keine Paywall.')}<br>${t('{p} Produkte offline · {b} Lebensmittel & Gerichte eingebaut', { p: Object.keys(S.products).length, b: BASE_FOODS.length + CHAIN_FOODS.length })} · <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a><br>${t('Version {v}', { v: APP_VERSION })}</p>`;
 
@@ -79,15 +79,45 @@ function renderSettings(v) {
   $('#exCsvBtn').onclick = csvSheet;
   $('#imOtherBtn').onclick = importHelpSheet;
   $('#dClean').onclick = cleanSheet;
-  $('#demo').onclick = async () => {
-    if (Object.keys(S.entries).length && !await confirmSheet({ title: t('Demo-Daten laden?'), text: t('Die letzten sechs Wochen im Tagebuch werden mit Beispieldaten überschrieben.'), ok: t('Laden') })) return;
+  $('#dTrash').onclick = () => trashSheet();
+  if ($('#demo')) $('#demo').onclick = () => {
+    if (hasOwnData()) { toast(t('Demo-Daten gibt es nur in einer leeren App – deine Daten bleiben, wie sie sind.')); return; }
     seedDemo(); toast(t('Demo-Daten geladen')); go('progress');
   };
   $('#sOnb').onclick = () => onboarding(0, S.profile ? { ...S.profile } : null);
-  $('#wipe').onclick = async () => {
-    if (!await confirmSheet({ title: t('Alle Daten löschen?'), text: t('Tagebuch, Gewicht, eigene Lebensmittel und Einstellungen werden von diesem Gerät entfernt. Das kann nicht rückgängig gemacht werden.'), ok: t('Alle Daten löschen'), danger: true })) return;
-    const { theme, lang } = S.settings; S = sanitize({}); Object.assign(S.settings, { theme, lang }); save(); ui.date = today(); go('profile'); toast(t('Alle Daten gelöscht'));
-  };
+  $('#wipe').onclick = wipeSheet;
+}
+const hasOwnData = () => Object.values(S.entries).some(a => a?.length) || Object.keys(S.weights).length > 0 || S.gym.sessions.length > 0 || Object.keys(S.measures).length > 0;
+
+// Delete all data: what is on the device, then the word typed in by hand – a slip of the finger is not enough. Nothing
+// is gone right away: the whole state goes to the trash for TRASH_DAYS days (the trash itself is kept), the toast can
+// undo it, and the trash or the welcome screen bring it back.
+function wipeSheet() {
+  const days = Object.values(S.entries).filter(a => a?.length).length, n = (x, one, many) => x ? t(x === 1 ? one : many, { n: de(x) }) : '';
+  const what = [n(days, '{n} Tag im Tagebuch', '{n} Tage im Tagebuch'), n(Object.keys(S.weights).length, '{n} Wiegung', '{n} Wiegungen'), n(S.gym.sessions.length, '{n} Training', '{n} Trainings'),
+    n(Object.keys(S.measures).length, '{n} Tag mit Körpermaßen', '{n} Tage mit Körpermaßen'), n(Object.keys(S.foods).length + Object.keys(S.recipes).length, '{n} eigenes Lebensmittel oder Rezept', '{n} eigene Lebensmittel und Rezepte')].filter(Boolean);
+  const word = t('LÖSCHEN');
+  openSheet(`${sheetHead(t('Alle Daten löschen?'))}
+    <p class="lead">${t('Damit wird alles auf diesem Gerät zurückgesetzt:')}</p>
+    ${what.length ? `<ul class="wp-list">${what.map(x => `<li>${x}</li>`).join('')}<li>${t('Profil, Ziele und Einstellungen')}</li></ul>` : ''}
+    <div class="wp-safe">${I('undo')}<p>${t('Alles kommt zuerst in den Papierkorb und lässt sich dort {d} Tage lang mit einem Tipp wiederherstellen.', { d: TRASH_DAYS })}</p></div>
+    <label class="field wp-field"><span>${t('Zum Bestätigen {w} eintippen', { w: `<b>${word}</b>` })}</span><span class="field-in"><input id="wpIn" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"></span></label>
+    <div class="stack"><button class="btn block secondary" id="wpNo">${t('Abbrechen – Daten behalten')}</button>
+      <button class="btn block danger" id="wpOk" disabled>${I('trash')}${t('Alle Daten löschen')}</button>
+      <button class="btn plain block" id="wpBk">${I('download')}${t('Vorher ein Backup sichern')}</button></div>`, sh => {
+    const inp = $('#wpIn', sh), okB = $('#wpOk', sh), match = () => inp.value.trim().toLocaleUpperCase(LOC()) === word.toLocaleUpperCase(LOC());
+    inp.oninput = () => { okB.disabled = !match(); };
+    $('#wpNo', sh).onclick = () => closeSheet();
+    $('#wpBk', sh).onclick = () => { closeSheet(); setTimeout(backupNow, 220); };
+    okB.onclick = () => { if (!match()) return; closeSheet(); wipeAll(); };
+  });
+}
+function wipeAll() {
+  const snap = JSON.parse(JSON.stringify({ ...S, trash: [] })), keep = S.trash, { theme, lang } = S.settings;
+  S = sanitize({}); Object.assign(S.settings, { theme, lang }); S.trash = keep;
+  const it = trashPut(t('Alle Daten · Stand {d}', { d: fmtShort(today()) }), { all: snap }, 'database');
+  save(); ui.date = today(); go('profile');
+  undoable(t('Alle Daten im Papierkorb'), () => { trashRestore(it); save(); go('profile'); toast(t('Alle Daten wiederhergestellt')); });
 }
 
 // The backup with its state: green when everything is saved (or the next reminder is not due yet), orange otherwise.
@@ -98,24 +128,51 @@ function dataCards(st) {
   return `${GD.available() ? driveCard() : fileCard()}
   <button class="card imp-card" id="imOtherBtn"><span class="imp-art" aria-hidden="true"><span class="imp-app">${I('utensils')}</span>${I('chevR', 'imp-arr')}<img src="icons/icon-192.png" alt=""></span>
     <span class="grow"><b>${t('Von einer anderen App umziehen')}</b><span class="sub">${p ? importResumeText(p) : t('MyFitnessPal, Apple Health, Withings, Fitbit oder CSV – dein Verlauf kommt mit')}</span></span>${I('chevR', 'chev')}</button>
-  <div class="card list">${navRow('exCsvBtn', 'file', t('Als Tabelle exportieren'), t('Tagebuch oder Körperdaten als CSV'))}${navRow('dClean', 'trash', t('Einträge löschen'), t('Alte oder falsche Tage entfernen'))}</div>`;
+  <div class="card list">${navRow('exCsvBtn', 'file', t('Als Tabelle exportieren'), t('Tagebuch oder Körperdaten als CSV'))}${navRow('dClean', 'trash', t('Einträge löschen'), t('Alte oder falsche Tage entfernen'))}${navRow('dTrash', 'undo', t('Papierkorb'), S.trash.length ? t(S.trash.length === 1 ? '1 Mal gelöscht · {d} Tage wiederherstellbar' : '{n} Mal gelöscht · {d} Tage wiederherstellbar', { n: S.trash.length, d: TRASH_DAYS }) : t('Leer'))}</div>`;
 }
 
-// Deleting old days: a period and what goes. Meals logged here are on, weight is off – a weight history imported
-// from another app is usually the part worth keeping. Meals imported from another app are their own choice.
+// Deleting old days: a period and what goes. Meals logged here are on, weight and body fat are off – a weight history
+// imported from another app is usually the part worth keeping. Body fat lives in S.measures next to the tape measures
+// (waist, hip …): only its own fields (bf, bfm, bfai …) go, the tape measures of that day stay. Meals imported from another app are their own choice.
 // Everything comes back with the undo in the toast.
+// The trash: newest first, each with what it held, the days it touches and how long it stays. Restore puts it back
+// (what has been entered again since then is kept); swiping left or "Empty trash" deletes for good.
+function trashSheet() {
+  const left = it => Math.max(1, Math.ceil(TRASH_DAYS - (Date.now() - it.at) / DAY_MS));
+  const span = it => { const ds = trashDays(it); return !ds.length ? '' : ds.length === 1 ? fmtShort(ds[0]) : `${fmtShort(ds[0])} – ${fmtShort(ds.at(-1))}`; };
+  openSheet(`${sheetHead(t('Papierkorb'), t('Gelöschtes bleibt {d} Tage', { d: TRASH_DAYS }))}
+    ${S.trash.length ? `<div class="card list tr-list">${S.trash.map(it => `<div class="row-item tr-it" data-tid="${it.id}"><span class="row-ic">${I(it.ic || 'trash')}</span>
+      <span class="grow"><span class="nm">${esc(it.label)}</span><span class="sub">${[span(it), t('gelöscht {ago}', { ago: relTime(it.at) }), t(left(it) === 1 ? 'noch 1 Tag' : 'noch {n} Tage', { n: left(it) })].filter(Boolean).join(' · ')}</span></span>
+      <button class="round-btn tr-rs" data-rs="${it.id}" aria-label="${t('Wiederherstellen')}">${I('undo')}</button></div>`).join('')}</div>
+      <p class="hint">${t('Mit ↶ kommt es zurück, nach links wischen löscht es endgültig.')}</p>
+      <button class="btn plain danger-text block" id="trEmpty">${I('trash')}${t('Papierkorb leeren')}</button>`
+    : `<div class="tr-empty">${I('undo')}<b>${t('Der Papierkorb ist leer')}</b><span>${t('Was du löschst, bleibt hier {d} Tage und lässt sich wiederherstellen.', { d: TRASH_DAYS })}</span></div>`}`, sh => {
+    $$('[data-rs]', sh).forEach(b => b.onclick = () => { const it = S.trash.find(x => x.id === b.dataset.rs); if (!it) return;
+      trashRestore(it); save(); rerender(); trashSheet(); toast(t('Wiederhergestellt: {x}', { x: it.label })); });
+    $$('.tr-it', sh).forEach(el => swipeRow(el, async () => {
+      const it = S.trash.find(x => x.id === el.dataset.tid);
+      if (it?.data?.all && !await confirmSheet({ title: t('Sicherung aller Daten endgültig löschen?'), text: t('Danach lassen sich die Daten nicht mehr wiederherstellen.'), ok: t('Endgültig löschen'), danger: true })) { trashSheet(); return; }
+      S.trash = S.trash.filter(x => x.id !== el.dataset.tid); save(); rerender(); trashSheet(); }));
+    if ($('#trEmpty', sh)) $('#trEmpty', sh).onclick = async () => {
+      if (!await confirmSheet({ title: t('Papierkorb leeren?'), text: t('Alles darin ist danach endgültig gelöscht.') + (S.trash.some(x => x.data?.all) ? ' ' + t('Auch die Sicherung aller Daten – sie lässt sich danach nicht mehr wiederherstellen.') : ''), ok: t('Endgültig löschen'), danger: true })) return;
+      S.trash = []; save(); rerender(); trashSheet();
+    };
+  }, { keepScroll: true });
+}
 function cleanSheet() {
-  const has = [...Object.keys(S.entries).filter(isLogged), ...Object.keys(S.water).filter(d => S.water[d] > 0), ...Object.keys(S.workouts), ...Object.keys(S.weights)].sort();
+  const bfDays = () => Object.keys(S.measures).filter(d => S.measures[d]?.bf != null);
+  const has = [...Object.keys(S.entries).filter(isLogged), ...Object.keys(S.water).filter(d => S.water[d] > 0), ...Object.keys(S.workouts), ...Object.keys(S.weights), ...bfDays()].sort();
   if (!has.length) return toast(t('Noch keine Einträge'));
   const first = has[0], yest = addDays(today(), -1), last = has.at(-1) > today() ? has.at(-1) : today();
-  const on = { food: true, imp: false, water: true, wo: true, w: false };
+  const on = { food: true, imp: false, water: true, wo: true, w: false, bf: false };
   let mode = first <= yest ? 'past' : 'all', from = first, to = first <= yest ? yest : today();
   const impName = Object.values(S.entries).flat().find(e => e.imported)?.imported || t('anderer App');
   const KINDS = [['food', t('Mahlzeiten'), c => t(c[0] === 1 ? '{d} Tag · {n} Einträge' : '{d} Tage · {n} Einträge', { d: c[0], n: c[1] })],
     ['imp', t('Mahlzeiten aus {x}', { x: esc(impName) }), c => t(c[0] === 1 ? '{d} Tag, importiert' : '{d} Tage, importiert', { d: c[0] })],
     ['water', t('Wasser'), c => t(c[0] === 1 ? '{n} Tag' : '{n} Tage', { n: c[0] })],
     ['wo', t('Training'), c => t(c[1] === 1 ? '{n} Eintrag' : '{n} Einträge', { n: c[1] })],
-    ['w', t('Gewicht'), c => t(c[1] === 1 ? '{n} Wert' : '{n} Werte', { n: c[1] })]];
+    ['w', t('Gewicht'), c => t(c[1] === 1 ? '{n} Wert' : '{n} Werte', { n: c[1] })],
+    ['bf', t('Körperfett'), c => t(c[1] === 1 ? '{n} Messung' : '{n} Messungen', { n: c[1] })]];
   const range = () => mode === 'past' ? [first, yest] : mode === 'all' ? [first, last] : from <= to ? [from, to] : [to, from];
   const count = () => {
     const [a, b] = range(), inR = d => d >= a && d <= b, c = Object.fromEntries(KINDS.map(([k]) => [k, [0, 0]]));
@@ -124,6 +181,7 @@ function cleanSheet() {
     for (const [d, ml] of Object.entries(S.water)) if (inR(d)) add('water', ml > 0 ? 1 : 0);
     for (const [d, ws] of Object.entries(S.workouts)) if (inR(d)) add('wo', ws.length);
     for (const d of Object.keys(S.weights)) if (inR(d)) add('w', 1);
+    for (const d of bfDays()) if (inR(d)) add('bf', 1);
     return c;
   };
   openSheet(`${sheetHead(t('Einträge löschen'))}
@@ -135,6 +193,7 @@ function cleanSheet() {
     <div class="sec"><h4>${t('Was soll weg?')}</h4></div>
     <div class="card list">${KINDS.map(([k, l]) => `<label class="row-item" data-k="${k}"><span class="grow"><span class="nm">${l}</span><span class="sub"></span></span><input type="checkbox" class="switch" ${on[k] ? 'checked' : ''}></label>`).join('')}</div>
     <p class="hint hidden" id="clNone">${t('In diesem Zeitraum gibt es keine Einträge.')}</p>
+    <div class="ms-tip">${I('undo')}<span>${t('Gelöschtes liegt {d} Tage im Papierkorb unter Einstellungen › Daten & Backup und lässt sich von dort wiederherstellen.', { d: TRASH_DAYS })}</span></div>
     <div class="ms-tip">${I('chart')}<span>${t('Durchschnitte und dein Verbrauch rechnen danach nur mit den Tagen, die übrig bleiben. Bis wieder etwa zwei Wochen eingetragen sind, schätzt FitScan den Verbrauch über die Formel.')}</span></div>
     <p class="hint" id="clImp">${t('Hast du diese Tage in einer anderen App eingetragen? Nach dem Löschen kannst du sie über „Von einer anderen App umziehen“ übernehmen – Tage mit Einträgen hier überspringt der Import.')}</p>
     <div class="stack" style="margin-top:14px"><button class="btn block danger" id="clGo"></button></div>`, sh => {
@@ -151,18 +210,21 @@ function cleanSheet() {
     $('#clTo', sh).onchange = e => { to = e.target.value || last; upd(); };
     $$('[data-k] input', sh).forEach(i => i.onchange = () => { on[i.closest('[data-k]').dataset.k] = i.checked; upd(); });
     $('#clGo', sh).onclick = () => {
-      const [a, b] = range(), inR = d => d >= a && d <= b, u = { e: {}, water: {}, wo: {}, w: {} }; let n = 0;
+      const [a, b] = range(), inR = d => d >= a && d <= b, u = { e: {}, water: {}, wo: {}, w: {}, bf: {} }; let n = 0;
       for (const [d, es] of Object.entries(S.entries)) if (inR(d)) {
         const keep = es.filter(e => e.imported ? !on.imp : !on.food); if (keep.length === es.length) continue;
-        u.e[d] = es; n += es.length - keep.length; if (keep.length) S.entries[d] = keep; else delete S.entries[d];
+        u.e[d] = es.filter(e => !keep.includes(e)); n += es.length - keep.length; if (keep.length) S.entries[d] = keep; else delete S.entries[d];
       }
       const drop = (on, src, k, size) => { if (on) for (const d of Object.keys(src)) if (inR(d)) { u[k][d] = src[d]; n += size(src[d]); delete src[d]; } };
       drop(on.water, S.water, 'water', ml => ml > 0 ? 1 : 0); drop(on.wo, S.workouts, 'wo', ws => ws.length); drop(on.w, S.weights, 'w', () => 1);
+      if (on.bf) for (const d of bfDays()) if (inR(d)) {
+        const m = S.measures[d], rest = Object.fromEntries(Object.entries(m).filter(([k]) => !k.startsWith('bf')));
+        u.bf[d] = m; n++; if (Object.keys(rest).length) S.measures[d] = rest; else delete S.measures[d];
+      }
+      const what = KINDS.filter(([k]) => on[k] && (k === 'imp' || k === 'food' ? Object.values(u.e).some(es => es.some(e => !!e.imported === (k === 'imp'))) : Object.keys(u[k] || {}).length)).map(([, l]) => l);
+      const it = trashPut(`${t(n === 1 ? '{n} Eintrag' : '{n} Einträge', { n: de(n) })} · ${what.join(', ')}`, u);
       save(); closeSheet(); rerender();
-      undoable(t(n === 1 ? '{n} Eintrag gelöscht' : '{n} Einträge gelöscht', { n: de(n) }), () => {
-        for (const [d, es] of Object.entries(u.e)) S.entries[d] = [...es, ...(S.entries[d] || []).filter(x => !es.includes(x))];
-        Object.assign(S.water, u.water); Object.assign(S.workouts, u.wo); Object.assign(S.weights, u.w); save(); rerender();
-      });
+      undoable(t(n === 1 ? '{n} Eintrag gelöscht' : '{n} Einträge gelöscht', { n: de(n) }), () => { trashRestore(it); save(); rerender(); });
     };
     upd();
   });
@@ -467,7 +529,7 @@ function onboarding(step = 0, d = null) {
   const el = $('#onb') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'onb', className: 'onb' }));
   const steps = 4, opt = (v, title, sub, on) => `<button class="row-item opt${on ? ' on' : ''}" data-v="${v}"><span class="grow"><span class="nm">${title}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</span><span class="ck${on ? ' on' : ''}">${I('check')}</span></button>`;
   let body = '', next = t('Weiter');
-  if (step === 0) { body = `<div class="onb-hero"><img src="icons/icon-192.png" alt=""><h1>FitScan</h1><p class="lead">${t('Kalorien und Makros tracken. Unbegrenzt scannen, ohne Konto – deine Daten bleiben auf deinem Gerät.')}</p>${seg('oLang', [['de', 'Deutsch'], ['en', 'English']], LANG, 'sm')}<button class="link onb-restore" id="oRestore">${t('Schon FitScan benutzt? Backup wiederherstellen')}</button></div>`; next = t("Los geht's"); }
+  if (step === 0) { body = `<div class="onb-hero"><img src="icons/icon-192.png" alt=""><h1>FitScan</h1><p class="lead">${t('Kalorien und Makros tracken. Unbegrenzt scannen, ohne Konto – deine Daten bleiben auf deinem Gerät.')}</p>${seg('oLang', [['de', 'Deutsch'], ['en', 'English']], LANG, 'sm')}${S.trash.some(x => x.data?.all) ? `<button class="btn block secondary onb-unwipe" id="oUnwipe">${I('undo')}${t('Gelöschte Daten wiederherstellen')}</button>` : ''}<button class="link onb-restore" id="oRestore">${t('Schon FitScan benutzt? Backup wiederherstellen')}</button></div>`; next = t("Los geht's"); }
   if (step === 1) body = `<h1>${t('Was ist dein Ziel?')}</h1><div class="card list">${GOALS.map(([k, l, s]) => opt(k, t(l), t(s), d.goal === k)).join('')}</div>`;
   if (step === 2) body = `<h1>${t('Über dich')}</h1><p class="lead">${t('Für die erste Schätzung deines Verbrauchs. Danach lernt FitScan aus deinen echten Daten.')}</p><div class="form">${profileForm(d)}</div>`;
   if (step === 3) body = `<h1>${t('Wie aktiv bist du?')}</h1><div class="card list">${ACT.map(([k, l, s]) => opt(k, t(l), t(s), +d.activity === k)).join('')}</div>`;
@@ -489,6 +551,7 @@ function onboarding(step = 0, d = null) {
   if (step === 4) { plan(); if (q('#oRate')) q('#oRate').oninput = e => { d.rate = +e.target.value; plan(); }; }
   if (q('#oB')) q('#oB').onclick = () => { read(); onboarding(step - 1, d); };
   q('#oSkip').onclick = () => { S.settings.onboarded = true; save(); el.remove(); render(); };
+  if (q('#oUnwipe')) q('#oUnwipe').onclick = () => { const it = S.trash.find(x => x.data?.all); if (!it) return; trashRestore(it); S.settings.onboarded = true; save(); el.remove(); go('diary'); toast(t('Alle Daten wiederhergestellt')); };
   if (q('#oRestore')) q('#oRestore').onclick = () => { S.settings.onboarded = true; save(); el.remove(); render(); restoreSheet(); };
   q('#oN').onclick = () => {
     read();

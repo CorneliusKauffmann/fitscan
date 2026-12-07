@@ -111,8 +111,9 @@ function copyEntries(src, to) {
 // back: reopen the view the entry was opened from (the meal view) instead of closing the sheet.
 function deleteEntry(date, e, back = null) {
   const arr = S.entries[date] || [], i = arr.indexOf(e); if (i < 0) return;
-  arr.splice(i, 1); save(); rerender(); back ? back() : closeSheet();
-  undoable(t('Eintrag gelöscht'), () => { (S.entries[date] ||= []).splice(i, 0, e); save(); rerender(); if (back && $('#mealView')) back(); });
+  arr.splice(i, 1); const it = trashPut(`${e.food?.name || t('Eintrag')} · ${e.label || de(e.g) + ' g'}`, { e: { [date]: [e] }, i }, 'utensils');
+  save(); rerender(); back ? back() : closeSheet();
+  undoable(t('Eintrag gelöscht'), () => { trashRestore(it); save(); rerender(); if (back && $('#mealView')) back(); });
 }
 
 // ---------- Water ----------
@@ -185,6 +186,7 @@ const WORKOUTS = [['strength', 'Krafttraining', '🏋️', 5], ['run', 'Laufen',
   ['swim', 'Schwimmen', '🏊', 7], ['hiit', 'HIIT', '🔥', 8], ['yoga', 'Yoga', '🧘', 2.8], ['other', 'Sonstiges', '⚡', 5]];
 const WO_INT = [['low', 'Leicht', 0.75], ['mid', 'Mittel', 1], ['high', 'Intensiv', 1.3]];
 const woType = k => WORKOUTS.find(x => x[0] === k) || WORKOUTS.at(-1);
+const woTrashLabel = w => `${t(woType(w.type)[1])} · ${de(w.min)} min`;
 const burnedOn = d => (S.workouts[d] || []).reduce((a, w) => a + (+w.kcal || 0), 0);
 const dayGoal = d => S.goals.kcal + (S.settings.addExercise ? burnedOn(d) : 0);
 const woKcal = (type, int, min) => Math.max(0, Math.round((woType(type)[3] * (WO_INT.find(x => x[0] === int)?.[2] || 1) - 1) * (currentWeight() || 75) * min / 60));
@@ -194,8 +196,8 @@ function workoutsSheet(d) {
     $$('[data-wid]', sh).forEach(el => el.onclick = () => { const w = ws.find(x => x.id === el.dataset.wid), gs = w?.gym && S.gym.sessions.find(s => s.id === w.gym); if (gs) gxSessionSheet(gs); else if (w) workoutSheet(d, w); });
     $$('[data-wid]', sh).forEach(el => { const w = ws.find(x => x.id === el.dataset.wid); if (w) swipeRow(el, () => {
       const arr = S.workouts[d] || [], i = arr.indexOf(w); if (i < 0) return;
-      arr.splice(i, 1); if (!arr.length) delete S.workouts[d]; save(); rerender(); workoutsSheet(d);
-      undoable(t('Eintrag gelöscht'), () => { (S.workouts[d] ||= []).splice(i, 0, w); save(); rerender(); if (sheetOpen()) workoutsSheet(d); });
+      arr.splice(i, 1); if (!arr.length) delete S.workouts[d]; const it = trashPut(woTrashLabel(w), { wo: { [d]: [w] }, i }, 'dumbbell'); save(); rerender(); workoutsSheet(d);
+      undoable(t('Eintrag gelöscht'), () => { trashRestore(it); save(); rerender(); if (sheetOpen()) workoutsSheet(d); });
     }); });
     $('#woNew', sh).onclick = () => workoutSheet(d);
   });
@@ -234,8 +236,8 @@ function workoutSheet(d = today(), w = null) {
     };
     if (w) $('#woDel').onclick = () => {
       const arr = S.workouts[d] || [], i = arr.indexOf(w); if (i < 0) return;
-      arr.splice(i, 1); if (!arr.length) delete S.workouts[d]; save(); closeSheet(); rerender();
-      undoable(t('Eintrag gelöscht'), () => { (S.workouts[d] ||= []).splice(i, 0, w); save(); rerender(); });
+      arr.splice(i, 1); if (!arr.length) delete S.workouts[d]; const it = trashPut(woTrashLabel(w), { wo: { [d]: [w] }, i }, 'dumbbell'); save(); closeSheet(); rerender();
+      undoable(t('Eintrag gelöscht'), () => { trashRestore(it); save(); rerender(); });
     };
   });
 }
@@ -257,7 +259,7 @@ function weightSheet(d = today()) {
       if (S.profile && date >= Object.keys(S.weights).sort().at(-1)) S.profile.weight = r1(w);
       save(); closeSheet(); rerender(); toast(t('Gewicht gespeichert'));
     };
-    if (cur) $('#wDel').onclick = () => { delete S.weights[d]; save(); closeSheet(); rerender(); undoable(t('Eintrag gelöscht'), () => { S.weights[d] = cur; save(); rerender(); }); };
+    if (cur) $('#wDel').onclick = () => { delete S.weights[d]; const it = trashPut(t('Gewicht · {v} kg', { v: de(cur, 1) }), { w: { [d]: cur } }, 'scale'); save(); closeSheet(); rerender(); undoable(t('Eintrag gelöscht'), () => { trashRestore(it); save(); rerender(); }); };
   });
 }
 
@@ -341,8 +343,8 @@ function dayDetailSheet(d) {
     ${es.length ? `<button class="btn plain danger-text block" id="ddClear">${I('trash')}${t('Alle Mahlzeiten dieses Tages löschen')}</button>` : ''}`, sh => {
     // A day that was only half logged (a single scan) would pull down the averages and the expenditure estimate.
     if ($('#ddClear', sh)) $('#ddClear', sh).onclick = () => {
-      const old = S.entries[d]; delete S.entries[d]; save(); closeSheet(); rerender();
-      undoable(t(old.length === 1 ? '{n} Eintrag gelöscht' : '{n} Einträge gelöscht', { n: old.length }), () => { S.entries[d] = [...old, ...(S.entries[d] || [])]; save(); rerender(); });
+      const old = S.entries[d]; delete S.entries[d]; const it = trashPut(t('Alle Mahlzeiten · {n} Einträge', { n: old.length }), { e: { [d]: old } }, 'utensils'); save(); closeSheet(); rerender();
+      undoable(t(old.length === 1 ? '{n} Eintrag gelöscht' : '{n} Einträge gelöscht', { n: old.length }), () => { trashRestore(it); save(); rerender(); });
     };
   });
 }
