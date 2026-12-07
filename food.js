@@ -204,6 +204,117 @@ function aiFoodLookup(q) {
   }).catch(e => { if ($('#aiLook')) closeSheet(); toast(MS.errText(e)); });
 }
 
+// ---------- Read the package with AI ----------
+// A product no database knows: photos of the package (the nutrition table, and the front for the name) are enough. The
+// AI copies the values as printed – per 100 g, converted from a portion only when that is all there is – and the form
+// opens filled in, with the photo next to it, to check and save. Saved with its barcode, the next scan finds it.
+const LABEL_SCHEMA = (() => {
+  const S = { type: 'string' }, N = { type: 'number' };
+  const props = { readable: { type: 'boolean' }, name: S, name_en: S, brand: S, per: { type: 'string', enum: ['100g', '100ml'] }, kcal: N, kj: N, fat: N, sat_fat: N,
+    carbs: N, sugar: N, fiber: N, protein: N, salt: N, serving_g: N, serving_label: S, package_g: N, photo_front: { type: 'integer' }, photo_nutrition: { type: 'integer' }, note: S };
+  return { type: 'object', additionalProperties: false, required: Object.keys(props), properties: props };
+})();
+const LABEL_SYS = `You read food packaging for a German calorie tracker. The photos show one packaged product: usually its nutrition table, often also the front, the ingredients or the net weight.
+
+Rules:
+- readable: true only if a nutrition table is legible (at least energy or the macronutrients). Never guess a number that is not printed: give -1 for every value that is not on the package (fibre, for example, is often missing).
+- Copy the column per 100 g (drinks: per 100 ml; set per accordingly). Only if the table has no per-100 column, convert the per-portion values with the printed portion weight.
+- kcal and kj exactly as printed. carbs as printed (EU labels: without fibre). sugar = "davon Zucker", sat_fat = "davon gesättigte Fettsäuren", protein = "Eiweiß", salt = "Salz".
+- name: the short product name a shopper would use, in German, from the front or the legal name without the brand (e.g. "Pralinés-Mischung" for "Pralinés, Edelbitter-, Milch-, weiße Schokoladen mit verschiedenen Füllungen"). name_en: the same in English. brand: the brand as printed (e.g. "Lindt"), else "".
+- serving_g / serving_label: a portion printed on the package (e.g. 25, "1 Riegel"), else -1 and "". package_g: the net weight (e.g. "℮ 815 g" → 815), else -1.
+- photo_front / photo_nutrition: the number of the photo (1, 2 …) that shows the front of the package / the nutrition table, else -1.
+- note: {LANG}, at most 15 words, only if something is uncertain (e.g. a digit hard to read); else "".`;
+let labelTok = 0;
+function labelScan(code = '') {
+  if (!MS.connected()) return MS.connectSheet(() => labelScan(code), 0, 'gemini', 'food');
+  const inp = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', multiple: true });
+  inp.onchange = () => { const fs = [...inp.files].slice(0, 3); if (fs.length) labelRead(fs, code); };
+  inp.click();
+}
+async function labelRead(files, code) {
+  const ai = MS.name(), tok = ++labelTok;
+  let cvs; try { cvs = await Promise.all(files.map(f => MS.photo(f, 1600))); } catch { return toast(t('Das Foto ließ sich nicht öffnen.')); }
+  const small = cv => { const k = Math.min(1, 360 / Math.max(cv.width, cv.height)), c = document.createElement('canvas'); c.width = Math.round(cv.width * k); c.height = Math.round(cv.height * k); c.getContext('2d').drawImage(cv, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.7); };
+  const thumbs = cvs.map(small);
+  openSheet(`${sheetHead(t('Packung wird gelesen'), t('{ai} liest Name und Nährwerte ab', { ai }))}
+    <div class="lb-wait" id="lbWait"><div class="lb-thumbs">${thumbs.map(s => `<img src="${s}" alt="">`).join('')}<i class="lb-scan"></i></div><div class="spinner"></div></div>
+    <p class="hint center">${t('Dauert ein paar Sekunden. Gesendet werden nur die Fotos.')}</p>`);
+  const parts = cvs.flatMap((c, i) => [{ img: c.toDataURL('image/jpeg', 0.86).split(',')[1] }, { text: `Photo ${i + 1} of ${cvs.length} (${c.width} × ${c.height} px).` }]);
+  if (code) parts.push({ text: `Barcode on the package: ${code}.` });
+  const again = (title, text) => openSheet(`${sheetHead(title)}<p class="lead">${text}</p><div class="stack"><button class="btn block" id="lbAgain">${I('camera')}${t('Nochmal fotografieren')}</button><button class="btn block secondary" id="lbSelf">${t('Selbst eintippen')}</button></div>`, sh => {
+    $('#lbAgain', sh).onclick = () => labelScan(code); $('#lbSelf', sh).onclick = () => customFoodSheet(null, code);
+  });
+  try {
+    const r = await MS.vision({ system: LABEL_SYS.replace('{LANG}', LANG === 'en' ? 'in English' : 'in German'), parts, schema: LABEL_SCHEMA, n: 1 });
+    if (tok !== labelTok || !$('#lbWait')) return;   // closed or started again meanwhile
+    const o = r.outs[0] || {}, x = (k, max = 100) => +o[k] >= 0 ? Math.min(max, +o[k]) : null;
+    if (!o.readable) return again(t('Keine Nährwerttabelle erkannt'), t('Fotografiere die Tabelle mit den Nährwerten gerade und scharf, gern zusätzlich die Vorderseite für den Namen.') + (o.note ? ' ' + esc(o.note) : ''));
+    let kcal = x('kcal', 900); if (kcal == null && +o.kj > 0) kcal = Math.round(o.kj / 4.184);
+    const n = { kcal: kcal ?? 0, p: x('protein') ?? 0, c: x('carbs') ?? 0, f: x('fat') ?? 0, sug: x('sugar') ?? 0, fib: x('fiber'), salt: x('salt') ?? 0 };
+    // printed values win; when energy and macros disagree a lot, the form asks to check
+    const calc = 4 * n.p + 4 * n.c + 9 * n.f + 2 * n.fib, warn = calc > 0 && n.kcal > 0 && Math.abs(n.kcal - calc) > Math.max(30, 0.15 * calc);
+    const en = LANG === 'en', sg = +o.serving_g > 0 ? Math.min(5000, +o.serving_g) : 0;
+    customFoodSheet(null, code, { name: String((en && o.name_en) || o.name || '').slice(0, 80), brand: String(o.brand || '').slice(0, 40), n, sat: x('sat_fat'), ml: o.per === '100ml',
+      serving: sg ? { g: sg, label: String(o.serving_label || 'Portion').slice(0, 40) } : null, pack: +o.package_g > 0 ? +o.package_g : 0, img: cvs[0].toDataURL('image/jpeg', 0.85), ai, warn, note: String(o.note || '').slice(0, 160),
+      name_de: String(o.name || '').slice(0, 80), cvs, roles: { front: +o.photo_front - 1, nutrition: +o.photo_nutrition - 1 } });
+  } catch (e) { if (tok === labelTok && $('#lbWait')) again(t('Das hat nicht geklappt'), esc(MS.errText(e))); }
+}
+
+// Products of the same maker: the first digits of a barcode belong to the company (GS1 prefix), so Open Food Facts'
+// products with the same start are its products – the closer the number, the closer often the product. Only a hint for
+// when the exact product is missing; nothing is taken over without a tap.
+async function brandSiblings(code) {
+  if (!/^\d{13}$/.test(code) || /^(2|02|04)/.test(code)) return [];   // in-store and restricted numbers say nothing about a maker
+  const get = async n => { const r = await fetch(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(`code:${code.slice(0, n)}*`)}&page_size=24&fields=${OFF_FIELDS}`); if (!r.ok) throw new Error('HTTP ' + r.status); return (await r.json()).hits || []; };
+  const hits = (await Promise.allSettled([10, 9, 8, 7].map(get))).flatMap(x => x.status === 'fulfilled' ? x.value : []);
+  const same = c => { let i = 0; while (i < c.length && c[i] === code[i]) i++; return i; };
+  return dedupe(hits.map(p => parseOFF(p)).filter(f => f && f.hasNutr && f.code !== code)).sort((a, b) => same(b.code) - same(a.code)).slice(0, 4);
+}
+
+// ---------- Sharing new products with everyone ----------
+// A product saved with its barcode also goes to Open Food Facts, so every FitScan user (and every other app using it)
+// finds it on the next scan. People need no account: the small worker in worker/off-proxy.js sends it with FitScan's
+// one app account, whose password lives only there. Only products that are missing there are created; photos only
+// when ticked (they become public). What cannot be sent now waits in S.offQueue and goes when the phone is online.
+const OFF_SHARE = '';   // the worker's address, e.g. https://fitscan-off.<account>.workers.dev – empty: nothing is shared
+const offShareUrl = () => localStorage.getItem('fitscan-off-proxy') || OFF_SHARE;
+const offUuid = () => { let u = localStorage.getItem('fitscan-off-uuid'); if (!u) { u = crypto.randomUUID(); localStorage.setItem('fitscan-off-uuid', u); } return u; };
+function offShare(food, pre, photos) {
+  const n = food.n, sat = food.micro?.['saturated-fat'];
+  const body = { code: food.code, name: food.name, name_de: pre?.name_de || '', brand: food.brand || '', lang: LANG, qty: pre?.pack || 0, unit: pre?.ml ? 'ml' : 'g',
+    n: { kcal: n.kcal, p: n.p, c: n.c, f: n.f, sug: n.sug, salt: n.salt, fib: n.fib > 0 ? n.fib : null, sat: sat ?? null }, src: pre ? 'ai' : 'manual' };
+  S.offQueue = S.offQueue.filter(x => x.body.code !== body.code);
+  S.offQueue.push({ body, name: food.name, at: Date.now(), tries: 0 }); save();
+  offFlush(photos);
+}
+let offBusy = false;
+async function offFlush(photos = null) {
+  const url = offShareUrl(); if (!url || offBusy || !navigator.onLine || !S.offQueue.length) return;
+  offBusy = true;
+  try {
+    for (const it of S.offQueue.slice()) {
+      if (it.next && Date.now() < it.next) continue;
+      let r = null, j = {};
+      try { r = await fetch(url + '/product', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...it.body, uuid: offUuid(), ver: String(APP_VERSION) }) }); j = await r.json().catch(() => ({})); } catch {}
+      const done = j.ok || j.error === 'exists', retry = !r || r.status === 429 || r.status >= 500;
+      if (done || !retry || it.tries >= 7) S.offQueue = S.offQueue.filter(x => x !== it);
+      else { it.tries++; it.next = Date.now() + Math.min(6 * 3600e3, 60e3 * 2 ** it.tries); }
+      save();
+      if (j.ok) {
+        toast(t('Danke! „{n}“ finden jetzt alle beim Scannen.', { n: it.name }));
+        if (photos?.code === it.body.code) for (const p of photos.list) { try { await offImage(url, it.body.code, p); } catch {} }
+      } else if (!done && !retry) toast(t('Open Food Facts hat „{n}“ nicht angenommen – in deiner App bleibt es gespeichert.', { n: it.name }));
+    }
+  } finally { offBusy = false; }
+}
+async function offImage(url, code, { cv, field }) {
+  const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.9)); if (!blob) return false;
+  const f = new FormData(); f.set('code', code); f.set('field', field); f.set('file', blob, 'photo.jpg'); f.set('uuid', offUuid()); f.set('ver', String(APP_VERSION));
+  const r = await fetch(url + '/image', { method: 'POST', body: f }); return r.ok;
+}
+window.addEventListener('online', () => offFlush());
+setTimeout(() => offFlush(), 4000);
+
 // ---------- Meal bar ----------
 // While adding to a meal: name, entries and kcal so far at the bottom – also while it is still empty, so there is always
 // a way back. Tapping it opens the meal; "Fertig" goes back to where the list was opened: the meal view or the diary.
@@ -395,21 +506,38 @@ function foodSheet(food, { entry = null, date = ui.date, back = null } = {}) {
 }
 
 // ---------- Custom foods ----------
-function customFoodSheet(f = null, code = '') {
-  const n = f?.n || {};
-  openSheet(`${sheetHead(t(f ? 'Lebensmittel bearbeiten' : 'Eigenes Lebensmittel'), code ? t('Barcode {c} ist nicht bei Open Food Facts. Trage die Werte von der Verpackung ein – beim nächsten Scan wird das Produkt erkannt.', { c: esc(code) }) : '')}
-    <div class="form">${field('cfName', t('Name'), f?.name || '', { ph: t('z. B. Omas Apfelkuchen'), mode: 'text' })}${field('cfBrand', t('Marke (optional)'), f?.brand || '', { mode: 'text' })}
-    <div class="sec"><h4>${t('Nährwerte pro 100 g')}</h4></div>
+function customFoodSheet(f = null, code = '', pre = null) {
+  const src = f || pre, n = src?.n || {}, share = !!(code && !f && offShareUrl());
+  const sub = pre ? t('Von {ai} abgelesen – vergleiche die Zahlen kurz mit dem Foto.', { ai: pre.ai }) : code ? t('Barcode {c} ist nicht bei Open Food Facts. Trage die Werte von der Verpackung ein – beim nächsten Scan wird das Produkt erkannt.', { c: esc(code) }) : '';
+  openSheet(`${sheetHead(t(f ? 'Lebensmittel bearbeiten' : 'Eigenes Lebensmittel'), sub)}
+    ${pre?.img ? `<button class="cf-photo" id="cfPhoto" aria-label="${t('Foto vergrößern')}"><img src="${pre.img}" alt=""></button>` : ''}
+    ${!f && !pre ? `<button class="nf-ai sm" id="cfScan"><span class="nf-ai-ic">${I('camera')}</span><span class="grow"><b>${t('Packung fotografieren')}</b><span>${t('Die KI trägt die Werte für dich ein')}</span></span>${I('chevR', 'chev')}</button>` : ''}
+    ${pre?.warn ? `<p class="hint warn">${t('Energie und Nährwerte passen nicht ganz zusammen – bitte die Zahlen prüfen.')}</p>` : ''}${pre?.note ? `<p class="hint">${esc(pre.note)}</p>` : ''}
+    <div class="form">${field('cfName', t('Name'), src?.name || '', { ph: t('z. B. Omas Apfelkuchen'), mode: 'text' })}${field('cfBrand', t('Marke (optional)'), src?.brand || '', { mode: 'text' })}
+    <div class="sec"><h4>${t(pre?.ml ? 'Nährwerte pro 100 ml' : 'Nährwerte pro 100 g')}</h4></div>
     <div class="grid2">${field('cfK', t('Kalorien'), inputNum(n.kcal), { unit: 'kcal' })}${field('cfP', t('Protein'), inputNum(n.p), { unit: 'g' })}${field('cfC', t('Kohlenhydrate'), inputNum(n.c), { unit: 'g' })}${field('cfF', t('Fett'), inputNum(n.f), { unit: 'g' })}
-      ${field('cfS', t('Zucker'), inputNum(n.sug), { unit: 'g' })}${field('cfB', t('Ballaststoffe'), inputNum(n.fib), { unit: 'g' })}${field('cfSa', t('Salz'), inputNum(n.salt), { unit: 'g' })}${field('cfServ', t('Portion'), inputNum(f?.serving?.g), { unit: 'g' })}</div>
+      ${field('cfS', t('Zucker'), inputNum(n.sug), { unit: 'g' })}${field('cfB', t('Ballaststoffe'), inputNum(n.fib), { unit: 'g' })}${field('cfSa', t('Salz'), inputNum(n.salt), { unit: 'g' })}${field('cfServ', t('Portion'), inputNum(src?.serving?.g), { unit: 'g' })}</div>
+    ${pre?.pack ? `<p class="hint">${t('Packung: {g} g', { g: de(pre.pack) })}</p>` : ''}
+    ${share ? `<div class="card list cf-share"><label class="row-item"><span class="grow"><span class="nm">${t('Für alle FitScan-Nutzer teilen')}</span><span class="sub">${t('Über Open Food Facts – dann findet jeder das Produkt beim Scannen.')}</span></span><input type="checkbox" class="switch" id="cfShare" checked></label>
+      ${pre?.cvs?.length ? `<label class="row-item"><span class="grow"><span class="nm">${t('Fotos mitschicken')}</span><span class="sub">${t('Werden öffentlich – nur, wenn nichts Privates darauf zu sehen ist.')}</span></span><input type="checkbox" class="switch" id="cfShareImg"></label>` : ''}</div>` : ''}
     <button class="btn block" id="cfSave">${t('Speichern')}</button>${f ? `<button class="btn plain danger-text block" id="cfDel">${t('Löschen')}</button>` : ''}</div>`, () => {
-    if (!f) setTimeout(() => $('#cfName')?.focus(), 250);
+    if (!f && !pre) setTimeout(() => $('#cfName')?.focus(), 250);
+    if ($('#cfScan')) $('#cfScan').onclick = () => labelScan(code);
+    if ($('#cfPhoto')) $('#cfPhoto').onclick = () => $('#cfPhoto').classList.toggle('big');
+    if ($('#cfShare') && $('#cfShareImg')) $('#cfShare').onchange = () => { $('#cfShareImg').disabled = !$('#cfShare').checked; if (!$('#cfShare').checked) $('#cfShareImg').checked = false; };
     $('#cfSave').onclick = () => {
       const name = $('#cfName').value.trim(); if (!name) return toast(t('Bitte Namen eingeben'));
       const v = id => num($('#' + id).value, 0, id === 'cfK' ? 900 : id === 'cfServ' ? 5000 : 100);
       const id = f?.id || 'cust:' + (code || uid());
-      const food = { id, src: 'custom', code: code || f?.code || '', name, brand: $('#cfBrand').value.trim(), cat: 'Eigene', n: { kcal: v('cfK'), p: v('cfP'), c: v('cfC'), f: v('cfF'), sug: v('cfS'), fib: v('cfB'), salt: v('cfSa') }, serving: v('cfServ') ? { g: v('cfServ'), label: 'Portion' } : null };
+      const food = { id, src: 'custom', code: code || f?.code || '', name, brand: $('#cfBrand').value.trim(), cat: 'Eigene', n: { kcal: v('cfK'), p: v('cfP'), c: v('cfC'), f: v('cfF'), sug: v('cfS'), fib: v('cfB'), salt: v('cfSa') }, serving: v('cfServ') ? { g: v('cfServ'), label: (pre?.serving?.g === v('cfServ') && pre.serving.label) || f?.serving?.label || 'Portion' } : null };
+      if (pre?.sat != null) food.micro = { 'saturated-fat': pre.sat };
+      if (pre) food.label = { m: pre.ai, t: today() };
+      else if (f?.micro) food.micro = f.micro;
       S.foods[id] = food; if (S.favorites[id]) S.favorites[id] = { ...food };
+      if (share && $('#cfShare')?.checked) {
+        const r = pre?.roles || {}, list = $('#cfShareImg')?.checked ? (pre.cvs || []).map((cv, i) => ({ cv, field: i === r.nutrition ? 'nutrition' : i === r.front ? 'front' : 'other' })) : [];
+        offShare(food, pre, list.length ? { code: food.code, list } : null);
+      }
       save(); toast(t('Gespeichert')); if (ui.tab === 'library') rerender(); foodSheet(food);
     };
     if (f) $('#cfDel').onclick = async () => {
@@ -734,13 +862,23 @@ async function handleBarcode(code) {
   openSheet(`${sheetHead(t('Suche {c}…', { c: esc(code) }))}<div class="spinner"></div>`);
   try {
     const { product, cached } = await lookupBarcode(code);
-    if (!product) return openSheet(`${sheetHead(t('Produkt nicht gefunden'))}<p class="lead">${t('Der Barcode {c} ist noch nicht bei Open Food Facts. Lege das Produkt selbst an – es wird lokal gespeichert und beim nächsten Scan erkannt.', { c: `<b>${esc(code)}</b>` })}</p>
-      <div class="stack"><button class="btn block" id="nfAdd">${t('Lebensmittel anlegen')}</button>
-      <button class="btn block secondary" id="nfScan">${t('Weiter scannen')}</button><button class="btn block secondary" id="nfName">${t('Per Name suchen')}</button>
-      <a class="btn block plain" href="https://world.openfoodfacts.org/cgi/product.pl?type=search_or_add&action=process&code=${encodeURIComponent(code)}" target="_blank" rel="noopener">${t('Bei Open Food Facts eintragen')}</a></div>`, () => {
-      $('#nfAdd').onclick = () => customFoodSheet(null, code);
-      $('#nfScan').onclick = () => { closeSheet(); openScanner(); };
-      $('#nfName').onclick = () => { closeSheet(); go('library', { query: '' }); setTimeout(() => $('#lq')?.focus(), 250); };
+    if (!product) return openSheet(`${sheetHead(t('Produkt nicht gefunden'))}<p class="lead">${t('Der Barcode {c} fehlt noch in Open Food Facts. Fotografiere einfach die Packung – die KI liest Name und Nährwerte ab, und beim nächsten Scan kennt FitScan das Produkt.', { c: `<b>${esc(code)}</b>` })}</p>
+      <button class="nf-ai" id="nfPhoto"><span class="nf-ai-ic">${I('camera')}</span><span class="grow"><b>${t('Packung fotografieren')}</b><span>${t('Nährwerttabelle, gern auch die Vorderseite – {ai} liest alles ab', { ai: MS.name() })}</span></span>${I('chevR', 'chev')}</button>
+      <div class="stack"><button class="btn block secondary" id="nfAdd">${I('pen')}${t('Selbst eintippen')}</button>
+      <button class="btn block secondary" id="nfScan">${t('Weiter scannen')}</button><button class="btn block secondary" id="nfName">${t('Per Name suchen')}</button></div>
+      <div id="nfSib"></div>
+      <a class="btn block plain" href="https://world.openfoodfacts.org/cgi/product.pl?type=search_or_add&action=process&code=${encodeURIComponent(code)}" target="_blank" rel="noopener">${t('Bei Open Food Facts eintragen')}</a>`, sh => {
+      $('#nfPhoto', sh).onclick = () => labelScan(code);
+      $('#nfAdd', sh).onclick = () => customFoodSheet(null, code);
+      $('#nfScan', sh).onclick = () => { closeSheet(); openScanner(); };
+      $('#nfName', sh).onclick = () => { closeSheet(); go('library', { query: '' }); setTimeout(() => $('#lq')?.focus(), 250); };
+      brandSiblings(code).then(list => {
+        const box = $('#nfSib'); if (!box || !list.length) return;
+        const brand = (list.map(f => f.brand).filter(Boolean).sort((a, b) => list.filter(f => f.brand === b).length - list.filter(f => f.brand === a).length)[0] || '').split(',')[0].trim();
+        box.innerHTML = `<div class="sec"><h4>${brand ? t('Ähnliche von {b}', { b: esc(brand) }) : t('Ähnliche Produkte')}</h4></div>
+          <p class="hint nf-sib-h">${t('Vom selben Hersteller – nicht genau dein Produkt. Nimm eins nur, wenn es wirklich passt.')}</p><div class="card list">${list.map(foodRow).join('')}</div>`;
+        bindList(box, list);
+      }).catch(() => {});
     });
     if (!product.hasNutr && product.src === 'off') toast(t('Hinweis: Für dieses Produkt fehlen Nährwerte – bitte prüfen'));
     else if (cached && product.src === 'off' && !navigator.onLine) toast(t('Aus lokalem Speicher (offline verfügbar)'));

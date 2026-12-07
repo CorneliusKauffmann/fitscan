@@ -1,0 +1,9 @@
+name = "fitscan-off"
+main = "off-proxy.js"
+compatibility_date = "2026-12-01"
+
+# Secrets (not in this file): npx wrangler secret put OFF_USER   and   npx wrangler secret put OFF_PASS
+# Optional variables: CONTACT (shown to Open Food Facts in the User-Agent), EXTRA_ORIGINS (comma-separated sites),
+# DEV = "1" to accept requests from localhost while testing.
+[vars]
+CONTACT = "https://github.com/CorneliusKauffmann/fitscan"

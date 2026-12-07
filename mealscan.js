@@ -650,5 +650,5 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     });
   }
 
-  return { start, connected, status, connectSheet, settingsSheet, vision, errText, provider: active, name: () => aiName(), _measure: measure, _findHand: findHand, _handRef: handRef, _set: s => { st = s; resultSheet(); }, _gem: gemFetch, _ping: ping };
+  return { start, connected, status, connectSheet, settingsSheet, vision, errText, photo: loadPhoto, provider: active, name: () => aiName(), _measure: measure, _findHand: findHand, _handRef: handRef, _set: s => { st = s; resultSheet(); }, _gem: gemFetch, _ping: ping };
 })();

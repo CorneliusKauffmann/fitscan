@@ -30,7 +30,7 @@ const cleanName = s => String(s).replace(/\s*\d+[.,]\d\d\s?€/g, '').replace(/\
 // ---------- State ----------
 const DEFAULT = () => ({ profile: null, goals: { kcal: 2200, p: 140, c: 240, f: 75, manual: false }, entries: {}, weights: {},
   foods: {}, products: {}, fixes: {}, recipes: {}, recents: [], favorites: {}, water: {}, measures: {}, workouts: {}, checkins: [], scanHistory: [], fast: null, fastLog: [],
-  gym: { sessions: [], plans: [], custom: {}, active: null, rest: 120 }, trash: [],
+  gym: { sessions: [], plans: [], custom: {}, active: null, rest: 120 }, trash: [], offQueue: [],
   settings: { theme: 'light', lang: null } });
 // ---------- Trash ----------
 // Whatever is deleted stays TRASH_DAYS in the trash (Profile › Settings › Trash) and can be put back from there; the
@@ -77,7 +77,7 @@ function sanitize(o) {
   for (const [id, x] of Object.entries(s.fixes)) if (!isObj(x) || !isObj(x.n)) delete s.fixes[id];
   // products saved before names were cleaned: shop prices out of the name (the original stays for the data check)
   for (const p of Object.values(s.products)) if (isObj(p) && /€/.test(p.name || '') && !p.rawName) { p.rawName = p.name; p.name = cleanName(p.name) || p.name; }
-  for (const k of ['recents', 'checkins', 'scanHistory', 'fastLog']) if (!Array.isArray(s[k])) s[k] = [];
+  for (const k of ['recents', 'checkins', 'scanHistory', 'fastLog', 'offQueue']) if (!Array.isArray(s[k])) s[k] = [];
   for (const k of ['kcal', 'p', 'c', 'f']) s.goals[k] = Number.isFinite(+s.goals[k]) ? +s.goals[k] : DEFAULT().goals[k];
   if (!isObj(s.profile)) s.profile = null;
   for (const [dk, w] of Object.entries(s.weights)) { const x = +w; if (!/^\d{4}-\d{2}-\d{2}$/.test(dk) || !(x > 0)) delete s.weights[dk]; else s.weights[dk] = x; }

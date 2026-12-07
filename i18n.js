@@ -1096,6 +1096,20 @@ const EN = {
   'Das weicht über 12 Punkte von der Schätzung ab – bitte den Wert prüfen': 'That is more than 12 points from the estimate – please check the value',
   'An deine Messung angeglichen': 'Matched to your measurement',
   'DEXA-Modell (Taille, Gewicht, Größe, Alter): {v} %': 'DEXA model (waist, weight, height, age): {v} %',
+  // Sharing new products
+  'Danke! „{n}“ finden jetzt alle beim Scannen.': 'Thanks! Everyone now finds “{n}” when scanning.', 'Open Food Facts hat „{n}“ nicht angenommen – in deiner App bleibt es gespeichert.': 'Open Food Facts did not accept “{n}” – it stays saved in your app.',
+  'Für alle FitScan-Nutzer teilen': 'Share with all FitScan users', 'Über Open Food Facts – dann findet jeder das Produkt beim Scannen.': 'Through Open Food Facts – then everyone finds the product when scanning.',
+  'Fotos mitschicken': 'Include the photos', 'Werden öffentlich – nur, wenn nichts Privates darauf zu sehen ist.': 'They become public – only if nothing private is visible.',
+  // Reading the package with AI
+  'Packung wird gelesen': 'Reading the package', '{ai} liest Name und Nährwerte ab': '{ai} is reading the name and nutrition values',
+  'Dauert ein paar Sekunden. Gesendet werden nur die Fotos.': 'Takes a few seconds. Only the photos are sent.', 'Nochmal fotografieren': 'Take the photo again', 'Selbst eintippen': 'Type it in yourself',
+  'Keine Nährwerttabelle erkannt': 'No nutrition table found', 'Fotografiere die Tabelle mit den Nährwerten gerade und scharf, gern zusätzlich die Vorderseite für den Namen.': 'Photograph the nutrition table straight on and in focus – the front as well, for the name.',
+  
+  'Der Barcode {c} fehlt noch in Open Food Facts. Fotografiere einfach die Packung – die KI liest Name und Nährwerte ab, und beim nächsten Scan kennt FitScan das Produkt.': 'Barcode {c} is not in Open Food Facts yet. Just photograph the package – the AI reads the name and nutrition values, and FitScan knows the product on the next scan.',
+  'Packung fotografieren': 'Photograph the package', 'Nährwerttabelle, gern auch die Vorderseite – {ai} liest alles ab': 'The nutrition table, the front too if you like – {ai} reads it all',
+  'Ähnliche von {b}': 'Similar from {b}', 'Ähnliche Produkte': 'Similar products', 'Vom selben Hersteller – nicht genau dein Produkt. Nimm eins nur, wenn es wirklich passt.': 'From the same maker – not exactly your product. Only pick one if it really matches.',
+  'Von {ai} abgelesen – vergleiche die Zahlen kurz mit dem Foto.': 'Read by {ai} – quickly compare the numbers with the photo.', 'Foto vergrößern': 'Enlarge photo', 'Die KI trägt die Werte für dich ein': 'The AI fills in the values for you',
+  'Energie und Nährwerte passen nicht ganz zusammen – bitte die Zahlen prüfen.': 'Energy and nutrients don’t quite add up – please check the numbers.', 'Nährwerte pro 100 ml': 'Nutrition per 100 ml', 'Packung: {g} g': 'Package: {g} g',
   // Delete all data, safely
   'Demo-Daten gibt es nur in einer leeren App – deine Daten bleiben, wie sie sind.': 'Demo data is only for an empty app – your data stays as it is.',
   '{n} Tag im Tagebuch': '{n} day in the diary', '{n} Tage im Tagebuch': '{n} days in the diary', '{n} Wiegung': '{n} weigh-in', '{n} Wiegungen': '{n} weigh-ins', '{n} Training': '{n} workout',
