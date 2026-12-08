@@ -63,10 +63,10 @@ function renderProgress(v) {
   gsData();   // the training numbers, once for the tile, the sections and the chart
   const tab = ptab();
   if (tab === 'ov' || tab === 'body') topAction(t('Wiegen'), () => weightSheet());
-  document.documentElement.style.setProperty('--tbh', $('.topbar').offsetHeight + 'px');
+  if (!('ResizeObserver' in window)) requestAnimationFrame(() => document.documentElement.style.setProperty('--tbh', $('.topbar').getBoundingClientRect().height + 'px'));
   let html = `<div class="ptabs">${seg('pTabs', PTABS.map(([k, l]) => [k, t(l)]), tab, 'ptabs-seg')}</div>`;
   if (tab === 'ov') html += checkinDue() ? `<button class="card banner" id="ciOpen"><span class="banner-ic">${I('calendar')}</span><span class="grow"><b>${t('Wöchentlicher Check-in')}</b><span class="sub">${t('Ziele an deinen echten Verbrauch anpassen')}</span></span><span class="badge">${t('Fällig')}</span>${I('chevR', 'chev')}</button>` : '';
-  if (tab === 'ov') html += overviewHtml({ last, rate, p, lb, w, est, cur });
+  if (tab === 'ov') html += overviewHtml({ ws, wd, last, rate, p, bh, lb, w, est, cur });
   if (tab === 'body') html += weightSec(ws, last, p, wd) + bfSec(bh, lb, w, p) + BD.sec() + measSec();
   if (tab === 'food') {
     html += foodSec(cur, prev) + energySec(est);
@@ -78,8 +78,8 @@ function renderProgress(v) {
 
   bindSeg(v, 'pTabs', k => { ui.ptab = k; window.scrollTo(0, 0); render(true); });
   const on = (id, fn) => { const b = $('#' + id, v); if (b) b.onclick = fn; };
-  on('ciOpen', checkinSheet); on('wAdd', () => weightSheet()); on('bfAdd', () => bfAddSheet()); on('mAdd', () => measureSheet()); on('wAll', weighInsSheet);
-  $$('[data-go]', v).forEach(b => b.onclick = () => goProgress(PTAB_OF[b.dataset.go] || 'ov', b.dataset.go));
+  on('ciOpen', checkinSheet); on('wAdd', () => weightSheet()); on('bfAdd', () => bfAddSheet()); on('mAdd', () => measureSheet()); on('wAll', weighInsSheet); on('ovWeigh', () => weightSheet());
+  $$('[data-go]', v).forEach(b => { b.onclick = () => goProgress(PTAB_OF[b.dataset.go] || 'ov', b.dataset.go); if (b.tagName !== 'BUTTON') b.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.onclick(); } }; });
   $$('[data-meas]', v).forEach(b => b.onclick = () => { cstate('meas').meas = b.dataset.meas; $$('[data-meas]', v).forEach(x => x.classList.toggle('on', x === b)); drawChart('meas'); });
   if ($('#foodSub')) bindSeg(v, 'foodSub', s => { cstate('food').sub = s; drawChart('food'); });
   // A chart is drawn when its section comes near the screen: several at once would hold up the page.
@@ -90,21 +90,91 @@ function renderProgress(v) {
   } else secs.forEach(s => drawChart(s.dataset.chart));
 }
 
-// Where you stand: weight, body fat, nutrition of the last 7 days, expenditure, training. A tile opens its sub-tab.
-function overviewHtml({ last, rate, p, lb, w, est, cur }) {
-  const tile = (go, icon, color, label, val, unit, sub, cls = '') => `<button class="card ov" data-go="${go}"><span class="ov-l" style="--ov-c:${color}">${I(icon)}${label}</span>
-    <b class="ov-v">${val}${unit ? `<small>${unit}</small>` : ''}</b><span class="ov-s ${cls}">${sub}</span></button>`;
-  const goalDir = p?.goal === 'gain' ? 1 : p?.goal === 'maintain' ? 0 : -1, wGood = rate != null && (goalDir ? Math.sign(rate) === goalDir : Math.abs(rate) < 0.1);
-  const wT = last ? tile('secW', 'scale', 'var(--acc)', t('Gewicht'), countNum(last.t, 1), 'kg', rate != null ? `${signed(rate, 2)} kg/${t('Woche')}` : t('Trendgewicht'), wGood ? 'good' : '')
-    : tile('secW', 'scale', 'var(--acc)', t('Gewicht'), '–', '', t('Noch nicht gewogen'));
+// Where you stand: the way to the goal weight on top, tiles with a small chart each, the last 7 days at a glance and
+// what is going well. Every part opens its sub-tab at its section.
+function overviewHtml({ ws, wd, last, rate, p, bh, lb, w, est, cur }) {
+  const tile = (go, icon, color, label, val, unit, sub, cls = '', vis = '') => `<button class="card ov" data-go="${go}"><span class="ov-l" style="--ov-c:${color}">${I(icon)}${label}</span>
+    <b class="ov-v">${val}${unit ? `<small>${unit}</small>` : ''}</b><span class="ov-s ${cls}">${sub}</span>${vis ? `<span class="ov-vis">${vis}</span>` : ''}</button>`;
+  // body fat: the last measurements as a line
   const comp = lb && p && w ? bodyComp(lb.v, w, p.height) : null, bmiEst = !lb && p && w ? bfBMI(p, w) : null;
-  const bT = lb ? tile('secB', 'target', 'var(--p)', t('Körperfett'), countNum(lb.v, 1), '%', comp ? t('Fett {k} kg', { k: de(comp.fat, 1) }) : bfMethodName(lb))
+  const bfV = bh.slice(-12).map(x => x.v), bfDown = bfV.length > 1 && bfV.at(-1) < bfV[0];
+  const bT = lb ? tile('secB', 'target', 'var(--p)', t('Körperfett'), countNum(lb.v, 1), '%', comp ? t('Fett {k} kg', { k: de(comp.fat, 1) }) : bfMethodName(lb), '', sparkline(bfV, { w: 140, h: 34, pad: 3, color: 'var(--p)', cls: 'ov-mini', dots: bfV.length < 6 }))
     : tile('secB', 'target', 'var(--p)', t('Körperfett'), bmiEst != null ? '≈ ' + de(bmiEst, 0) : '–', bmiEst != null ? '%' : '', t(bmiEst != null ? 'Nur aus BMI geschätzt' : 'Noch nicht gemessen'));
-  const nT = tile('secN', 'utensils', 'var(--c)', t('Ernährung'), cur.n ? countNum(cur.kcal) : '–', cur.n ? 'kcal' : '', cur.n ? t('Ø letzte 7 Tage') : t('Noch nichts geloggt'));
-  const f = !est && p ? computeGoals({ ...p, weight: w || p.weight }) : null;
-  const eT = est ? tile('secE', 'flame', 'var(--flame)', t('Verbrauch'), countNum(est.tdee), 'kcal', t('gemessen aus {n} Tagen', { n: est.N }), 'good')
-    : tile('secE', 'flame', 'var(--flame)', t('Verbrauch'), f ? '≈ ' + de(f.tdee) : '–', f ? 'kcal' : '', t('Formel · {k}/14 Tage', { k: Math.min(14, tdeeProgress().logged) }));
-  return `<div class="ov-grid">${wT}${bT}${nT}${eT}${gsTile()}</div>`;
+  // expenditure: intake against expenditure, or how far the measurement has come
+  const f = !est && p ? computeGoals({ ...p, weight: w || p.weight }) : null, bal = est ? est.avgIn - est.tdee : 0, tp = est ? null : tdeeProgress();
+  const meter = (k, c) => `<span class="ov-meter"><i style="width:${Math.round(Math.max(0, Math.min(1, k)) * 100)}%;background:${c}"></i></span>`;
+  const eT = est ? tile('secE', 'flame', 'var(--flame)', t('Verbrauch'), countNum(est.tdee), 'kcal', Math.abs(bal) <= 50 ? t('Ausgeglichen') : t(bal < 0 ? 'Defizit {k} kcal/Tag' : 'Überschuss {k} kcal/Tag', { k: de(Math.abs(bal)) }), 'good', meter(est.avgIn / est.tdee, 'var(--flame)'))
+    : tile('secE', 'flame', 'var(--flame)', t('Verbrauch'), f ? '≈ ' + de(f.tdee) : '–', f ? 'kcal' : '', t('Formel · {k}/14 Tage', { k: Math.min(14, tp.logged) }), '', meter(Math.min(14, tp.logged) / 14, 'var(--flame)'));
+  // calories and protein: the last 7 days as bars, the days on target stand out
+  const days = Array.from({ length: 7 }, (_, i) => addDays(today(), i - 6));
+  const bars = (val, hit, goal, color) => { const v = days.map(val), mx = Math.max(goal, ...v.map(x => x || 0)) * 1.08 || 1;
+    return `<span class="ov-bars" style="--bc:${color}">${v.map((x, i) => `<i class="${x == null ? 'none' : hit(days[i], x) ? 'hit' : ''}" style="height:${x == null ? 6 : Math.max(8, Math.round(x / mx * 100))}%"></i>`).join('')}<b style="bottom:${Math.round(goal / mx * 100)}%"></b></span>`; };
+  const kc = d => isLogged(d) ? dayTotals(d).kcal : null, pr = d => isLogged(d) ? dayTotals(d).p : null, g = S.goals;
+  const nT = tile('secN', 'utensils', 'var(--c)', t('Ernährung'), cur.n ? countNum(cur.kcal) : '–', cur.n ? 'kcal' : '', cur.n ? t('Ø letzte 7 Tage') : t('Noch nichts geloggt'), '',
+    cur.n ? bars(kc, (d, x) => Math.abs(x - dayGoal(d)) <= dayGoal(d) * 0.1, g.kcal, 'var(--c)') : '');
+  const pT = tile('secN', 'zap', 'var(--p)', t('Protein'), cur.n ? countNum(cur.p) : '–', cur.n ? 'g' : '', cur.n ? t('Ziel an {n} von {m} Tagen', { n: cur.ph, m: cur.n }) : t('Ziel {g} g', { g: de(g.p) }), cur.n && cur.ph >= cur.n * 0.7 ? 'good' : '',
+    cur.n ? bars(pr, (d, x) => x >= g.p * 0.9, g.p, 'var(--p)') : '');
+  return ovHero({ ws, wd, last, rate, p }) + `<div class="ov-grid">${bT}${eT}${nT}${pT}${gsTile()}</div>` + ovWeek(days) + ovHighlights({ ws, last, rate, p, cur, bh });
+}
+
+// The way to the goal weight: a ring for how much of it is done, where you are, the pace and when you get there at
+// that pace, and the trend weight of the last 3 months.
+function ovHero({ ws, wd, last, rate, p }) {
+  if (!last) return `<div class="hero ovh empty"><div class="ovh-k">${t('Dein Weg')}</div><b class="ovh-t">${t('Wiege dich, um deinen Weg zu sehen')}</b>
+    <p class="ovh-p">${t('Wiege dich morgens nach dem Aufstehen – FitScan glättet die Schwankungen zu einem Trend.')}</p><button class="ovh-btn" id="ovWeigh">${I('scale')}${t('Wiegen')}</button></div>`;
+  const startW = S.weights[wd[0]], gw = +p?.goalWeight || null, left = gw ? gw - last.t : null, reached = gw && Math.abs(left) < 0.1;
+  const prog = gw && Math.abs(startW - gw) >= 0.1 ? Math.max(0, Math.min(1, (startW - last.t) / (startW - gw))) : null, delta = last.t - startW;
+  let eta = null;
+  if (gw && !reached && rate != null && Math.abs(rate) >= 0.05 && Math.sign(rate) === Math.sign(left)) {
+    const wk = Math.abs(left / rate); if (wk <= 104) eta = new Date(addDays(today(), Math.round(wk * 7)) + 'T12:00:00').toLocaleDateString(LOC(), { month: 'long', year: 'numeric' });
+  }
+  const center = prog != null ? `<span class="big" data-count="${Math.round(prog * 100)}">${Math.round(prog * 100)}</span><span class="sub">% ${t('geschafft')}</span>`
+    : `<span class="big">${signed(delta, 1)}</span><span class="sub">${t('kg seit Start')}</span>`;
+  const row = (k, v) => `<div class="hs"><span>${k}</span><b>${v}</b></div>`;
+  const side = row(t('Jetzt'), `${de(last.t, 1)}<small>kg</small>`)
+    + (gw ? row(t('Ziel'), `${de(gw, 1)}<small>kg</small>`) : row(t('Start'), `${de(startW, 1)}<small>kg</small>`))
+    + (reached ? row(t('Status'), t('Ziel erreicht!')) : eta ? row(t('Ankunft'), `≈ ${eta}`) : rate != null ? row(t('Tempo'), `${signed(rate, 2)}<small>kg/${t('Woche')}</small>`) : '');
+  const tr = ws.filter(x => x.d > addDays(today(), -90) && x.t != null), sp = tr.length > 1 ? sparkline(tr.map(x => x.t), { w: 320, h: 56, pad: 4, color: '#fff', cls: 'ovh-spark' }) : '';
+  const pill = rate != null ? `<span class="ovh-pill">${I(rate < 0 ? 'trendDown' : 'trendUp')}${signed(rate, 2)} kg/${t('Woche')}</span>` : '';
+  return `<div class="hero ovh" data-go="secW" role="button" tabindex="0"><div class="ovh-head"><span class="ovh-k">${t('Dein Weg')}</span>${pill}</div>
+    <div class="hero-top"><div class="ring">${ring(prog ?? 1, 1, 112, 11, '#fff', { track: 'rgba(255,255,255,.22)', over: '#fff' })}<div class="center">${center}</div></div><div class="hero-side">${side}</div></div>
+    ${sp ? `<div class="ovh-trend">${sp}<div class="ovh-ax"><span>${fmtShort(tr[0].d)}</span><span>${t('Trendgewicht')}</span><span>${t('Heute')}</span></div></div>` : ''}</div>`;
+}
+
+// The last 7 days: one small ring per day (calories against that day's goal), training and weigh-ins below it.
+function ovWeek(days) {
+  const ss = S.gym?.sessions || [], trained = d => ss.some(s => s.d === d) || (S.workouts[d] || []).length > 0;
+  let logged = 0, hit = 0, tr = 0, pSum = 0;
+  const cols = days.map(d => {
+    const on = isLogged(d), tt = on ? dayTotals(d) : null, g = dayGoal(d), ok = on && Math.abs(tt.kcal - g) <= g * 0.1, wo = trained(d);
+    if (on) { logged++; pSum += tt.p; } if (ok) hit++; if (wo) tr++;
+    const wl = new Date(d + 'T12:00:00').toLocaleDateString(LOC(), { weekday: 'short' }).replace('.', '').slice(0, 2);
+    return `<div class="ow-d${d === today() ? ' now' : ''}"><span class="ow-l">${wl}</span><div class="ow-ring${ok ? ' ok' : ''}">${ring(on ? tt.kcal : 0, g, 38, 4.5, ok ? 'var(--good)' : 'var(--acc)', { over: ok ? 'var(--good)' : 'var(--flame)' })}${ok ? I('check') : ''}</div>
+      <span class="ow-ic">${wo ? `<i class="ow-wo">${I('dumbbell')}</i>` : ''}${S.weights[d] != null ? '<i class="ow-w"></i>' : ''}</span></div>`;
+  }).join('');
+  const st = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
+  return `<section class="card ow" data-go="secN" role="button" tabindex="0"><div class="ow-head"><h3>${t('Letzte 7 Tage')}</h3><span class="ow-leg"><i class="ow-wo">${I('dumbbell')}</i>${t('Training')}<i class="ow-w"></i>${t('Gewogen')}</span></div>
+    <div class="ow-days">${cols}</div>
+    <div class="ow-stats">${st(`${logged}<small>/7</small>`, t('geloggt'))}${st(hit, t('im Ziel'))}${st(tr, t('Trainings'))}${st(logged ? de(pSum / logged) + '<small>g</small>' : '–', t('Ø Protein'))}</div></section>`;
+}
+
+// What is going well: up to three things from the data – a new record, weight moving towards the goal, protein,
+// a streak.
+function ovHighlights({ ws, last, rate, p, cur, bh }) {
+  const out = [], add = (icon, color, title, sub, go) => out.push(`<button class="ovx-row" data-go="${go}"><span class="ovx-ic" style="--xc:${color}">${I(icon)}</span><span class="grow"><b>${title}</b><span>${sub}</span></span>${I('chevR', 'chev')}</button>`);
+  const D = gsCache || gsData(), prs = D.ss.length ? gsPRs(D).filter(x => x.d > addDays(today(), -14)) : [];
+  if (prs.length) add('star', 'var(--flame)', t('Neuer Rekord: {x}', { x: gxName(prs[0].id) }), prs.length > 1 ? t('{n} Rekorde in 2 Wochen', { n: prs.length }) : t('{v} kg geschätztes 1RM · {d}', { v: de(prs[0].v, 1), d: fmtShort(prs[0].d) }), 'secG');
+  const goalDir = p?.goal === 'gain' ? 1 : p?.goal === 'maintain' ? 0 : -1, w28 = last ? trendAt(ws, addDays(today(), -28)) : null;
+  if (last && w28 != null && goalDir && Math.sign(last.t - w28) === goalDir && Math.abs(last.t - w28) >= 0.3)
+    add(goalDir < 0 ? 'trendDown' : 'trendUp', 'var(--acc)', t('{k} kg in 4 Wochen', { k: signed(last.t - w28, 1) }), t('Trendgewicht ohne Tagesschwankungen'), 'secW');
+  const ch = bh.length > 1 ? bfCamChange(bh) : null;
+  if (ch?.sure && ch.delta < 0) add('target', 'var(--p)', t('Körperfett {x} %', { x: signed(ch.delta, 1) }), t('sicher gesunken seit {d}', { d: fmtShort(ch.from) }), 'secB');
+  if (cur.n >= 3 && cur.ph >= Math.max(3, cur.n - 1)) add('zap', 'var(--p)', t('Proteinziel an {n} von {m} Tagen', { n: cur.ph, m: cur.n }), t('Ø {g} g pro Tag', { g: de(cur.p) }), 'secN');
+  const sk = D.ss.length ? gsStreaks(D) : null;
+  if (sk?.cur >= 2) add('flame', 'var(--f)', t('{n} Wochen in Folge trainiert', { n: sk.cur }), sk.best > sk.cur ? t('Rekord: {n} Wochen', { n: sk.best }) : t('Deine längste Serie bisher'), 'secG');
+  let run = 0; for (let d = isLogged(today()) ? today() : addDays(today(), -1); isLogged(d); d = addDays(d, -1)) run++;
+  if (run >= 5) add('calendar', 'var(--c)', t('{n} Tage in Folge geloggt', { n: run }), t('Je lückenloser, desto genauer dein Verbrauch'), 'secN');
+  return out.length ? `<section class="card ovx"><h3>${t('Highlights')}</h3>${out.slice(0, 3).join('')}</section>` : '';
 }
 
 function weightSec(ws, last, p, wd) {

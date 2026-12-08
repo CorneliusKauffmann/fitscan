@@ -193,6 +193,8 @@ function closeAddMenu() {
   el.id = ''; el.classList.add('out'); setTimeout(() => el.remove(), 180);
 }
 addEventListener('scroll', () => $('.topbar').classList.toggle('scrolled', scrollY > 4), { passive: true });
+// the top bar's height, for bars that stick right below it (the progress sub-tabs)
+if ('ResizeObserver' in window) new ResizeObserver(([e]) => document.documentElement.style.setProperty('--tbh', e.target.getBoundingClientRect().height + 'px')).observe($('.topbar'));
 
 // Advance the date after midnight if the app stays open
 let lastToday = today();
