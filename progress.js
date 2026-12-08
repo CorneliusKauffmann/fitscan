@@ -209,7 +209,19 @@ function bfSec(bh, lb, w, p) {
     <div class="metric-d">${chPill}${p ? `<span class="pill acc">${bfClass(lb.v, p.sex)}</span>` : ''}</div>
     ${comp ? `<div class="bf-split"><div class="bf-bar"><i style="width:${Math.min(100, Math.max(0, lb.v))}%"></i></div>
       <div class="bf-split-l"><span><i class="fat"></i>${t('Fett')} <b>${de(comp.fat, 1)} kg</b></span><span>${t('Mager')} <b>${de(comp.lean, 1)} kg</b><i class="lean"></i></span></div></div>` : ''}
+    ${bfStrengthHtml(lb)}
     ${chartHtml()}</section>`;
+}
+// Strength as a second opinion (gym.js gxMuscleEst, the same check as under Training → Kraft & Muskeln): does the
+// measured lean mass fit what the logged strength usually takes? Well-trained people are often read too fat.
+function bfStrengthHtml(lb) {
+  const e = typeof gxMuscleEst === 'function' ? gxMuscleEst() : null;
+  if (!e || e.ffmiM == null || e.lb?.d !== lb.d) return '';
+  const fit = e.ffmiM - e.ffmiS, ok = Math.abs(fit) <= 1.5;
+  const k = ok ? 'Messung und Kraft passen gut zusammen.' : fit > 0 ? 'Laut Messung mehr Muskeln, als deine Kraft vermuten lässt – vielleicht wurde dein Körperfett etwas zu niedrig geschätzt.'
+    : 'Laut Messung weniger Muskeln, als deine Kraft vermuten lässt – vielleicht wurde dein Körperfett etwas zu hoch geschätzt.';
+  return `<div class="bf-xk"><span class="ovx-ic" style="--xc:${ok ? 'var(--good)' : 'var(--f)'}">${I('dumbbell')}</span><span class="grow"><b>${t('Abgleich mit deiner Kraft')}</b>
+    <span>${t(k)}${!ok && e.bf != null ? ' ' + t('Mit deiner Kraft verrechnet: ≈ {v} %.', { v: de(e.bf, 0) }) : ''}</span></span></div>`;
 }
 
 // Body measurements: the latest value of each, tapping one shows it in the chart. Body fat has its own section.

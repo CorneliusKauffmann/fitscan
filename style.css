@@ -971,6 +971,11 @@ a.btn { text-decoration: none; }
 .bf-split-l i { width: 8px; height: 8px; border-radius: 50%; }
 .bf-split-l i.fat { background: var(--p); }
 .bf-split-l i.lean { background: var(--fill2); }
+.bf-xk { display: flex; align-items: flex-start; gap: 12px; margin-top: 14px; padding: 12px; border-radius: 16px; background: var(--fill); }
+.bf-xk .ovx-ic { width: 34px; height: 34px; border-radius: 10px; }
+.bf-xk .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bf-xk b { font-size: 14.5px; font-weight: 650; }
+.bf-xk .grow span { font-size: 13.5px; line-height: 1.4; color: var(--mut); }
 
 /* profile: your data – the backup with its state, moving over from another app as a tile */
 .bk-top { display: flex; align-items: center; gap: 14px; }
