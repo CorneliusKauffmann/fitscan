@@ -311,7 +311,7 @@ function drawChart(key) {
     }
   } else if (metric === 'kcal' || metric === 'protein') {
     const k = metric === 'kcal' ? 'kcal' : 'p', c = k === 'kcal' ? col.acc : col.p, typ = C.type === 'bar' ? 'bar' : 'line', raw = days.map(d => isLogged(d) ? r0(totals(d)[k]) : null);
-    datasets = [{ type: typ, label: t(k === 'kcal' ? 'Kalorien' : 'Protein'), data: raw, borderColor: c, backgroundColor: typ === 'bar' ? c : fade(c), fill: typ === 'line', borderWidth: 2, borderRadius: 4, maxBarThickness: 18, tension: .3, pointRadius: 0, pointHoverRadius: 4, spanGaps: true }, goalLine(S.goals[k])];
+    datasets = [{ type: typ, label: t(k === 'kcal' ? 'Kalorien' : 'Protein'), data: raw, borderColor: c, backgroundColor: typ === 'bar' ? c : fade(c), fill: typ === 'line', borderWidth: 2, borderRadius: 4, maxBarThickness: 18, tension: .3, pointRadius: 0, pointHoverRadius: 4, spanGaps: true }, k === 'kcal' ? { ...goalLine(S.goals.kcal), data: days.map(d => dayGoal(d)) } : goalLine(S.goals[k])];   // training days have a higher goal
     const a = chartAvg('chartAvgFood'); if (a) datasets.push({ type: 'line', label: t('Ø {n} Tage', { n: a }), data: movingAvg(days, a, d => isLogged(d) ? totals(d)[k] : null).map(x => x == null ? null : r0(x)), borderColor: col.ink, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: .4, spanGaps: true });
     const vals = raw.filter(x => x != null); unit = k === 'kcal' ? 'kcal' : 'g';
     info = vals.length ? t('Ø {a} {u} an {n} geloggten Tagen', { a: de(avg(vals)), u: unit, n: vals.length }) : t('Keine Einträge in diesem Zeitraum.');
@@ -325,7 +325,7 @@ function drawChart(key) {
     for (const d of days) { const mon = addDays(d, -((new Date(d + 'T12:00:00').getDay() + 6) % 7)); (weeks[mon] ||= []); if (isLogged(d)) weeks[mon].push(totals(d).kcal); }
     const keys = Object.keys(weeks).sort(); labels = keys.map(k => t('KW {d}', { d: fmtShort(k) })); unit = 'kcal'; byDay = false;
     datasets = [{ type: 'bar', label: t('Ø kcal pro Tag'), data: keys.map(k => weeks[k].length ? r0(avg(weeks[k])) : null), backgroundColor: col.acc, borderRadius: 4, maxBarThickness: 32 },
-      { ...goalLine(S.goals.kcal), data: keys.map(() => S.goals.kcal) }];
+      { ...goalLine(S.goals.kcal), data: keys.map(k => r0(avg(Array.from({ length: 7 }, (_, i) => dayGoal(addDays(k, i)))))) }];
     info = t('Durchschnittliche Kalorien pro Woche im Vergleich zum Ziel.');
   } else if (metric === 'tdee') {
     const ws = weightSeries(), step = days.length > 120 ? 7 : 3;

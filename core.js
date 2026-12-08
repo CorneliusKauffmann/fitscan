@@ -106,6 +106,8 @@ function sanitize(o) {
   // v6: new light design – earlier versions defaulted to dark, so switch everyone to light once.
   if (st.ui !== 6) { st.theme = 'light'; st.ui = 6; }
   if (!['light', 'dark', 'system'].includes(st.theme)) st.theme = 'light';
+  // v46: workouts raise the day's calorie goal by default – switched on once; turning it off later stays off.
+  if (st.woGoal !== 1) { st.addExercise = true; st.woGoal = 1; }
   s.version = 3;
   return s;
 }

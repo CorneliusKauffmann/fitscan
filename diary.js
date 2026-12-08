@@ -6,7 +6,7 @@ const entryLabel = e => e.quick ? t('Schnelleintrag') : tFood(e.label || r0(e.g)
 
 const MEAL_IC = { breakfast: 'sunrise', lunch: 'sun', dinner: 'moon', snacks: 'apple' };
 function renderDiary(v) {
-  const d = ui.date, tt = dayTotals(d), g = S.goals, goal = dayGoal(d), burned = burnedOn(d), rest = goal - tt.kcal, es = S.entries[d] || [], st = streak(), ks = kcalState(tt.kcal, goal, d);
+  const d = ui.date, tt = dayTotals(d), g = dayGoals(d), goal = dayGoal(d), burned = burnedOn(d), added = addedOn(d), rest = goal - tt.kcal, es = S.entries[d] || [], st = streak(), ks = kcalState(tt.kcal, goal, d);
   $('#pageTitle').textContent = [today(), addDays(today(), -1), addDays(today(), 1)].includes(d) ? dayLabel(d) : t('Tagebuch');
   $('#pageSub').textContent = fmtLong(d);
   if (d !== today()) topAction(t('Heute'), () => { ui.date = today(); render(true); });
@@ -25,7 +25,7 @@ function renderDiary(v) {
     <div class="hero-top"><div class="ring">${ring(tt.kcal, goal, 148, 13, '#fff', { track: 'rgba(255,255,255,.22)', over: '#fff' })}<div class="center"><span class="big" data-count="${Math.round(Math.abs(rest))}">${de(Math.abs(rest))}</span><span class="sub">${ks === 'low' ? t('kcal zu wenig') : rest < 0 ? t('kcal drüber') : t('kcal übrig')}</span>${ks === 'ok' ? `<span class="hero-ok">${I('check')}${t('Ziel erreicht')}</span>` : ''}</div></div>
     <div class="hero-side"><div class="hs"><span>${t('Gegessen')}</span><b><span data-count="${Math.round(tt.kcal)}">${de(tt.kcal)}</span><small>kcal</small></b></div>
       <div class="hs"><span>${t('Ziel')}</span><b>${de(goal)}<small>kcal</small></b></div>
-      ${burned ? `<div class="hs"><span>${t('Training')}</span><b>${de(burned)}<small>kcal</small></b></div>` : ''}
+      ${burned ? `<div class="hs"><span>${t('Training')}</span><b>${added ? '+' + de(added) : de(burned)}<small>kcal</small></b></div>` : ''}
       ${st ? `<div class="hs"><span>${t('Serie')}</span><b>${t(st === 1 ? '{n} Tag' : '{n} Tage', { n: st })}</b></div>` : ''}</div></div>
     <div class="hero-mac">${MACROS.map(([k, l]) => `<div${tt[k] > g[k] * 1.05 ? ' class="over"' : ''}><span class="l">${t(l)}</span><div class="bar"><i style="width:${Math.min(100, g[k] ? tt[k] / g[k] * 100 : 0)}%"></i></div><span class="v"><b>${r0(tt[k])}</b> / ${g[k]} g</span></div>`).join('')}</div></section>`;
 
@@ -189,9 +189,11 @@ const woType = k => WORKOUTS.find(x => x[0] === k) || WORKOUTS.at(-1);
 const woTrashLabel = w => `${t(woType(w.type)[1])} · ${de(w.min)} min`;
 const burnedOn = d => (S.workouts[d] || []).reduce((a, w) => a + (+w.kcal || 0), 0);
 // whether a workout's calories go on top of the day's goal: its own choice (asked after a gym workout), else the setting
-const woAdds = w => w.add ?? !!S.settings.addExercise;
+const woAdds = w => w.add ?? S.settings.addExercise !== false;
 const addedOn = d => (S.workouts[d] || []).reduce((a, w) => a + (woAdds(w) ? +w.kcal || 0 : 0), 0);
 const dayGoal = d => S.goals.kcal + addedOn(d);
+// The day's goals with the training on top: the extra calories go 70 % to carbs (fuel) and 30 % to fat, protein stays.
+const dayGoals = d => { const g = S.goals, x = addedOn(d); return x ? { ...g, kcal: g.kcal + x, c: Math.round((+g.c || 0) + x * 0.7 / 4), f: Math.round((+g.f || 0) + x * 0.3 / 9) } : g; };
 // Where calories stand against a goal, by what the person wants. Building up: the goal and a bit beyond is right,
 // only clearly beyond turns warm. Losing: the goal is a ceiling, a little over is still fine, a past day well under
 // it is a good deficit, and only one far under it warns (too little to keep the muscles). Without d (a meal) no
@@ -300,7 +302,7 @@ function checkinSheet() {
 // ---------- Meal view ----------
 // One meal on its own, like a page: what it adds up to, every food in it (dishes with their ingredients) and all nutrients.
 function mealSheet(d, id) {
-  const es = (S.entries[d] || []).filter(e => e.meal === id), g = S.goals, back = () => mealSheet(d, id);
+  const es = (S.entries[d] || []).filter(e => e.meal === id), g = dayGoals(d), back = () => mealSheet(d, id);
   const tt = Object.fromEntries(NKEYS.map(k => [k, 0]));
   for (const e of es) { const n = nutr(e.food, e.g); for (const k in tt) tt[k] += n[k]; }
   const kc = { p: tt.p * 4, c: tt.c * 4, f: tt.f * 9 }, tot = kc.p + kc.c + kc.f || 1, { mic, cover } = microTotals(es);
@@ -346,7 +348,7 @@ function dishParts(e) {
 
 // ---------- Day details ----------
 function dayDetailSheet(d) {
-  const tt = dayTotals(d), es = S.entries[d] || [], g = S.goals, { mic, cover } = microTotals(es);
+  const tt = dayTotals(d), es = S.entries[d] || [], g = dayGoals(d), { mic, cover } = microTotals(es);
   const kc = { p: tt.p * 4, c: tt.c * 4, f: tt.f * 9 }, tot = kc.p + kc.c + kc.f || 1;
   const row = (l, v, goal) => `<div class="row-item"><span class="grow">${l}</span><span class="row-val"><b>${v}</b>${goal ? `<span class="sub"> / ${goal}</span>` : ''}</span></div>`;
   openSheet(`${sheetHead(t('Tagesdetails'), fmtLong(d))}

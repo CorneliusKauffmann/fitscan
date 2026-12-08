@@ -30,7 +30,7 @@ function renderLibrary(v) {
 }
 // The day so far: calories and the three macros against their goals.
 function intakeCard(d) {
-  const tt = dayTotals(d), g = S.goals, goal = dayGoal(d);
+  const tt = dayTotals(d), g = dayGoals(d), goal = dayGoal(d);
   const bar = (v, max, col, fix) => `<div class="bar"><i style="width:${Math.min(100, max ? v / max * 100 : 0)}%;background:${fix || (v > max * 1.02 ? 'var(--c)' : col)}"></i></div>`;
   return `<div class="card intake"><div class="in-top"><span>${t('Tägliche Zufuhr')}</span><span><b>${de(tt.kcal)}</b> / ${de(goal)} kcal</span></div>${bar(tt.kcal, goal, '', KS_COL[kcalState(tt.kcal, goal, d)])}
     <div class="in-macros">${MACROS.map(([k, l]) => `<div><span class="l">${t(l)}</span>${bar(tt[k], g[k], `var(--${k})`)}<span class="v"><b>${r0(tt[k])}</b> / ${g[k]} g</span></div>`).join('')}</div></div>`;

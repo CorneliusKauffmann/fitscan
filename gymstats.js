@@ -259,7 +259,7 @@ const GS_FACTORS = [
     names: { 0: 'Tag nach Tag', 1: '1 Ruhetag', 2: '2+ Ruhetage' }, ph: { 0: 'an zwei Tagen hintereinander', 1: 'nach einem Ruhetag', 2: 'nach zwei oder mehr Ruhetagen' } },
   { k: 'prot', ic: 'zap', l: 'Protein am Vortag', g: x => { const d = addDays(x.s.d, -1); return isLogged(d) ? (dayTotals(d).p >= 0.9 * S.goals.p ? 'hi' : 'lo') : null; },
     names: { hi: 'Ziel erreicht', lo: 'darunter' }, ph: { hi: 'nach einem Tag mit genug Protein', lo: 'nach einem Tag mit wenig Protein' } },
-  { k: 'kcal', ic: 'utensils', l: 'Kalorien am Vortag', g: x => { const d = addDays(x.s.d, -1); return isLogged(d) ? (dayTotals(d).kcal >= 0.95 * S.goals.kcal ? 'hi' : 'lo') : null; },
+  { k: 'kcal', ic: 'utensils', l: 'Kalorien am Vortag', g: x => { const d = addDays(x.s.d, -1); return isLogged(d) ? (dayTotals(d).kcal >= 0.95 * dayGoal(d) ? 'hi' : 'lo') : null; },
     names: { hi: 'Ziel erreicht', lo: 'weniger gegessen' }, ph: { hi: 'nach einem Tag mit genug Kalorien', lo: 'nach einem Tag mit weniger Kalorien' } },
 ];
 const GS_FORM_MIN = 6;
