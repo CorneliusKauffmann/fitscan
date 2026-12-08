@@ -29,8 +29,22 @@ function bfCamChange(hist = bfHistory()) {
 const bfChangeText = ch => t('Kamera-Verlauf seit {d}: {x} % (± {ci})', { d: fmtShort(ch.from), x: signed(ch.delta, 1), ci: de(ch.ci, 1) }) + ' · '
   + t(ch.sure ? (ch.delta < 0 ? 'sicher gesunken' : 'sicher gestiegen') : 'noch innerhalb der Messschwankung');
 
-// The page: first where you stand now (four tiles), then one section per topic – weight, body fat, body measurements,
-// nutrition, expenditure, water – each with its numbers and its own chart. A tile scrolls to its section.
+// The page has four sub-tabs: an overview (where you stand now, one tile per topic), body (weight, body fat, the figure,
+// measurements), nutrition (food, expenditure, water) and training. A tile opens its sub-tab at its section.
+const PTABS = [['ov', 'Übersicht'], ['body', 'Körper'], ['food', 'Ernährung'], ['gym', 'Training']];
+const PTAB_OF = { secW: 'body', secB: 'body', secBd: 'body', secM: 'body', secN: 'food', secE: 'food', secWa: 'food', secG: 'gym' };
+const ptab = () => PTABS.some(([k]) => k === ui.ptab) ? ui.ptab : 'ov';
+// Opens the progress page at a sub-tab (and scrolls to a section there).
+function goProgress(tab, sec = null) {
+  ui.ptab = tab; go('progress');
+  if (sec) requestAnimationFrame(() => {
+    const el = $('#' + sec); if (!el) return;
+    // charts above it (and its own) are drawn first: drawing adds their controls, which would push the section down
+    $$('#view [data-chart]').filter(s => s === el || el.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_PRECEDING).forEach(s => { chartIO?.unobserve(s); drawChart(s.dataset.chart); });
+    const y = el.getBoundingClientRect().top + scrollY - ptabsBottom() - 8; window.scrollTo(0, Math.max(0, y)); });
+}
+// The bottom edge of the top bar plus the sticky sub-tabs: a section scrolled to starts below them.
+const ptabsBottom = () => $('.ptabs')?.getBoundingClientRect().bottom ?? $('.topbar').getBoundingClientRect().bottom;
 const charts = {};
 let chartIO = null;
 const CHART_DEF = { weight: { range: 90 }, bf: { range: 0, bfm: 'pct' }, meas: { range: 0, meas: 'waist' }, food: { range: 30, sub: 'kcal', type: 'line' }, tdee: { range: 90 }, water: { range: 30 }, gym: { range: 0, sub: 'idx' } };
@@ -47,24 +61,28 @@ function renderProgress(v) {
   const ws = weightSeries(), last = ws.at(-1), rate = weeklyRate(ws), p = S.profile, wd = Object.keys(S.weights).sort();
   const { cur, prev } = insights(), bh = bfHistory(), lb = bh.at(-1), w = currentWeight(), est = estimateTDEE();
   gsData();   // the training numbers, once for the tile, the sections and the chart
-  topAction(t('Wiegen'), () => weightSheet());
-  let html = checkinDue() ? `<button class="card banner" id="ciOpen"><span class="banner-ic">${I('calendar')}</span><span class="grow"><b>${t('Wöchentlicher Check-in')}</b><span class="sub">${t('Ziele an deinen echten Verbrauch anpassen')}</span></span><span class="badge">${t('Fällig')}</span>${I('chevR', 'chev')}</button>` : '';
-  html += overviewHtml({ last, rate, p, lb, w, est, cur });
-  html += weightSec(ws, last, p, wd) + bfSec(bh, lb, w, p) + measSec() + foodSec(cur, prev) + energySec(est);
-  if (Object.values(S.water).some(x => x > 0)) html += `<section class="card psec" id="secWa" data-chart="water">${secHead('drop', t('Wasser'), 'var(--acc)')}${chartHtml()}</section>`;
-  html += BD.sec() + gymSecs();
+  const tab = ptab();
+  if (tab === 'ov' || tab === 'body') topAction(t('Wiegen'), () => weightSheet());
+  document.documentElement.style.setProperty('--tbh', $('.topbar').offsetHeight + 'px');
+  let html = `<div class="ptabs">${seg('pTabs', PTABS.map(([k, l]) => [k, t(l)]), tab, 'ptabs-seg')}</div>`;
+  if (tab === 'ov') html += checkinDue() ? `<button class="card banner" id="ciOpen"><span class="banner-ic">${I('calendar')}</span><span class="grow"><b>${t('Wöchentlicher Check-in')}</b><span class="sub">${t('Ziele an deinen echten Verbrauch anpassen')}</span></span><span class="badge">${t('Fällig')}</span>${I('chevR', 'chev')}</button>` : '';
+  if (tab === 'ov') html += overviewHtml({ last, rate, p, lb, w, est, cur });
+  if (tab === 'body') html += weightSec(ws, last, p, wd) + bfSec(bh, lb, w, p) + BD.sec() + measSec();
+  if (tab === 'food') {
+    html += foodSec(cur, prev) + energySec(est);
+    if (Object.values(S.water).some(x => x > 0)) html += `<section class="card psec" id="secWa" data-chart="water">${secHead('drop', t('Wasser'), 'var(--acc)')}${chartHtml()}</section>`;
+  }
+  if (tab === 'gym') html += gymSecs();
   v.innerHTML = html;
   gymBind(v); BD.bindSec(v);
 
-  if ($('#ciOpen')) $('#ciOpen').onclick = checkinSheet;
-  $('#wAdd').onclick = () => weightSheet();
-  $('#bfAdd').onclick = () => bfAddSheet();
-  $('#mAdd').onclick = () => measureSheet();
-  if ($('#wAll')) $('#wAll').onclick = weighInsSheet;
-  $$('[data-go]', v).forEach(b => b.onclick = () => $('#' + b.dataset.go)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }));
+  bindSeg(v, 'pTabs', k => { ui.ptab = k; window.scrollTo(0, 0); render(true); });
+  const on = (id, fn) => { const b = $('#' + id, v); if (b) b.onclick = fn; };
+  on('ciOpen', checkinSheet); on('wAdd', () => weightSheet()); on('bfAdd', () => bfAddSheet()); on('mAdd', () => measureSheet()); on('wAll', weighInsSheet);
+  $$('[data-go]', v).forEach(b => b.onclick = () => goProgress(PTAB_OF[b.dataset.go] || 'ov', b.dataset.go));
   $$('[data-meas]', v).forEach(b => b.onclick = () => { cstate('meas').meas = b.dataset.meas; $$('[data-meas]', v).forEach(x => x.classList.toggle('on', x === b)); drawChart('meas'); });
   if ($('#foodSub')) bindSeg(v, 'foodSub', s => { cstate('food').sub = s; drawChart('food'); });
-  // A chart is drawn when its section comes near the screen: six at once would hold up the page.
+  // A chart is drawn when its section comes near the screen: several at once would hold up the page.
   const secs = $$('[data-chart]', v);
   if ('IntersectionObserver' in window) {
     chartIO = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { chartIO.unobserve(e.target); drawChart(e.target.dataset.chart); } }), { rootMargin: '300px 0px' });
@@ -72,7 +90,7 @@ function renderProgress(v) {
   } else secs.forEach(s => drawChart(s.dataset.chart));
 }
 
-// Where you stand: weight, body fat, nutrition of the last 7 days, expenditure.
+// Where you stand: weight, body fat, nutrition of the last 7 days, expenditure, training. A tile opens its sub-tab.
 function overviewHtml({ last, rate, p, lb, w, est, cur }) {
   const tile = (go, icon, color, label, val, unit, sub, cls = '') => `<button class="card ov" data-go="${go}"><span class="ov-l" style="--ov-c:${color}">${I(icon)}${label}</span>
     <b class="ov-v">${val}${unit ? `<small>${unit}</small>` : ''}</b><span class="ov-s ${cls}">${sub}</span></button>`;

@@ -482,7 +482,7 @@ function baResult(job) {
       const prev = { ...(S.measures[d] || {}) }; delete prev.bfcam; delete prev.bfv; delete prev.bfai;
       S.measures[d] = { ...prev, bf: r1(r.bf), bfm: 'ai', bfci: [r1(lo), r1(hi)], bfai: { bf: r.bf, lo: r1(lo), hi: r1(hi), m: r.model || ai, mu: r.musc } };
       save(); closeSheet();
-      if (ui.tab === 'progress' || ui.tab === 'diary') rerender(); else go('progress');
+      if (ui.tab === 'diary') rerender(); else goProgress('body', 'secB');
       toast(t('Körperfett {v} % gespeichert', { v: de(S.measures[d].bf, 1) }));
     };
   });

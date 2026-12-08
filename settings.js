@@ -82,7 +82,7 @@ function renderSettings(v) {
   $('#dTrash').onclick = () => trashSheet();
   if ($('#demo')) $('#demo').onclick = () => {
     if (hasOwnData()) { toast(t('Demo-Daten gibt es nur in einer leeren App – deine Daten bleiben, wie sie sind.')); return; }
-    seedDemo(); toast(t('Demo-Daten geladen')); go('progress');
+    seedDemo(); toast(t('Demo-Daten geladen')); goProgress('ov');
   };
   $('#sOnb').onclick = () => onboarding(0, S.profile ? { ...S.profile } : null);
   $('#wipe').onclick = wipeSheet;

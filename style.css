@@ -1081,6 +1081,14 @@ button.bk-top { width: 100%; padding: 0; border: 0; background: none; font: inhe
 .ms-tip b { font-weight: 700; }
 
 /* Progress (progress.js): four tiles with where you stand, then one section per topic with its own chart */
+/* Progress sub-tabs: stick below the top bar while the page scrolls */
+.ptabs { position: sticky; top: var(--tbh, 70px); z-index: 4; margin: -4px -16px 12px; padding: 2px 16px 10px; background: var(--bg); transition: box-shadow .2s, background .2s; }
+.topbar.scrolled ~ #view .ptabs { background: color-mix(in srgb, var(--bg) 80%, transparent); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); box-shadow: 0 .5px 0 var(--sep); }
+body:has(.ptabs) .topbar.scrolled { box-shadow: none; }
+#view.enter > .ptabs { animation: none; }
+.seg.ptabs-seg { background: var(--fill2); border-radius: 13px; }
+.seg.ptabs-seg button { height: 34px; font-size: 14px; padding: 0 4px; }
+.seg.ptabs-seg button.on { color: var(--acc); }
 .ov-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-bottom: 12px; }
 .ov-grid .card { margin: 0; }
 .ov { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 14px 15px 13px; border: 0; font: inherit; color: var(--txt); text-align: left; cursor: pointer; min-width: 0; transition: transform .15s var(--ease); }

@@ -412,7 +412,7 @@ function applyImport({ W, M, F }, { keep, withFood, label }) {
         return { id: uid(), meal: m, g: 100, label: 'Schnelleintrag', quick: true, imported: label, food: { id: 'quick:' + uid(), name: label, brand: '', img: '', cat: '', src: 'quick', n, serving: null, code: '' } }; });
       undo.days.push(d); }
   }
-  S.settings.importPending = null; save(); closeSheet(); go(nW || nM ? 'progress' : 'diary');
+  S.settings.importPending = null; save(); closeSheet(); if (nW || nM) goProgress('body'); else go('diary');
   const parts = [nW && pl(nW, '{n} Gewichtswert', '{n} Gewichtswerte'), nM && pl(nM, '{n} Tag Maße', '{n} Tage Maße'), undo.days.length && pl(undo.days.length, '{n} Tag Ernährung', '{n} Tage Ernährung')].filter(Boolean);
   if (!parts.length) return toast(t('Alles schon vorhanden – nichts geändert'));
   undoable(t('Importiert: {x}', { x: parts.join(', ') }), () => {

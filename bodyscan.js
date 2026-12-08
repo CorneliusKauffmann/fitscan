@@ -949,7 +949,7 @@ function bsResult() {
         ...(P.ai && e.ai ? { bfai: { bf: P.ai.bf, sd: P.ai.sd, rep: P.ai.rep, n: P.ai.n, m: P.ai.model, mu: P.ai.musc, w: Math.round(e.ai.w * 100) / 100 } } : {}) };
       if (!(P.ai && e.ai)) delete S.measures[d].bfai;
       save(); bsPend = null; closeSheet();
-      if (ui.tab === 'progress' || ui.tab === 'diary') rerender(); else go('progress');
+      if (ui.tab === 'diary') rerender(); else goProgress('body', 'secB');
       toast(t('Körperfett {v} % gespeichert', { v: de(S.measures[d].bf, 1) }));
     };
   });

@@ -274,7 +274,7 @@ const BD = (() => {
       <button class="bd-more" id="bdMore"><span class="grow"><b>${t('Verlauf & Wachstum')}</b><span class="sub">${line}</span></span>${I('chevR', 'chev')}</button></section>`;
   }
   // to the body on the progress page, with a muscle picked
-  function openProgress(k = null) { ui.bdSel = k; go('progress'); requestAnimationFrame(() => $('#secBd')?.scrollIntoView({ block: 'start' })); }
+  function openProgress(k = null) { ui.bdSel = k; goProgress('body', 'secBd'); }
   function bind(v) {
     const c = $('#bdCard', v); if (!c) return;
     const D = data(), stage = $('.bd-stage', c);
