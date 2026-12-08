@@ -6,7 +6,7 @@ const entryLabel = e => e.quick ? t('Schnelleintrag') : tFood(e.label || r0(e.g)
 
 const MEAL_IC = { breakfast: 'sunrise', lunch: 'sun', dinner: 'moon', snacks: 'apple' };
 function renderDiary(v) {
-  const d = ui.date, tt = dayTotals(d), g = S.goals, goal = dayGoal(d), burned = burnedOn(d), rest = goal - tt.kcal, es = S.entries[d] || [], st = streak(), over = rest < 0;
+  const d = ui.date, tt = dayTotals(d), g = S.goals, goal = dayGoal(d), burned = burnedOn(d), rest = goal - tt.kcal, es = S.entries[d] || [], st = streak(), ks = kcalState(tt.kcal, goal, d);
   $('#pageTitle').textContent = [today(), addDays(today(), -1), addDays(today(), 1)].includes(d) ? dayLabel(d) : t('Tagebuch');
   $('#pageSub').textContent = fmtLong(d);
   if (d !== today()) topAction(t('Heute'), () => { ui.date = today(); render(true); });
@@ -17,12 +17,12 @@ function renderDiary(v) {
   let bk = null;
   let html = `<nav class="week"><button class="wk-nav" id="wkPrev" aria-label="${t('Vorherige Woche')}">${I('chevL')}</button>
     ${week.map(x => { const k = isLogged(x) ? dayTotals(x).kcal : 0;
-      return `<button class="wd${x === d ? ' on' : ''}${x === today() ? ' today' : ''}${x > today() ? ' future' : ''}" data-day="${x}"><span class="wd-l">${new Date(x + 'T12:00:00').toLocaleDateString(LOC(), { weekday: 'short' }).replace('.', '').slice(0, 2)}</span><span class="wd-n">${ring(k, dayGoal(x), 36, 3, 'var(--acc)', { over: 'var(--c)' })}${+x.slice(8)}</span></button>`; }).join('')}
+      return `<button class="wd${x === d ? ' on' : ''}${x === today() ? ' today' : ''}${x > today() ? ' future' : ''}" data-day="${x}"><span class="wd-l">${new Date(x + 'T12:00:00').toLocaleDateString(LOC(), { weekday: 'short' }).replace('.', '').slice(0, 2)}</span><span class="wd-n">${ksRing(k, dayGoal(x), 36, 3, x)}${+x.slice(8)}</span></button>`; }).join('')}
     <button class="wk-nav" id="wkNext" aria-label="${t('Nächste Woche')}">${I('chevR')}</button></nav>`;
 
-  // Hero: kcal left on the blue gradient (warm when over the goal)
-  html += `<section class="hero${over ? ' over' : ''}" id="sum" role="button" tabindex="0" aria-label="${t('Tagesdetails')}">
-    <div class="hero-top"><div class="ring">${ring(tt.kcal, goal, 148, 13, '#fff', { track: 'rgba(255,255,255,.22)', over: '#fff' })}<div class="center"><span class="big" data-count="${Math.round(Math.abs(rest))}">${de(Math.abs(rest))}</span><span class="sub">${over ? t('kcal drüber') : t('kcal übrig')}</span></div></div>
+  // Hero: kcal left on the blue gradient, green once the goal is reached, warm only when clearly off it (kcalState)
+  html += `<section class="hero${ks === 'left' ? '' : ks === 'ok' ? ' ok' : ' over'}" id="sum" role="button" tabindex="0" aria-label="${t('Tagesdetails')}">
+    <div class="hero-top"><div class="ring">${ring(tt.kcal, goal, 148, 13, '#fff', { track: 'rgba(255,255,255,.22)', over: '#fff' })}<div class="center"><span class="big" data-count="${Math.round(Math.abs(rest))}">${de(Math.abs(rest))}</span><span class="sub">${ks === 'low' ? t('kcal zu wenig') : rest < 0 ? t('kcal drüber') : t('kcal übrig')}</span>${ks === 'ok' ? `<span class="hero-ok">${I('check')}${t('Ziel erreicht')}</span>` : ''}</div></div>
     <div class="hero-side"><div class="hs"><span>${t('Gegessen')}</span><b><span data-count="${Math.round(tt.kcal)}">${de(tt.kcal)}</span><small>kcal</small></b></div>
       <div class="hs"><span>${t('Ziel')}</span><b>${de(goal)}<small>kcal</small></b></div>
       ${burned ? `<div class="hs"><span>${t('Training')}</span><b>${de(burned)}<small>kcal</small></b></div>` : ''}
@@ -85,7 +85,7 @@ function mealsHtml(d, es, goal) {
     const me = es.filter(e => e.meal === id), kc = me.reduce((a, e) => a + nutr(e.food, e.g).kcal, 0);
     const sub = me.length ? [...new Set(me.map(e => e.food.name))].join(', ') : t('Noch leer'), target = Math.round(goal * MEAL_SHARE[id] / 10) * 10;
     return dayRow(`data-meal="${id}"`, t(name), sub, null, `data-add="${id}" aria-label="${t('{m} hinzufügen', { m: t(name) })}"`,
-      `<span class="m-ring">${ring(kc, target, 44, 3, 'var(--acc)', { over: 'var(--c)' })}<i>${I(MEAL_IC[id])}</i></span>`,
+      `<span class="m-ring">${ksRing(kc, target, 44, 3)}<i>${I(MEAL_IC[id])}</i></span>`,
       `<span class="day-k"><b>${de(kc)}</b> / ${de(target)}</span>`);
   }).join('')}</section>`;
 }
@@ -189,6 +189,21 @@ const woType = k => WORKOUTS.find(x => x[0] === k) || WORKOUTS.at(-1);
 const woTrashLabel = w => `${t(woType(w.type)[1])} · ${de(w.min)} min`;
 const burnedOn = d => (S.workouts[d] || []).reduce((a, w) => a + (+w.kcal || 0), 0);
 const dayGoal = d => S.goals.kcal + (S.settings.addExercise ? burnedOn(d) : 0);
+// Where calories stand against a goal, by what the person wants. Building up: the goal and a bit beyond is right,
+// only clearly beyond turns warm. Losing: the goal is a ceiling, a little over is still fine, a past day well under
+// it is a good deficit, and only one far under it warns (too little to keep the muscles). Without d (a meal) no
+// past-day rule. left: still to eat · ok: reached · high: clearly over · low: clearly too little.
+const KS_BAND = { gain: [0.97, 1.12], maintain: [0.95, 1.07], lose: [0.9, 1.05] };
+const KS_COL = { left: 'var(--acc)', ok: 'var(--good)', high: 'var(--c)', low: 'var(--c)' };
+function kcalState(kcal, goal, d) {
+  if (!goal || !kcal) return 'left';
+  const aim = KS_BAND[S.profile?.goal] ? S.profile.goal : 'maintain', [lo, hi] = KS_BAND[aim], r = kcal / goal, past = d && d < today();
+  if (r > hi) return 'high';
+  if (r >= lo) return 'ok';
+  if (aim === 'lose' && past) return r < 0.75 ? 'low' : 'ok';
+  return 'left';
+}
+const ksRing = (kcal, goal, size, stroke, d) => { const c = KS_COL[kcalState(kcal, goal, d)]; return ring(kcal, goal, size, stroke, c, { over: c }); };
 const woKcal = (type, int, min) => Math.max(0, Math.round((woType(type)[3] * (WO_INT.find(x => x[0] === int)?.[2] || 1) - 1) * (currentWeight() || 75) * min / 60));
 function workoutsSheet(d) {
   const ws = S.workouts[d] || [];

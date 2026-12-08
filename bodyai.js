@@ -6,7 +6,8 @@
    flanks, back and arms are.
    How:
    1. Privacy first, on the phone. Each photo of the scan becomes an anonymous picture before anything leaves:
-      everything above the neck removed, the background replaced by flat grey (MediaPipe's person mask), an opaque bar
+      everything above the neck removed, the background beyond a narrow margin around the body replaced by flat grey
+      (MediaPipe's person mask and joints, grown so the cut never runs through the body), an opaque bar
       over groin and buttocks (on request also the chest), cut to the body, at most 1024 px, re-encoded as JPEG (no
       location, no device data). The person sees exactly these pictures and sends them with one tap; FitScan keeps none.
    2. The model gets the pictures plus sex, age, height and weight – not the camera's result, so its view stays its own
@@ -91,81 +92,66 @@ const BA = (() => {
     }
     return out;
   }
-  // Background the mask took for body – typically wall between arm and torso just below the armpit, a gap too narrow for
-  // MediaPipe's coarse mask, which then often counts it as body with full confidence. Brightness alone can't tell beige
-  // tiles from skin, colour can: each pixel near the background is compared with the colour of the sure body nearby
-  // (deep inside the mask) and of the sure background nearby. Mostly by hue (R−G, G−B), less by brightness, because
-  // shadows on the skin change the brightness, hardly the hue. Pixels clearly closer to the background lose their
-  // weight, but only where the two colours really differ – the mask is only ever reduced, never extended. The colour
-  // statistics run at half size (local means are smooth anyway). p: mask 0…1 at picture size, changed in place.
-  function colorCut(px, p, W, H) {
-    const w2 = W >> 1, h2 = H >> 1, n2 = w2 * h2, F = [new Float32Array(n2), new Float32Array(n2), new Float32Array(n2)], q = new Float32Array(n2);
-    const feat = (j, out, o) => { const r = px[j] / 255, g = px[j + 1] / 255, b = px[j + 2] / 255; out[0][o] = 0.5 * (r + g + b) / 3; out[1][o] = r - g; out[2][o] = g - b; };
-    const one = [[0], [0], [0]];
-    for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) {
-      const o = y * w2 + x; let a = 0, f0 = 0, f1 = 0, f2 = 0;
-      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const i = (2 * y + dy) * W + 2 * x + dx; feat(i * 4, one, 0); f0 += one[0][0]; f1 += one[1][0]; f2 += one[2][0]; a += p[i]; }
-      F[0][o] = f0 / 4; F[1][o] = f1 / 4; F[2][o] = f2 / 4; q[o] = a / 4;
-    }
-    const m = Math.min(w2, h2), tmp = new Float32Array(n2);
-    // sure body (for its colour): more than e px inside the mask; sure background: mask below 0.15; checked: every mask
-    // pixel within D of the background (a filled gap can reach well inside the mask)
-    const core = new Float32Array(n2), bg = new Float32Array(n2);
-    for (let i = 0; i < n2; i++) { core[i] = q[i] > 0.5 ? 1 : 0; bg[i] = q[i] < 0.15 ? 1 : 0; }
-    boxMean(core, w2, h2, Math.max(4, Math.round(m * 0.035)), core, tmp);
-    for (let i = 0; i < n2; i++) core[i] = core[i] > 0.995 ? 1 : 0;
-    const near = boxMean(bg, w2, h2, Math.max(6, Math.round(m * 0.1)), new Float32Array(n2), tmp);
-    // local mean colours of both (window Rw), as sums: count and three feature sums each
-    const Rw = Math.max(8, Math.round(m * 0.08)), cF = boxMean(core, w2, h2, Rw, new Float32Array(n2), tmp), cB = boxMean(bg, w2, h2, Rw, new Float32Array(n2), tmp);
-    const sF = F.map(f => { const a = new Float32Array(n2); for (let i = 0; i < n2; i++) a[i] = f[i] * core[i]; return boxMean(a, w2, h2, Rw, a, tmp); });
-    const sB = F.map(f => { const a = new Float32Array(n2); for (let i = 0; i < n2; i++) a[i] = f[i] * bg[i]; return boxMean(a, w2, h2, Rw, a, tmp); });
-    const keep = new Float32Array(W * H).fill(1), me = [[0], [0], [0]];
-    let changed = 0;
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const i = y * W + x; if (p[i] < 0.05) continue;
-      const o = Math.min(h2 - 1, y >> 1) * w2 + Math.min(w2 - 1, x >> 1);
-      if (near[o] < 0.001 || cF[o] < 0.03 || cB[o] < 0.03) continue;
-      feat(i * 4, me, 0);
-      let dF = 0, dB = 0, sep = 0;
-      for (let k = 0; k < 3; k++) { const f = sF[k][o] / cF[o], b = sB[k][o] / cB[o], v = me[k][0]; dF += (v - f) ** 2; dB += (v - b) ** 2; sep += (f - b) ** 2; }
-      const w = Math.min(1, Math.max(0, (Math.sqrt(sep) - 0.04) / 0.06)); if (!w) continue;
-      const t = Math.min(1, Math.max(0, (dB / (dB + dF + 1e-6) - 0.25) / 0.35)), sm = t * t * (3 - 2 * t);
-      keep[i] = 1 - w * (1 - sm); if (keep[i] < 0.99) changed++;
-    }
-    // no single specks: the decision is evened out over a few pixels
-    boxMean(keep, W, H, 2, keep, new Float32Array(W * H));
-    for (let i = 0; i < W * H; i++) p[i] *= keep[i];
-    return changed;
+  // Squared distance of every pixel to the nearest pixel with on[i] = 1 (Felzenszwalb & Huttenlocher 2012: the exact
+  // Euclidean distance transform, one pass over the columns and one over the rows, each a lower envelope of parabolas).
+  function edt(on, W, H) {
+    const INF = 1e20, N = W * H, D = new Float64Array(N), L = Math.max(W, H);
+    const f = new Float64Array(L), d = new Float64Array(L), v = new Int32Array(L), z = new Float64Array(L + 1);
+    const line = n => {
+      let k = 0; v[0] = 0; z[0] = -INF; z[1] = INF;
+      for (let q = 1; q < n; q++) {
+        let s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+        while (s <= z[k]) { k--; s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
+        k++; v[k] = q; z[k] = s; z[k + 1] = INF;
+      }
+      k = 0;
+      for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; d[q] = (q - v[k]) ** 2 + f[v[k]]; }
+    };
+    for (let x = 0; x < W; x++) { for (let y = 0; y < H; y++) f[y] = on[y * W + x] ? 0 : INF; line(H); for (let y = 0; y < H; y++) D[y * W + x] = d[y]; }
+    for (let y = 0; y < H; y++) { const o = y * W; for (let x = 0; x < W; x++) f[x] = D[o + x]; line(W); for (let x = 0; x < W; x++) D[o + x] = d[x]; }
+    return D;
   }
-  // MediaPipe computes the person mask coarsely and scales it up: its edge runs in steps and sits a few pixels off the
-  // real outline – in the sent picture that looked like a jagged cut-out. A guided filter (He, Sun & Tang 2013) with
-  // the photo's brightness as guide moves the edge onto the outline the photo shows and smooths the steps away; inside
-  // the body and in the background (mask flat) it changes nothing. A narrow smoothstep then gives a clean edge of a
-  // few pixels. Returns the mask at picture size, 0…1.
-  function refine(img, mask, mw, mh, W, H) {
-    const N = W * H, I = new Float32Array(N), p = new Float32Array(N), px = img.getContext('2d').getImageData(0, 0, W, H).data;
-    for (let i = 0, j = 0; i < N; i++, j += 4) I[i] = (0.299 * px[j] + 0.587 * px[j + 1] + 0.114 * px[j + 2]) / 255;
-    if (mw === W && mh === H) for (let i = 0; i < N; i++) p[i] = mask[i] / 255;
+  // What of the photo stays. Cutting the body out along MediaPipe's person mask cut into it: the mask is coarse and often
+  // misses the outer part of the arms, the flanks or the back – the arms looked thin, the body was not the body any more,
+  // and the AI judged a wrong outline. So the cut no longer follows the body: it keeps the body plus a margin, and only
+  // beyond the margin does the picture fade to grey. Kept are (1) the mask, at a low threshold, grown by about 1 cm and
+  // fading out by 2.5 cm, and (2) capsules along the joints the pose found (upper arms, forearms, torso, thighs), as wide
+  // as a muscular limb, so a limb the mask missed is still whole; they fade out right at their edge. The real outline
+  // therefore stands against a narrow strip of the real wall, whatever the mask got wrong – a few centimetres of wall,
+  // not the room. Returns { a: what stays, 0…1 with a soft edge, body: the mask itself, 0…1 }, both at picture size.
+  function region(P, mask, mw, mh, W, H, torso) {
+    const N = W * H, body = new Float32Array(N), keep = new Float32Array(N), caps = new Uint8Array(N);
+    if (mw === W && mh === H) for (let i = 0; i < N; i++) body[i] = mask[i] / 255;
     else {
       const sx = (mw - 1) / Math.max(1, W - 1), sy = (mh - 1) / Math.max(1, H - 1);
       for (let y = 0; y < H; y++) {
         const fy = y * sy, y0 = fy | 0, y1 = Math.min(mh - 1, y0 + 1), ty = fy - y0;
         for (let x = 0; x < W; x++) {
           const fx = x * sx, x0 = fx | 0, x1 = Math.min(mw - 1, x0 + 1), tx = fx - x0;
-          p[y * W + x] = ((mask[y0 * mw + x0] * (1 - tx) + mask[y0 * mw + x1] * tx) * (1 - ty) + (mask[y1 * mw + x0] * (1 - tx) + mask[y1 * mw + x1] * tx) * ty) / 255;
+          body[y * W + x] = ((mask[y0 * mw + x0] * (1 - tx) + mask[y0 * mw + x1] * tx) * (1 - ty) + (mask[y1 * mw + x0] * (1 - tx) + mask[y1 * mw + x1] * tx) * ty) / 255;
         }
       }
     }
-    colorCut(px, p, W, H);
-    const r = Math.max(3, Math.round(Math.min(W, H) / 70)), eps = 0.004, tmp = new Float32Array(N);
-    const mI = boxMean(I, W, H, r, new Float32Array(N), tmp), mP = boxMean(p, W, H, r, new Float32Array(N), tmp);
-    const A = new Float32Array(N), B = new Float32Array(N);
-    for (let i = 0; i < N; i++) { A[i] = I[i] * I[i]; B[i] = I[i] * p[i]; }
-    boxMean(A, W, H, r, A, tmp); boxMean(B, W, H, r, B, tmp);
-    for (let i = 0; i < N; i++) { const a = (B[i] - mI[i] * mP[i]) / (A[i] - mI[i] * mI[i] + eps); A[i] = a; B[i] = mP[i] - a * mI[i]; }
-    boxMean(A, W, H, r, A, tmp); boxMean(B, W, H, r, B, tmp);
-    for (let i = 0; i < N; i++) { const q = Math.min(1, Math.max(0, (A[i] * I[i] + B[i] - 0.35) / 0.3)); p[i] = q * q * (3 - 2 * q); }
-    return p;
+    // a low threshold: what the mask is unsure about counts as body
+    for (let i = 0; i < N; i++) keep[i] = body[i] > 0.25 ? 1 : 0;
+    // capsule from a to b with radius r (only joints the pose is fairly sure of)
+    const cap = (a, b, r) => {
+      if (!a || !b || Math.min(a.v, b.v) < 0.5) return;
+      const x0 = Math.max(0, Math.floor(Math.min(a.x, b.x) - r)), x1 = Math.min(W - 1, Math.ceil(Math.max(a.x, b.x) + r));
+      const y0 = Math.max(0, Math.floor(Math.min(a.y, b.y) - r)), y1 = Math.min(H - 1, Math.ceil(Math.max(a.y, b.y) + r));
+      const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1, r2 = r * r;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const t = Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / L2)), ex = a.x + t * dx - x, ey = a.y + t * dy - y;
+        if (ex * ex + ey * ey <= r2) caps[y * W + x] = 1;
+      }
+    };
+    // torso length ~ 50 cm: upper arm 0.12 (6 cm: a strong arm with its deltoid), forearm 0.09, thigh 0.17
+    for (const [i, j, r] of [[11, 13, 0.12], [12, 14, 0.12], [13, 15, 0.09], [14, 16, 0.09], [11, 23, 0.14], [12, 24, 0.14], [11, 12, 0.1], [23, 24, 0.15], [23, 25, 0.17], [24, 26, 0.17]]) cap(P[i], P[j], r * torso);
+    // the true distance to each (the same margin in every direction): full picture up to the margin, then a soft fade
+    const dm = Math.max(3, 0.022 * torso), fade = Math.max(4, 0.03 * torso), dB = edt(keep, W, H), dC = edt(caps, W, H);
+    const ramp = d => { const q = Math.min(1, Math.max(0, 1 - d / fade)); return q * q * (3 - 2 * q); };
+    for (let i = 0; i < N; i++) keep[i] = Math.max(ramp(Math.sqrt(dB[i]) - dm), ramp(Math.sqrt(dC[i])));
+    return { a: keep, body };
   }
 
   const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
@@ -181,16 +167,27 @@ const BA = (() => {
     const face = Math.max(P[0].y, (P[9].y + P[10].y) / 2, P[7].y, P[8].y);
     let cut = sh.y - face > torso * 0.1 ? face + 0.55 * (sh.y - face) : sh.y - 0.2 * torso;
     cut = Math.min(cut, sh.y - 0.04 * torso);
-    // soft person mask (0…1) with a clean edge (refine), nothing above the neck line (a short ramp, no hard edge)
-    const a = refine(v.img, v.mask, mw, mh, W, H);
-    for (let y = 0; y < H; y++) { const fy = Math.min(1, Math.max(0, (y - cut) / 6)); if (fy < 1) for (let x = 0; x < W; x++) a[y * W + x] *= fy; }
+    // what stays (the body with a margin, region), nothing above the neck line (a short ramp, no hard edge)
+    // the body's scale for the margin, in torso lengths (~50 cm): the torso itself only when the hips are in the picture
+    // (cut off, MediaPipe guesses them far away), else from the upper arms (~0.6) and the shoulders (~0.75, not from the
+    // side); the median of what is there
+    const dist = (i, j) => Math.hypot(P[i].x - P[j].x, P[i].y - P[j].y), seen = (...i) => i.every(k => P[k].v > 0.5 && P[k].y < H && P[k].y > 0);
+    const est = [];
+    if (seen(23, 24)) est.push(torso);
+    if (seen(11, 13)) est.push(dist(11, 13) / 0.6);
+    if (seen(12, 14)) est.push(dist(12, 14) / 0.6);
+    if (kind !== 'side' && seen(11, 12)) est.push(dist(11, 12) / 0.75);
+    est.sort((x, y) => x - y);
+    const unit = est.length ? (est.length % 2 ? est[est.length >> 1] : (est[est.length / 2 - 1] + est[est.length / 2]) / 2) : torso;
+    const { a, body } = region(P, v.mask, mw, mh, W, H, Math.min(unit, H));
+    for (let y = 0; y < H; y++) { const fy = Math.min(1, Math.max(0, (y - cut) / 6)); if (fy < 1) for (let x = 0; x < W; x++) { a[y * W + x] *= fy; body[y * W + x] *= fy; } }
     // Where the body is between two heights, near a centre: the union of the mask's runs that come within R of cx.
     const span = (y0, y1, cx, R) => {
       let l = Infinity, r = -Infinity;
       for (let y = Math.max(0, Math.round(y0)); y <= Math.min(H - 1, Math.round(y1)); y += 2) {
         let s = -1;
         for (let x = 0; x <= W; x++) {
-          const on = x < W && a[y * W + x] > 0.5;
+          const on = x < W && body[y * W + x] > 0.5;
           if (on && s < 0) s = x; else if (!on && s >= 0) { if (x - 1 >= cx - R && s <= cx + R) { l = Math.min(l, s); r = Math.max(r, x - 1); } s = -1; }
         }
       }
@@ -208,14 +205,14 @@ const BA = (() => {
       const s = span(y0, y1, sh.x, R) || [sh.x - R, sh.x + R], pad = 0.04 * (s[1] - s[0]) + 0.01 * W;
       bars.push([s[0] - pad, y0, s[1] + pad, y1]);
     }
-    // the body's box (below the neck line) with a margin: the rest of the picture is not sent at all
+    // the box of what stays (below the neck line): the rest of the picture is not sent at all
     let bx0 = W, by0 = H, bx1 = 0, by1 = 0;
     for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) if (a[y * W + x] > 0.5) { if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; }
     if (bx1 <= bx0 || by1 <= by0) return null;
     for (const b of bars) { bx0 = Math.min(bx0, b[0]); bx1 = Math.max(bx1, b[2]); by1 = Math.max(by1, Math.min(H - 1, b[3])); }
-    const m = 0.05 * Math.max(bx1 - bx0, by1 - by0);
+    const m = 0.01 * Math.max(bx1 - bx0, by1 - by0);
     const cx0 = Math.max(0, Math.floor(bx0 - m)), cx1 = Math.min(W, Math.ceil(bx1 + m)), cy0 = Math.max(0, Math.floor(Math.min(by0, cut) - m * 0.5)), cy1 = Math.min(H, Math.ceil(by1 + m));
-    // compose: person over flat grey, then the bars
+    // compose: what stays over flat grey, then the bars
     const src = v.img.getContext('2d').getImageData(0, 0, W, H).data, full = document.createElement('canvas'); full.width = W; full.height = H;
     const fx = full.getContext('2d'), out = fx.createImageData(W, H), o = out.data;
     for (let i = 0, j = 0; i < a.length; i++, j += 4) { const k = a[i]; o[j] = src[j] * k + BG[0] * (1 - k); o[j + 1] = src[j + 1] * k + BG[1] * (1 - k); o[j + 2] = src[j + 2] * k + BG[2] * (1 - k); o[j + 3] = 255; }
@@ -273,7 +270,7 @@ Write problems, each cue's "seen" and the summary {LANG}, short and plain (a cue
     if (!B) return { bf: NaN, problems: [...new Set(res.outs.flatMap(o => o?.problems || []))].slice(0, 2), model: res.model };
     return { ...B, model: res.model, cents: res.cents, answers: res.outs.length };
   }
-  return { ERR, pool, combine, repeat, anonymize, ask, SCHEMA, _system: () => SYSTEM, _refine: refine, _colorCut: colorCut };
+  return { ERR, pool, combine, repeat, anonymize, ask, SCHEMA, _system: () => SYSTEM, _region: region };
 })();
 
 // ---------- UI (in the scan's result sheet) ----------
@@ -325,7 +322,7 @@ function baPreview() {
     <div class="ba-pics">${Object.values(pics).map(x => `<img src="${x.url}" alt="">`).join('')}</div>
     <div class="card list ms-facts">
       ${ok('check', t('Kein Kopf, kein Gesicht'), t('Alles oberhalb des Halses ist abgeschnitten.'))}
-      ${ok('check', t('Der Ort ist nicht zu erkennen'), t('Der Hintergrund ist grau ersetzt, das Bild auf deinen Körper zugeschnitten. Ohne Ortsangabe und Gerätedaten.'))}
+      ${ok('check', t('Der Ort ist nicht zu erkennen'), t('Der Hintergrund ist bis auf einen schmalen Rand um deinen Körper grau ersetzt, das Bild auf dich zugeschnitten. Ohne Ortsangabe und Gerätedaten.'))}
       ${ok('check', t('Intimbereich abgedeckt'), S.settings.bsAiChest ? t('Dazu die Brust.') : '')}
       ${ok('user', t('Dazu nur vier Angaben'), t('Geschlecht, Alter, Größe, Gewicht. Kein Name, keine E-Mail, nicht dein Kamera-Ergebnis.'))}
     </div>
@@ -469,7 +466,7 @@ function baResult(job) {
       <ul class="bs-ai-cues">${(r.cues || []).map(c => `<li><b>${t(BA_REGION[c.region] || 'Insgesamt')}</b> ${esc(c.seen || '')}</li>`).join('')}</ul></section>` : ''}
     <div class="stack"><button class="btn block big" id="baSave">${t('Ergebnis speichern')}</button><button class="btn block secondary" id="baAgain">${t('Neu aufnehmen')}</button></div>
     <details class="explain"><summary>${t('Was wurde gesendet?')}</summary>
-      <p>${t('Nur die drei Bilder oben – ohne Kopf, mit grauem Hintergrund, Intimbereich abgedeckt, ohne Ort und Gerätedaten – und: {d}. Kein Name, keine E-Mail. FitScan speichert keine Fotos.', { d: esc(baData(d).line) })}</p>
+      <p>${t('Nur die drei Bilder oben – ohne Kopf, Hintergrund bis auf einen schmalen Rand grau, Intimbereich abgedeckt, ohne Ort und Gerätedaten – und: {d}. Kein Name, keine E-Mail. FitScan speichert keine Fotos.', { d: esc(baData(d).line) })}</p>
       <p>${MS.provider() === 'gemini' ? t('Google nutzt die Bilder in der EU nicht zum Trainieren und speichert sie nur begrenzte Zeit, um Missbrauch zu erkennen.') : t('Anthropic nutzt die Bilder nicht zum Trainieren und löscht sie nach spätestens 30 Tagen.')}</p>
       <div class="card list">${switchRow('baChest', t('Brust zusätzlich abdecken'), !!S.settings.bsAiChest, t('Gilt ab der nächsten Aufnahme · etwas weniger genau'))}</div></details>
     <details class="explain"><summary>${t('DEXA und Caliper – warum zwei Werte?')}</summary>

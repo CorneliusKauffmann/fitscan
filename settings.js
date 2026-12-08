@@ -12,7 +12,7 @@ function renderProfile(v) {
   const p = S.profile, g = S.goals, lc = S.checkins.at(-1), bk = !backupOk();
   if (p?.name) $('#pageTitle').textContent = p.name;
   gearBtn(bk);
-  v.innerHTML = `${profileCard()}
+  v.innerHTML = `${profileCard()}${BD.card()}
   <section class="card plan-card"><span class="sub">${t('Dein Tagesziel')}</span><div class="plan-k"><b>${de(g.kcal)}</b> kcal</div>
     <div class="legend">${MACROS.map(([k, l]) => `<span><i class="dot" style="background:var(--${k})"></i>${t(l)} <b>${g[k]} g</b></span>`).join('')}</div>
     ${p ? `<span class="sub">${goalName(p.goal)}${p.goal !== 'maintain' ? ' · ' + t('{r} kg pro Woche', { r: de(p.rate, 2) }) : ''}${g.manual ? ' · ' + t('manuell angepasst') : ''}</span>` : ''}</section>
@@ -24,7 +24,7 @@ function renderProfile(v) {
 
   <div class="card list set-entry">${navRow('pSettings', 'settings', t('Einstellungen'), bk ? `<span class="warn-t">${t('Backup braucht dich')}</span>` : t('Daten & Backup · KI-Fotoanalyse · Tagebuch · Darstellung'))}</div>`;
 
-  bindProfileCard(v);
+  bindProfileCard(v); BD.bind(v);
   $('#pProfile').onclick = () => S.profile ? profileSheet() : onboarding(1);
   $('#pGoals').onclick = goalsSheet;
   $('#pCheckin').onclick = checkinSheet;

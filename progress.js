@@ -52,9 +52,9 @@ function renderProgress(v) {
   html += overviewHtml({ last, rate, p, lb, w, est, cur });
   html += weightSec(ws, last, p, wd) + bfSec(bh, lb, w, p) + measSec() + foodSec(cur, prev) + energySec(est);
   if (Object.values(S.water).some(x => x > 0)) html += `<section class="card psec" id="secWa" data-chart="water">${secHead('drop', t('Wasser'), 'var(--acc)')}${chartHtml()}</section>`;
-  html += gymSecs();
+  html += BD.sec() + gymSecs();
   v.innerHTML = html;
-  gymBind(v);
+  gymBind(v); BD.bindSec(v);
 
   if ($('#ciOpen')) $('#ciOpen').onclick = checkinSheet;
   $('#wAdd').onclick = () => weightSheet();
