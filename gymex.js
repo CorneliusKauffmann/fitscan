@@ -8,9 +8,9 @@ const GX_MU = [['chest', 'Brust', 'chest'], ['back', 'Latissimus', 'back'], ['tr
   ['shoulders', 'Schultern', 'sh'], ['biceps', 'Bizeps', 'arms'], ['triceps', 'Trizeps', 'arms'], ['forearms', 'Unterarme', 'arms'],
   ['quads', 'Beinstrecker', 'legs'], ['hams', 'Beinbeuger', 'legs'], ['glutes', 'Po', 'legs'], ['calves', 'Waden', 'legs'], ['adductors', 'Adduktoren', 'legs'], ['abs', 'Bauchmuskeln', 'abs']];
 const GX_GROUPS = [['chest', 'Brust'], ['back', 'Rücken'], ['sh', 'Schultern'], ['arms', 'Arme'], ['legs', 'Beine'], ['abs', 'Bauchmuskeln']];
-const GX_EQ = { bar: 'Langhantel', db: 'Kurzhantel', machine: 'Maschine', plate: 'Hebel mit Scheiben', cable: 'Kabelzug', bw: 'Körpergewicht', smith: 'Multipresse', ez: 'SZ-Stange', kb: 'Kettlebell' };
+const GX_EQ = { bar: 'Langhantel', db: 'Kurzhantel', machine: 'Maschine', plate: 'Hebel mit Scheiben', cable: 'Kabelzug', bw: 'Körpergewicht', smith: 'Multipresse', ez: 'SZ-Stange', kb: 'Kettlebell', sling: 'Schlingentrainer', rope: 'Battle Rope' };
 // The smallest usual step up in weight: bar 2 × 1.25 kg, dumbbells 2 kg, stacks and plate-loaded machines 5 kg.
-const GX_INC = { bar: 2.5, ez: 2.5, smith: 2.5, db: 2, kb: 4, machine: 5, plate: 5, cable: 2.5, bw: 2.5 };
+const GX_INC = { bar: 2.5, ez: 2.5, smith: 2.5, db: 2, kb: 4, machine: 5, plate: 5, cable: 2.5, bw: 2.5, sling: 2.5, rope: 2.5 };
 const muName = k => t(GX_MU.find(m => m[0] === k)?.[1] || k);
 const muGroup = k => GX_MU.find(m => m[0] === k)?.[2];
 
@@ -36,6 +36,12 @@ const GX_LIST = [
   ['cable_fly_low', 'Kabel-Fliegende von unten', 'Low-to-high cable fly', 'chest', 'shoulders', 'cable', 'fly_low'],
   ['dips_chest', 'Dips für die Brust', 'Chest dips', 'chest', 'triceps shoulders', 'bw', 'dip', 'bw'],
   ['pushup', 'Liegestütze', 'Push-ups', 'chest', 'triceps shoulders', 'bw', 'pushup', 'bw'],
+  ['decline_db', 'Kurzhantel-Negativbankdrücken', 'Decline dumbbell press', 'chest', 'triceps', 'db', 'press_de'],
+  ['decline_press_p', 'Negative Brustpresse mit Scheiben', 'Plate-loaded decline press', 'chest', 'triceps', 'plate', 'seatpress'],
+  ['pushup_incline', 'Liegestütze erhöht (Hände auf der Bank)', 'Incline push-ups', 'chest', 'triceps shoulders', 'bw', 'pushup', 'bw'],
+  ['pushup_decline', 'Liegestütze mit Füßen auf der Bank', 'Decline push-ups', 'chest', 'shoulders triceps', 'bw', 'pushup', 'bw'],
+  ['pushup_knee', 'Liegestütze auf den Knien', 'Knee push-ups', 'chest', 'triceps shoulders', 'bw', 'pushup_k', 'bw'],
+  ['pushup_trx', 'Liegestütze im Schlingentrainer', 'Suspension push-ups', 'chest', 'triceps shoulders abs', 'sling', 'pushup', 'bw'],
   ['pullover', 'Kurzhantel-Pullover', 'Dumbbell pullover', 'chest', 'back triceps', 'db', 'pullover'],
   // Back
   ['latpull', 'Latzug', 'Lat pulldown', 'back', 'biceps shoulders', 'cable', 'pulldown'],
@@ -53,26 +59,42 @@ const GX_LIST = [
   ['row_bar', 'Langhantelrudern', 'Barbell row', 'back', 'biceps traps lowback', 'bar', 'row_bent'],
   ['row_db', 'Einarmiges Kurzhantelrudern', 'One-arm dumbbell row', 'back', 'biceps', 'db', 'row_db'],
   ['tbar', 'T-Bar-Rudern', 'T-bar row', 'back', 'biceps traps', 'plate', 'row_bent'],
+  ['pullup_neutral', 'Klimmzüge im Parallelgriff', 'Neutral-grip pull-ups', 'back', 'biceps', 'bw', 'pullup', 'bw'],
+  ['invrow', 'Rudern unter der Stange (Australian Pull-ups)', 'Inverted row', 'back', 'biceps traps', 'bw', 'invrow', 'bw'],
+  ['row_trx', 'Rudern im Schlingentrainer', 'Suspension row', 'back', 'biceps traps', 'sling', 'invrow_s', 'bw'],
+  ['row_cable_1', 'Einarmiges Rudern am Kabel', 'One-arm cable row', 'back', 'biceps', 'cable', 'row'],
+  ['row_db_chest', 'Brustgestütztes Kurzhantelrudern', 'Chest-supported dumbbell row', 'back', 'biceps traps', 'db', 'row_bent'],
+  ['row_high_p', 'Rudern von oben mit Scheiben', 'Plate-loaded high row', 'back', 'biceps', 'plate', 'pulldown'],
+  ['pullover_m', 'Pullover-Maschine', 'Pullover machine', 'back', 'chest', 'machine', 'straight'],
   ['straight_pd', 'Überzüge am Kabel', 'Straight-arm pulldown', 'back', 'triceps', 'cable', 'straight'],
   ['deadlift', 'Kreuzheben', 'Deadlift', 'lowback', 'glutes hams traps back', 'bar', 'dead'],
   ['hyper', 'Hyperextensions', 'Back extensions', 'lowback', 'glutes hams', 'bw', 'hyper', 'bw'],
   ['backext_m', 'Rückenstrecker-Maschine', 'Back extension machine', 'lowback', 'glutes', 'machine', 'hyper'],
+  ['deadlift_sumo', 'Sumo-Kreuzheben', 'Sumo deadlift', 'glutes', 'quads adductors lowback', 'bar', 'dead'],
+  ['kb_swing', 'Kettlebell Swings', 'Kettlebell swing', 'glutes', 'hams lowback shoulders', 'kb', 'swing'],
   ['shrug', 'Shrugs mit Langhantel', 'Barbell shrug', 'traps', 'forearms', 'bar', 'shrug'],
   ['shrug_db', 'Shrugs mit Kurzhanteln', 'Dumbbell shrug', 'traps', 'forearms', 'db', 'shrug'],
+  ['shrug_smith', 'Shrugs an der Multipresse', 'Smith machine shrug', 'traps', 'forearms', 'smith', 'shrug'],
   // Shoulders
   ['ohp', 'Schulterdrücken stehend', 'Overhead press', 'shoulders', 'triceps', 'bar', 'ohp_st'],
   ['ohp_db', 'Kurzhantel-Schulterdrücken', 'Dumbbell shoulder press', 'shoulders', 'triceps', 'db', 'ohp'],
   ['ohp_m', 'Schulterpresse', 'Shoulder press machine', 'shoulders', 'triceps', 'machine', 'ohp'],
   ['ohp_smith', 'Schulterdrücken an der Multipresse', 'Smith machine shoulder press', 'shoulders', 'triceps', 'smith', 'ohp'],
   ['arnold', 'Arnold Press', 'Arnold press', 'shoulders', 'triceps', 'db', 'ohp'],
+  ['ohp_p', 'Schulterpresse mit Scheiben', 'Plate-loaded shoulder press', 'shoulders', 'triceps', 'plate', 'ohp'],
+  ['pike', 'Pike-Liegestütze', 'Pike push-ups', 'shoulders', 'triceps', 'bw', 'pike', 'bw'],
   ['lateral', 'Seitheben', 'Lateral raise', 'shoulders', 'traps', 'db', 'lateral'],
   ['lateral_cable', 'Seitheben am Kabel', 'Cable lateral raise', 'shoulders', 'traps', 'cable', 'lateral'],
   ['lateral_m', 'Seitheben an der Maschine', 'Lateral raise machine', 'shoulders', 'traps', 'machine', 'lateral'],
   ['frontraise', 'Frontheben', 'Front raise', 'shoulders', '', 'db', 'frontraise'],
+  ['frontraise_cable', 'Frontheben am Kabel', 'Cable front raise', 'shoulders', '', 'cable', 'frontraise_c'],
   ['revfly', 'Reverse Flys', 'Reverse dumbbell fly', 'shoulders', 'traps back', 'db', 'revfly'],
   ['revfly_m', 'Reverse Butterfly', 'Reverse pec deck', 'shoulders', 'traps back', 'machine', 'revfly'],
   ['facepull', 'Face Pulls', 'Face pulls', 'shoulders', 'traps', 'cable', 'facepull'],
   ['upright', 'Aufrechtes Rudern', 'Upright row', 'shoulders', 'traps biceps', 'ez', 'upright'],
+  ['upright_cable', 'Aufrechtes Rudern am Kabel', 'Cable upright row', 'shoulders', 'traps biceps', 'cable', 'upright_c'],
+  ['ropes', 'Battle Ropes', 'Battle ropes', 'shoulders', 'abs forearms', 'rope', 'ropes', 'time'],
+
   // Arms
   ['curl_bar', 'Langhantel-Curls', 'Barbell curl', 'biceps', 'forearms', 'bar', 'curl'],
   ['curl_ez', 'SZ-Curls', 'EZ-bar curl', 'biceps', 'forearms', 'ez', 'curl'],
@@ -81,28 +103,51 @@ const GX_LIST = [
   ['curl_incline', 'Schrägbank-Curls', 'Incline dumbbell curl', 'biceps', '', 'db', 'curl_in'],
   ['preacher', 'Scott-Curls', 'Preacher curl', 'biceps', '', 'ez', 'preacher'],
   ['preacher_m', 'Bizeps-Maschine', 'Biceps curl machine', 'biceps', '', 'machine', 'preacher'],
+  ['preacher_db', 'Scott-Curls mit Kurzhantel', 'Dumbbell preacher curl', 'biceps', '', 'db', 'preacher'],
+  ['curl_rope', 'Hammer-Curls am Seil', 'Rope hammer curl', 'biceps', 'forearms', 'cable', 'curl_c'],
+  ['curl_rev', 'Reverse Curls', 'Reverse curl', 'forearms', 'biceps', 'ez', 'curl'],
   ['curl_cable', 'Curls am Kabelzug', 'Cable curl', 'biceps', 'forearms', 'cable', 'curl_c'],
   ['conc_curl', 'Konzentrationscurls', 'Concentration curl', 'biceps', '', 'db', 'preacher'],
   ['pushdown', 'Trizepsdrücken am Kabel', 'Triceps pushdown', 'triceps', '', 'cable', 'pushdown'],
   ['pushdown_rope', 'Trizepsdrücken am Seil', 'Rope pushdown', 'triceps', '', 'cable', 'pushdown'],
+  ['pushdown_v', 'Trizepsdrücken an der V-Stange', 'V-bar pushdown', 'triceps', '', 'cable', 'pushdown'],
+  ['pushdown_1', 'Einarmiges Trizepsdrücken am Kabel', 'One-arm cable pushdown', 'triceps', '', 'cable', 'pushdown'],
   ['ohext_cable', 'Trizeps über Kopf am Kabel', 'Overhead cable extension', 'triceps', '', 'cable', 'ohext'],
   ['ohext_db', 'Trizeps über Kopf mit Kurzhantel', 'Overhead dumbbell extension', 'triceps', '', 'db', 'ohext_db'],
+  ['ohext_ez', 'Trizeps über Kopf mit SZ-Stange', 'Overhead EZ-bar extension', 'triceps', '', 'ez', 'ohext_db'],
+  ['skull_db', 'French Press mit Kurzhanteln', 'Dumbbell skull crusher', 'triceps', '', 'db', 'skull'],
   ['skull', 'French Press', 'Skull crusher', 'triceps', '', 'ez', 'skull'],
   ['cgbench', 'Enges Bankdrücken', 'Close-grip bench press', 'triceps', 'chest shoulders', 'bar', 'press'],
   ['dips', 'Dips', 'Dips', 'triceps', 'chest shoulders', 'bw', 'dip', 'bw'],
+  ['benchdip', 'Bank-Dips', 'Bench dips', 'triceps', 'chest shoulders', 'bw', 'benchdip', 'bw'],
+  ['pushup_diamond', 'Enge Liegestütze (Diamond)', 'Diamond push-ups', 'triceps', 'chest', 'bw', 'pushup', 'bw'],
   ['dip_m', 'Dip-Maschine', 'Dip machine', 'triceps', 'chest', 'machine', 'dip_m'],
   ['tri_m', 'Trizeps-Maschine', 'Triceps extension machine', 'triceps', '', 'machine', 'tri_m'],
   ['kickback', 'Trizeps-Kickbacks', 'Triceps kickback', 'triceps', '', 'db', 'kick'],
+  ['kickback_cable', 'Trizeps-Kickbacks am Kabel', 'Cable triceps kickback', 'triceps', '', 'cable', 'kick_c'],
   ['wrist', 'Unterarm-Curls', 'Wrist curl', 'forearms', '', 'db', 'wrist'],
+  ['wrist_rev', 'Unterarm-Curls im Obergriff', 'Reverse wrist curl', 'forearms', '', 'db', 'wrist'],
+  ['farmer', 'Farmer’s Walk', 'Farmer’s walk', 'forearms', 'traps abs', 'db', 'farmer', 'time'],
   // Legs
   ['squat', 'Kniebeugen', 'Back squat', 'quads', 'glutes adductors lowback', 'bar', 'squat'],
   ['fsquat', 'Frontkniebeugen', 'Front squat', 'quads', 'glutes', 'bar', 'fsquat'],
   ['smith_squat', 'Kniebeugen an der Multipresse', 'Smith machine squat', 'quads', 'glutes', 'smith', 'squat'],
   ['goblet', 'Goblet Squats', 'Goblet squat', 'quads', 'glutes', 'db', 'goblet'],
+  ['goblet_kb', 'Goblet Squats mit Kettlebell', 'Kettlebell goblet squat', 'quads', 'glutes', 'kb', 'goblet'],
+  ['sumo_squat', 'Sumo-Kniebeugen', 'Sumo squat', 'adductors', 'quads glutes', 'db', 'goblet'],
+  ['squat_bw', 'Kniebeugen ohne Gewicht', 'Air squats', 'quads', 'glutes', 'bw', 'goblet', 'bw'],
+  ['jumpsquat', 'Sprungkniebeugen', 'Jump squats', 'quads', 'glutes calves', 'bw', 'goblet', 'bw'],
+  ['boxjump', 'Box Jumps', 'Box jumps', 'quads', 'glutes calves', 'bw', 'boxjump', 'bw'],
+  ['wallsit', 'Wandsitzen', 'Wall sit', 'quads', 'glutes', 'bw', 'wallsit', 'time'],
   ['hack', 'Hackenschmidt', 'Hack squat', 'quads', 'glutes', 'plate', 'hack'],
+  ['pendulum', 'Pendel-Kniebeuge mit Scheiben', 'Pendulum squat', 'quads', 'glutes', 'plate', 'hack'],
   ['legpress', 'Beinpresse 45° mit Scheiben', '45° leg press', 'quads', 'glutes hams', 'plate', 'legpress'],
   ['legpress_m', 'Beinpresse (Maschine)', 'Seated leg press', 'quads', 'glutes hams', 'machine', 'legpress_s'],
   ['lunge', 'Ausfallschritte', 'Lunges', 'quads', 'glutes', 'db', 'lunge'],
+  ['lunge_walk', 'Ausfallschritte gehend', 'Walking lunges', 'quads', 'glutes', 'db', 'lunge'],
+  ['lunge_rev', 'Ausfallschritte rückwärts', 'Reverse lunges', 'glutes', 'quads', 'db', 'lunge'],
+  ['lunge_bw', 'Ausfallschritte ohne Gewicht', 'Body-weight lunges', 'quads', 'glutes', 'bw', 'lunge', 'bw'],
+  ['stepup', 'Step-ups auf die Bank', 'Step-ups', 'quads', 'glutes', 'db', 'stepup'],
   ['bulgarian', 'Bulgarian Split Squats', 'Bulgarian split squat', 'quads', 'glutes', 'db', 'bulgarian'],
   ['legext', 'Beinstrecker', 'Leg extension', 'quads', '', 'machine', 'legext'],
   ['legcurl', 'Beinbeuger liegend', 'Lying leg curl', 'hams', 'calves', 'machine', 'legcurl'],
@@ -110,11 +155,16 @@ const GX_LIST = [
   ['rdl', 'Rumänisches Kreuzheben', 'Romanian deadlift', 'hams', 'glutes lowback', 'bar', 'rdl'],
   ['rdl_db', 'Rumänisches Kreuzheben mit Kurzhanteln', 'Dumbbell Romanian deadlift', 'hams', 'glutes lowback', 'db', 'rdl'],
   ['thrust', 'Hip Thrust', 'Hip thrust', 'glutes', 'hams', 'bar', 'thrust'],
+  ['thrust_smith', 'Hip Thrust an der Multipresse', 'Smith machine hip thrust', 'glutes', 'hams', 'smith', 'thrust'],
+  ['bridge', 'Glute Bridge', 'Glute bridge', 'glutes', 'hams', 'bw', 'bridge', 'bw'],
   ['thrust_m', 'Hip-Thrust-Maschine', 'Hip thrust machine', 'glutes', 'hams', 'machine', 'thrust'],
   ['gkick', 'Glute Kickback am Kabel', 'Cable glute kickback', 'glutes', 'hams', 'cable', 'gkick'],
+  ['glute_m', 'Glute-Maschine (Po-Kickback)', 'Glute kickback machine', 'glutes', 'hams', 'machine', 'gkick'],
   ['abduct', 'Abduktoren-Maschine', 'Hip abduction', 'glutes', '', 'machine', 'abduct'],
   ['adduct', 'Adduktoren-Maschine', 'Hip adduction', 'adductors', '', 'machine', 'adduct'],
   ['calf', 'Wadenheben stehend', 'Standing calf raise', 'calves', '', 'machine', 'calf'],
+  ['calf_smith', 'Wadenheben an der Multipresse', 'Smith machine calf raise', 'calves', '', 'smith', 'calf'],
+  ['calf_bw', 'Wadenheben ohne Gewicht', 'Body-weight calf raise', 'calves', '', 'bw', 'calf', 'bw'],
   ['calf_s', 'Wadenheben sitzend', 'Seated calf raise', 'calves', '', 'machine', 'calf_s'],
   ['calf_lp', 'Wadenheben an der Beinpresse', 'Leg press calf raise', 'calves', '', 'plate', 'calf_lp'],
   // Abs
@@ -123,8 +173,18 @@ const GX_LIST = [
   ['ccrunch', 'Kabel-Crunch', 'Cable crunch', 'abs', '', 'cable', 'ccrunch'],
   ['legraise', 'Beinheben hängend', 'Hanging leg raise', 'abs', 'forearms', 'bw', 'legraise', 'bw'],
   ['kneeraise', 'Knieheben am Dip-Stand', 'Captain’s chair knee raise', 'abs', '', 'bw', 'kneeraise', 'bw'],
+  ['crunch_obl', 'Seitliche Crunches', 'Oblique crunches', 'abs', '', 'bw', 'crunch', 'bw'],
+  ['crunch_bike', 'Fahrrad-Crunches', 'Bicycle crunches', 'abs', '', 'bw', 'crunch', 'bw'],
+  ['russian', 'Russian Twists', 'Russian twists', 'abs', '', 'bw', 'crunch', 'bw'],
+  ['legraise_ly', 'Beinheben liegend', 'Lying leg raise', 'abs', '', 'bw', 'lyleg', 'bw'],
+  ['revcrunch', 'Reverse Crunches', 'Reverse crunches', 'abs', '', 'bw', 'lyleg', 'bw'],
+  ['kneeraise_h', 'Knieheben hängend', 'Hanging knee raise', 'abs', 'forearms', 'bw', 'kneehang', 'bw'],
+  ['woodchop', 'Holzhacker am Kabel', 'Cable woodchopper', 'abs', 'shoulders', 'cable', 'fly_low'],
   ['situp', 'Sit-ups', 'Sit-ups', 'abs', '', 'bw', 'crunch', 'bw'],
   ['rollout', 'Ab-Roller', 'Ab wheel rollout', 'abs', 'back', 'bw', 'rollout', 'bw'],
+  ['sideplank', 'Seitstütz', 'Side plank', 'abs', 'shoulders', 'bw', 'plank', 'time'],
+  ['climber', 'Mountain Climbers', 'Mountain climbers', 'abs', 'shoulders quads', 'bw', 'climber', 'time'],
+  ['burpee', 'Burpees', 'Burpees', 'quads', 'chest shoulders abs', 'bw', 'burpee', 'bw'],
   ['plank', 'Unterarmstütz', 'Plank', 'abs', 'shoulders', 'bw', 'plank', 'time'],
 ];
 const GX = Object.fromEntries(GX_LIST.map(([id, de_, en, mu, sec, eq, pat, kind]) => [id, { id, de: de_, en, mu, sec: sec ? sec.split(' ') : [], eq, pat, kind: kind || '' }]));
@@ -147,12 +207,46 @@ function gxPat(mu, eq) {
 const gxInc = e => S.gym?.inc?.[e.id] || GX_INC[e.eq] || 2.5;
 
 // ---------- Numbers ----------
+// Calories of a gym workout, net of what the body burns anyway: (MET − 1) × body weight × hours. The MET follows how
+// dense the workout was – work sets per hour, from a calm 3.5 to a vigorous 6 – plus a little when most exercises went
+// close to the limit. Duration capped at 3 hours (a workout left open).
+function gxKcal(s) {
+  const st = gxSessionStats(s), min = Math.min(180, st.min || 0), kg = gxBw(s.d);
+  if (!min) return { kcal: 0, min: 0, dens: 0, met: 0, kg };
+  const dens = st.sets / (min / 60), ef = s.ex.map(en => gxEffortOf(en.x, s.id)).filter(Boolean);
+  const close = ef.length ? ef.filter(f => f.lv >= 2).length / ef.length : 0;
+  const met = 3.5 + Math.min(2.5, Math.max(0, (dens - 10) * 0.15)) + (close >= 0.5 ? 0.4 : 0);
+  return { kcal: Math.round((met - 1) * kg * min / 60), min, dens, met, kg };
+}
 const gxBw = (d = today()) => { const ws = Object.keys(S.weights).filter(k => k <= d).sort(); return ws.length ? S.weights[ws.at(-1)] : currentWeight() || S.profile?.weight || 75; };
 // The weight that is moved: body-weight exercises add the body, assisted ones take the help off.
 const gxLoad = (e, w, bw) => e.kind === 'bw' ? bw + (+w || 0) : e.kind === 'assist' ? Math.max(0, bw - (+w || 0)) : +w || 0;
 // Estimated one-rep max (Epley). Above about 12 reps every formula gets rough, so reps count up to 15 at most.
 const e1rm = (load, r) => !(load > 0) || !(r > 0) ? 0 : r === 1 ? load : load * (1 + Math.min(r, 15) / 30);
 const isWork = s => s && s.done && !s.wu && (+s.r > 0);
+
+// ---------- Effort: how close to the limit ----------
+// Two signals from the logged sets. Reps in reserve of the day's best set: the reps that were possible at that weight
+// (the best estimated 1RM of the 8 weeks before, Epley turned round) minus the reps done – a new best counts as the
+// limit. And the drop in reps over the sets at (almost) the same weight: sets that fall off were taken to the limit.
+// The stronger signal wins. Levels: 0 easy (5+ in reserve), 1 moderate (3–4), 2 close (1–2), 3 to the limit.
+const GX_EFF = ['Locker', 'Moderat', 'Nah am Limit', 'Bis ans Limit'];
+function gxEffort(e, h, i) {
+  const x = h[i]; if (!x || e.kind === 'time' || !x.sets.length) return null;
+  const load = s => gxLoad(e, s.w, x.bw), sc = s => e1rm(load(s), +s.r), from = addDays(x.d, -56);
+  const prev = h.slice(0, i).filter(p => p.d >= from), ref = prev.length ? Math.max(...prev.map(p => p.best)) : 0;
+  const bs = x.sets.reduce((a, s) => sc(s) > sc(a) ? s : a, x.sets[0]);
+  const rir = ref > 0 && load(bs) > 0 && +bs.r <= 15 ? Math.max(0, Math.round(30 * (ref / load(bs) - 1) - +bs.r)) : null;
+  const top = Math.max(...x.sets.map(load)), same = x.sets.filter(s => load(s) >= top * 0.95 && load(s) > 0);
+  const drop = same.length >= 2 ? [+same[0].r, Math.min(...same.slice(1).map(s => +s.r))] : null, dp = drop && drop[0] > 0 ? 1 - drop[1] / drop[0] : null;
+  const lr = rir == null ? -1 : rir <= 0 ? 3 : rir <= 2 ? 2 : rir <= 4 ? 1 : 0, ld = dp == null ? -1 : dp >= 0.25 ? 3 : dp >= 0.12 ? 2 : dp >= 0.05 ? 1 : -1;   // reps that hold say nothing alone
+  const lv = Math.max(lr, ld); if (lv < 0) return null;
+  return { lv, rir, drop: drop && drop[1] < drop[0] ? drop : null, pr: ref > 0 && x.best > ref + 1e-6 };
+}
+const gxEffortOf = (id, sid) => { const h = gxHist(id), i = h.findIndex(x => x.sid === sid); return i < 0 ? null : gxEffort(gx(id), h, i); };
+const gxEffTxt = f => [f.rir == null ? '' : f.rir === 0 ? t(f.pr ? 'am Limit – neuer Bestwert' : 'am Limit') : f.rir >= 5 ? t('5+ Wdh. Reserve') : t(f.rir === 1 ? 'ca. 1 Wdh. Reserve' : 'ca. {n} Wdh. Reserve', { n: f.rir }),
+  f.drop ? t('Wdh. fielen von {a} auf {b}', { a: f.drop[0], b: f.drop[1] }) : ''].filter(Boolean).join(' · ');
+const gxEffPill = f => f ? `<span class="gx-eff l${f.lv}" title="${esc(gxEffTxt(f))}"><span class="gx-eff-b"><i></i><i></i><i></i></span>${t(GX_EFF[f.lv])}</span>` : '';
 // The first working set: after warm-ups the freshest set, so the best measure of strength from one workout to the next.
 const topSet = en => en?.sets?.find(isWork) || null;
 const gxSessions = () => (S.gym?.sessions || []).slice().sort((a, b) => a.t0 - b.t0);
@@ -192,9 +286,10 @@ function gxMuscleSets(from, to = today()) {
   return o;
 }
 const gxSessionStats = s => {
-  let sets = 0, vol = 0; const bw = gxBw(s.d);
-  for (const en of s.ex) { const e = gx(en.x); for (const x of en.sets) if (isWork(x)) { sets++; if (e.kind !== 'time') vol += gxLoad(e, x.w, bw) * +x.r; } }
-  return { sets, vol, min: s.t1 ? Math.max(1, Math.round((s.t1 - s.t0) / 60000)) : 0 };
+  let sets = 0, vol = 0; const bw = gxBw(s.d), ps = [];
+  for (const en of s.ex) { const e = gx(en.x); for (const x of en.sets) { if (x.p) ps.push(x.p); if (isWork(x)) { sets++; if (e.kind !== 'time') vol += gxLoad(e, x.w, bw) * +x.r; } } }
+  // rest: the average time between logged sets (only sessions logged since rest tracking have it)
+  return { sets, vol, min: s.t1 ? Math.max(1, Math.round((s.t1 - s.t0) / 60000)) : 0, rest: ps.length ? Math.round(ps.reduce((a, b) => a + b, 0) / ps.length) : 0 };
 };
 
 // Strength levels: the estimated 1RM as a multiple of body weight, from common strength standards (beginner →

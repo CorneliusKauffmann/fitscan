@@ -4,8 +4,9 @@
    five shapes to blend – muscle average/max × weight min/average/max – plus a soft map of the 14 muscle groups.
    Every muscle region grows with its own score (the real muscle shape, only where that muscle is), the body fat sets
    the weight shape. Everybody starts above average – a fit figure that looks good at any stage.
-   Shading like a studio body scan: a light matte body, sports shorts (and a top for women), soft key light, cool fill,
-   a faint blue rim, ambient occlusion from the creases. The muscles are tinted by level, growth, or where fat came
+   Shading like a studio body scan: the person's skin tone, navy sports shorts (and a top for women), soft key light,
+   cool fill, a faint blue rim, ambient occlusion from the creases. A drawn face: painted eyes with the lid's shadow and a
+   catchlight, brows in the hair colour, a lash line, the features a little smoothed. The muscles are tinted by level, growth, or where fat came
    and went. Hair in the style and colour the person picked (hair3d.js), sculpted like the body, with a soft sheen.
    Drawn only when something changes (turning, a tap, the intro spin, the time-lapse). One canvas and one WebGL context
    for the whole app, moved into each new card. No WebGL or no file: the flat figure stays. */
@@ -39,7 +40,11 @@ const B3 = (() => {
     for (let i = 0; i < n; i++) fatv[i] = sstep(0.12, 0.85, fatv[i] / fmax);
     const id = new Float32Array(n);
     for (let i = 0; i < n; i++) id[i] = mid[3 * i] !== 255 && mw[3 * i] > 70 ? mid[3 * i] : 254;
-    return { n, nt, base, D, idx, mid, mw, part, marks, fatv, id, pos: new Float32Array(n * 3), nor: new Float32Array(n * 3), ao: new Float32Array(n), tint: new Float32Array(n * 4) };
+    const cen = f => { const c = [0, 0, 0]; let k = 0; for (let i = 0; i < n; i++) if (f(i)) { c[0] += base[3 * i]; c[1] += base[3 * i + 1]; c[2] += base[3 * i + 2]; k++; } return c.map(x => x / (k || 1)); };
+    const eL = cen(i => part[i] === 1 && base[3 * i] > 0), eR = cen(i => part[i] === 1 && base[3 * i] < 0), hc = cen(i => part[i] === 2 && base[3 * i + 1] > marks[7] - 2);
+    let eRad = 0; for (let i = 0; i < n; i++) if (part[i] === 1) { const c = base[3 * i] > 0 ? eL : eR; eRad = Math.max(eRad, Math.hypot(base[3 * i] - c[0], base[3 * i + 1] - c[1], base[3 * i + 2] - c[2])); }
+    eRad *= 1.08;
+    return { eL, eR, hc, eRad, n, nt, base, D, idx, mid, mw, part, marks, fatv, id, pos: new Float32Array(n * 3), nor: new Float32Array(n * 3), ao: new Float32Array(n), tint: new Float32Array(n * 4) };
   }
 
   // ---------- The shape: muscle per region, fat for the whole body ----------
@@ -62,7 +67,39 @@ const B3 = (() => {
       const c0 = (1 - t) * wl, c1 = t * wl, c2 = t * wa, c3 = (1 - t) * wh, c4 = t * wh;
       for (let a = 3 * i; a < 3 * i + 3; a++) pos[a] = base[a] + c0 * D0[a] + c1 * D1[a] + c2 * D2[a] + c3 * D3[a] + c4 * D4[a];
     }
+    // the face a little simpler, closer to the drawn style of the body; the hair sits on the head as it was
+    M.pos0 = pos.slice(); smoothFace(5);
     normals(M);
+  }
+  // the face simplified: Taubin smoothing (no shrinking) of the front of the head, fading out to the ears, chin and brow
+  function smoothFace(it) {
+    const { n, nt, idx, base, part, pos, hc } = M;
+    if (!M.adj) {
+      const deg = new Uint32Array(n + 1);
+      for (let f = 0; f < nt * 3; f++) deg[idx[f] + 1] += 2;
+      for (let i = 0; i < n; i++) deg[i + 1] += deg[i];
+      const nb = new Uint32Array(deg[n]), fill = deg.slice(0, n);
+      for (let f = 0; f < nt; f++) for (let e = 0; e < 3; e++) { const a = idx[3 * f + e], b = idx[3 * f + (e + 1) % 3]; nb[fill[a]++] = b; nb[fill[b]++] = a; }
+      const fv = [], fw = [];
+      for (let i = 0; i < n; i++) {
+        if (part[i] === 1) continue;
+        const y = base[3 * i + 1], z = base[3 * i + 2], x = base[3 * i];
+        const w = sstep(hc[1] - 1.5, hc[1] - 1.2, y) * sstep(hc[2] - 0.05, hc[2] + 0.45, z) * (1 - sstep(0.55, 0.8, Math.abs(x)));
+        if (w > 0.01) { fv.push(i); fw.push(w); }
+      }
+      M.adj = { deg, nb }; M.fv = Uint32Array.from(fv); M.fw = Float32Array.from(fw);
+    }
+    const { deg, nb } = M.adj, fv = M.fv, fw = M.fw, tmp = new Float32Array(fv.length * 3);
+    for (let r = 0; r < it * 2; r++) {
+      const lam = r % 2 ? -0.53 : 0.5;
+      for (let j = 0; j < fv.length; j++) {
+        const i = fv[j]; let ax = 0, ay = 0, az = 0; const k0 = deg[i], k1 = deg[i + 1];
+        for (let k = k0; k < k1; k++) { const q = 3 * nb[k]; ax += pos[q]; ay += pos[q + 1]; az += pos[q + 2]; }
+        const c = k1 - k0 || 1, w = lam * fw[j];
+        tmp[3 * j] = pos[3 * i] + w * (ax / c - pos[3 * i]); tmp[3 * j + 1] = pos[3 * i + 1] + w * (ay / c - pos[3 * i + 1]); tmp[3 * j + 2] = pos[3 * i + 2] + w * (az / c - pos[3 * i + 2]);
+      }
+      for (let j = 0; j < fv.length; j++) { const i = fv[j]; pos[3 * i] = tmp[3 * j]; pos[3 * i + 1] = tmp[3 * j + 1]; pos[3 * i + 2] = tmp[3 * j + 2]; }
+    }
   }
   // smooth normals, and ambient occlusion from how deep each point lies between its neighbours (body or hair)
   function normals(G) {
@@ -124,27 +161,32 @@ uniform mat4 uVP;varying vec3 vN,vP,vR;varying vec4 vT;varying float vAo,vId,vPa
 void main(){vN=aNor;vP=aPos;vR=aRef;vT=aTint;vAo=aAo;vId=aId;vPart=aPart;gl_Position=uVP*vec4(aPos,1.);}`;
   const FS = `precision highp float;
 varying vec3 vN,vP,vR;varying vec4 vT;varying float vAo,vId,vPart;
-uniform vec3 uEye,uKey,uFill;uniform vec4 uCl,uHair;uniform vec2 uSh;uniform float uPick;
+uniform vec3 uEye,uKey,uFill,uSkin,uEL,uER,uHC,uBrow;uniform vec4 uCl,uHair;uniform vec2 uSh;uniform float uPick,uERad,uBrowW;
 float band(float y,float lo,float hi){return smoothstep(lo-.03,lo+.03,y)*(1.-smoothstep(hi-.03,hi+.03,y));}
 void main(){
   if(uPick>.5){gl_FragColor=vId>253.5?vec4(0.,1.,0.,1.):vec4((floor(vId+.5)+1.)/15.,1.,0.,1.);return;}
   vec3 n=normalize(vN),v=normalize(uEye-vP);
-  if(dot(n,v)<0.)n=-n;
+  // the body is closed: a back face in view pokes through (the nostril walls through the cheeks) – leave it out, the skin
+  // in front shows. The hair's inside is lit as itself; a body normal turned away turns to the silhouette, no jump.
+  if(uHair.w<.5&&!gl_FrontFacing)discard;
+  float nv=dot(n,v);if(nv<0.)n=uHair.w>.5?-n:normalize(n-v*nv*1.05);
+  float fre=pow(1.-max(dot(n,v),0.),3.);
   if(uHair.w>.5){
     // hair: the colour in soft strands (vR: around, along, kind – 0 cap, 1 ponytail, 2 bun), a sheen along the strands
     vec3 T=vT.xyz-n*dot(vT.xyz,n);T=dot(T,T)>1e-6?normalize(T):vec3(0.,1.,0.);
     float u=vR.x*6.2832,str=.5+.5*sin(u*31.+sin(u*7.+vR.y*5.)*1.9+vR.y*2.),str2=.5+.5*sin(u*83.+sin(u*13.)*2.+vR.y*9.);
-    vec3 alb=uHair.rgb*mix(.9,1.04,str)*mix(.97,1.02,str2);
+    vec3 alb=uHair.rgb*mix(.92,1.03,str)*mix(.98,1.02,str2);
     alb*=1.-.6*(step(.5,vR.z)-step(1.5,vR.z))*band(vR.y,.035,.085);
     vec3 a=alb*alb;
     float d1=max((dot(n,uKey)+.35)/1.35,0.),d2=max(dot(n,uFill),0.),hem=.5+.5*n.y,ao=vAo;
     vec3 h=normalize(uKey+v);float t1=dot(T,h),t2=dot(normalize(T+n*.3),h);
     float s1=pow(sqrt(max(1.-t1*t1,0.)),90.),s2=pow(sqrt(max(1.-t2*t2,0.)),22.);
-    float fre=pow(1.-max(dot(n,v),0.),3.);
     vec3 c=a*(vec3(1.,.97,.93)*d1*1.08+vec3(.45,.52,.7)*d2*.26+mix(vec3(.05,.06,.08),vec3(.25,.28,.36),hem))*ao
-      +(vec3(.2)*mix(.55,1.,str)*s1+a*.55*s2)*ao*d1+vec3(.35,.55,1.)*fre*.16*ao;
+      +(vec3(.16)*mix(.55,1.,str)*s1+a*.5*s2)*ao*d1+vec3(.35,.55,1.)*fre*.16*ao;
     gl_FragColor=vec4(pow(clamp(c,0.,1.),vec3(.4545)),1.);return;
   }
+  vec3 ec=distance(vR,uEL)<distance(vR,uER)?uEL:uER;
+  float eye=step(distance(vR,ec),uERad);
   float tor=1.-step(.5,vPart);
   // the top: up to the shoulders, a round neckline (deeper at the front)
   float ax=abs(vR.x),fr=smoothstep(-.2,.6,vR.z);
@@ -152,15 +194,35 @@ void main(){
   float top=band(vR.y,uCl.z,hi)*smoothstep(uSh.x+.06,uSh.x-.06,ax+max(vR.y-uCl.z-.9,0.)*.35)*(1.-step(1.5,vPart));
   // the waistband rises towards the back, over the whole seat
   float cl=clamp(tor*band(vR.y,uCl.x,uCl.y+.22*(1.-fr))+top,0.,1.);
-  vec3 alb=mix(vec3(.83,.82,.81),vec3(.12,.13,.16),cl);
-  alb=mix(alb,mix(vT.rgb,vT.rgb*.7,cl),clamp(vT.a,0.,1.)*mix(.9,.8,cl));
+  vec3 alb=mix(uSkin,vec3(.1,.15,.3),cl);
+  // the eyes: iris and pupil looking ahead, the upper lid's shadow, a catchlight (below)
+  if(eye>.5){
+    vec3 qe=normalize(vR-ec);float fz=qe.z,ir=smoothstep(.875,.895,fz),pu=smoothstep(.962,.972,fz);
+    alb=mix(mix(vec3(.88,.86,.84),mix(vec3(.3,.19,.11),vec3(.42,.28,.16),smoothstep(.9,.95,fz)),ir),vec3(.02),pu);
+    alb*=mix(1.,.5,smoothstep(.1,.5,qe.y));
+  } else {
+    // drawn on: brows in the hair colour, a lash line along the upper lid
+    float r=uERad/1.08;vec3 q=(vR-ec)/r;float u=q.x*sign(ec.x),front=smoothstep(.2,.9,q.z+1.2);
+    float bc=1.62+.28*(1.-pow((u-.15)/1.35,2.)),th=uBrowW*mix(.3,.13,smoothstep(-.7,1.4,u));
+    float br=smoothstep(th,th*.55,abs(q.y-bc))*smoothstep(-1.25,-.95,u)*smoothstep(1.7,1.4,u)*front;
+    alb=mix(alb,uBrow,br*.92);
+    float ln=(1.-smoothstep(1.06,1.3,length(q)))*mix(.08,1.,smoothstep(-.1,.35,q.y))*step(-.2,q.z);
+    alb*=1.-.75*ln;
+  }
+  // the muscles tinted by level (or growth, or fat): the colour as a filter over skin or cloth, so blue stays blue on any tone
+  float mt=clamp(vT.a,0.,1.);
+  alb=mix(alb,clamp(alb*vT.rgb*1.5+vT.rgb*.22,0.,1.),mt*.85);
   vec3 a=alb*alb;
   float d1=max((dot(n,uKey)+.3)/1.3,0.),d2=max(dot(n,uFill),0.),hem=.5+.5*n.y;
-  float fre=pow(1.-max(dot(n,v),0.),3.);
-  float sp=pow(max(dot(n,normalize(uKey+v)),0.),mix(30.,12.,cl))*mix(.09,.06,cl);
-  float ao=vAo;
+  vec3 hk=normalize(uKey+v);
+  float sp=pow(max(dot(n,hk),0.),mix(30.,12.,cl))*mix(.09,.06,cl)+eye*pow(max(dot(n,hk),0.),260.)*1.4;
+  float ao=vAo,face=smoothstep(uHC.y-1.5,uHC.y-1.2,vR.y)*smoothstep(uHC.z,uHC.z+.4,vR.z);
   vec3 c=a*(vec3(1.,.97,.93)*d1*1.05*mix(1.,ao,.5)+vec3(.45,.52,.7)*d2*.26+mix(vec3(.06,.07,.1),vec3(.26,.29,.38),hem)*ao)
-    +sp*ao+vec3(.35,.55,1.)*fre*.32*ao;
+    +sp*ao+vec3(.35,.55,1.)*fre*.32*ao*(1.-face);
+  // skin warms where the light turns into shadow
+  c+=a*vec3(.2,.05,.01)*(1.-cl)*(1.-eye)*d1*(1.-d1)*2.*ao;
+  // ... and glow in their colour, so they read on every skin tone and on the navy clothes
+  c+=vT.rgb*vT.rgb*mt*.22*(.55+.45*d1)*ao;
   gl_FragColor=vec4(pow(clamp(c,0.,1.),vec3(.4545)),1.);
 }`;
   function init() {
@@ -176,7 +238,7 @@ void main(){
     gl.useProgram(pr);
     loc = {};
     for (const a of ['aPos', 'aNor', 'aRef', 'aTint', 'aAo', 'aId', 'aPart']) loc[a] = gl.getAttribLocation(pr, a);
-    for (const u of ['uVP', 'uEye', 'uKey', 'uFill', 'uCl', 'uSh', 'uPick', 'uHair']) loc[u] = gl.getUniformLocation(pr, u);
+    for (const u of ['uVP', 'uEye', 'uKey', 'uFill', 'uCl', 'uSh', 'uPick', 'uHair', 'uSkin', 'uEL', 'uER', 'uHC', 'uERad', 'uBrowW', 'uBrow']) loc[u] = gl.getUniformLocation(pr, u);
     cv.addEventListener('webglcontextlost', e => { e.preventDefault(); failed = true; gl = null; cv.closest('.bd-stage')?.classList.remove('gl'); });
     return true;
   }
@@ -199,9 +261,9 @@ void main(){
   function hair(shapeChanged) {
     const h = st.hair, key = `${st.body?.sex}:${h?.s || 'none'}`;
     let all = false;
-    if (key !== st.hairKey) { st.hairKey = key; Hm = typeof HAIR !== 'undefined' && h ? HAIR.build(M, h.s) : null; all = !!Hm; }
+    if (key !== st.hairKey) { st.hairKey = key; Hm = typeof HAIR !== 'undefined' && h ? HAIR.build(M.pos0 ? { ...M, pos: M.pos0 } : M, h.s) : null; all = !!Hm; }
     if (!Hm || !(all || shapeChanged)) return;
-    HAIR.place(Hm, M); normals(Hm);
+    HAIR.place(Hm, M.pos0 ? { ...M, pos: M.pos0 } : M); normals(Hm);
     if (all) {
       buf(HB, 'aRef', Hm.uv); buf(HB, 'aId', Hm.id); buf(HB, 'aPart', Hm.part);
       HB.idx ||= gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, HB.idx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, Hm.idx, gl.STATIC_DRAW);
@@ -237,6 +299,10 @@ void main(){
     gl.uniform4f(loc.uCl, K[1] - (f ? 0.95 : 1.15), K[3] - (f ? 0.3 : 0.5), f ? K[4] - 0.25 : 99, f ? K[5] + 0.35 : 99);
     gl.uniform2f(loc.uSh, 1.42, f ? K[6] + 0.9 : 99);
     gl.uniform1f(loc.uPick, pick ? 1 : 0);
+    const lk = typeof HAIR !== 'undefined' ? HAIR.of(st.hair, st.body?.sex) : null, sk = lk ? HAIR.skin(lk.k) : [0.9, 0.72, 0.6];
+    const hcol = st.hair && st.hair.s !== 'none' ? HAIR.hex(st.hair.c) : lk ? HAIR.hex(lk.c) : [0.25, 0.18, 0.12];
+    gl.uniform3fv(loc.uSkin, sk); gl.uniform3fv(loc.uEL, M.eL); gl.uniform3fv(loc.uER, M.eR); gl.uniform3fv(loc.uHC, M.hc); gl.uniform1f(loc.uERad, M.eRad);
+    gl.uniform1f(loc.uBrowW, f ? 0.9 : 1.2); gl.uniform3f(loc.uBrow, hcol[0] * 0.72, hcol[1] * 0.68, hcol[2] * 0.66);
     gl.uniform4f(loc.uHair, 0, 0, 0, 0); bind(MB);
     gl.drawElements(gl.TRIANGLES, M.nt * 3, gl.UNSIGNED_SHORT, 0);
     if (Hm) {

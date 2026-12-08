@@ -67,7 +67,7 @@ function gxRender() {
   el.innerHTML = `<header class="gx-top">
       <button class="close gx-min" data-a="min" aria-label="${t('Minimieren')}">${I('chevR')}</button>
       <div class="gx-ttl"><b>${esc(a.name)}</b><span id="gxTime">${durTxt(Date.now() - a.t0)}</span></div>
-      <button class="btn sm" data-a="finish">${t('Beenden')}</button></header>
+      <button class="btn sm" data-a="finish">${t('Fertig')}</button></header>
     <div class="gx-bar"><i id="gxProg"></i></div>
     <div class="gx-body">
       <div id="gxList">${a.ex.map(gxCard).join('')}</div>
@@ -91,7 +91,7 @@ function gxCard(en, i) {
   let wi = 0;
   const rows = en.sets.map((s, si) => {
     const n = s.wu ? 'W' : ++wi, p = s.wu ? null : prevW[wi - 1], top = !s.wu && wi === 1;
-    return `<div class="gx-row${s.done ? ' done' : ''}${top ? ' top' : ''}${s.wu ? ' wu' : ''}" data-row="${si}">
+    return `${s.done && s.p ? gxGap(s.p) : ''}<div class="gx-row${s.done ? ' done' : ''}${top ? ' top' : ''}${s.wu ? ' wu' : ''}" data-row="${si}">
       <span class="gx-n">${n}</span><span class="gx-prev">${p ? setTxt(e, p) : '–'}</span>
       <button class="gx-v" data-a="val" data-i="${i}" data-s="${si}" data-f="w">${e.kind === 'time' ? (+s.w ? '+' + kgs(s.w) : '–') : wTxt(e, s.w)}</button>
       <button class="gx-v" data-a="val" data-i="${i}" data-s="${si}" data-f="r">${repTxt(e, s.r)}</button>
@@ -106,7 +106,7 @@ function gxCard(en, i) {
   } else if (next) {
     const why = next.why === 'up' ? t('{n} Wdh. geschafft – jetzt mehr Gewicht', { n: last.top.r }) : next.why === 'time' ? t('5 Sekunden länger als letztes Mal') : t('Eine Wiederholung mehr als letztes Mal');
     line = `<div class="gx-goal">${I('target')}<span class="grow"><b>${t('Ziel')}: ${setTxt(e, next)}</b><span>${why}</span></span></div>`;
-  } else line = `<div class="gx-goal first">${I('sparkle')}<span class="grow"><b>${t('Zum ersten Mal')}</b><span>${t('Starte leicht – ab jetzt merkt sich FitScan jedes Gewicht.')}</span></span></div>`;
+  } else line = `<div class="gx-goal first">${I('flag')}<span class="grow"><b>${t('Zum ersten Mal')}</b><span>${t('Starte leicht – ab jetzt merkt sich FitScan jedes Gewicht.')}</span></span></div>`;
   return `<section class="card gx-ex${info?.pr ? ' is-pr' : ''}" data-i="${i}">
     <div class="gx-ex-h"><button class="gx-fig" data-a="info" data-i="${i}" aria-label="${t('Details')}">${GF.svg(e)}</button>
       <div class="grow"><h3>${esc(gxName(e))}</h3><p class="sub">${gxSub(e)} · ${gxRange(en)} ${e.kind === 'time' ? '' : t('Wdh.')}</p></div>
@@ -127,7 +127,19 @@ function gxCardUpdate(i, pop = -1) {
 function gxProgress() {
   const a = S.gym.active, all = a.ex.flatMap(en => en.sets), done = all.filter(s => s.done).length;
   const p = $('#gxProg'); if (p) p.style.width = (all.length ? done / all.length * 100 : 0) + '%';
+  // once a set is ticked the workout is kept: no more "throw away", "Beenden" saves it
+  const d = $('#gx [data-a=discard]'); if (d) d.classList.toggle('hidden', done > 0);
 }
+const gxStarted = a => !!a?.ex.some(en => en.sets.some(x => x.done));
+// Rest tracking: a set logged now gets the time since the set logged before it (any exercise) as its rest. Breaks
+// over 20 minutes are not counted as rest.
+function gxMark(a, s) {
+  const prev = Math.max(0, ...a.ex.flatMap(en => en.sets).filter(x => x !== s && x.done && x.at).map(x => x.at));
+  s.at = Date.now(); delete s.p;
+  if (prev && s.at - prev <= 20 * 60000) s.p = Math.round((s.at - prev) / 1000);
+}
+const gxUnmark = s => { delete s.at; delete s.p; };
+const gxGap = p => `<div class="gx-gap">${I('timer')}<span>${t('Pause')} <b>${durTxt(p * 1000)}</b></span></div>`;
 function gxClick(ev) {
   const b = ev.target.closest('[data-a]'); if (!b) return;
   const a = S.gym.active; if (!a) return gymHide();
@@ -143,21 +155,21 @@ function gxClick(ev) {
     case 'ck': return gxCheck(i, si);
     case 'addset': { const l = en.sets.at(-1); en.sets.push({ w: l?.w ?? (gx(en.x).kind ? 0 : null), r: l?.r ?? null, done: false, wu: false }); save(); gxCardUpdate(i); gxProgress(); return; }
     case 'restm': case 'restp': if (a.restEnd) { a.restEnd += (b.dataset.a === 'restp' ? 15 : -15) * 1000; a.restLen = Math.max(15, (a.restLen || 0) + (b.dataset.a === 'restp' ? 15 : -15)); save(); gxRestShow(); } return;
-    case 'restx': a.restEnd = null; save(); return gxRestShow();
+    case 'restx': a.restEnd = null; a.restOver = null; save(); gxWakeOff(); return gxRestShow();
   }
 }
 function gxCheck(i, si) {
   const a = S.gym.active, en = a.ex[i], s = en.sets[si], e = gx(en.x);
-  if (s.done) { s.done = false; save(); gxCardUpdate(i); gxProgress(); return; }
+  if (s.done) { s.done = false; gxUnmark(s); save(); gxCardUpdate(i); gxProgress(); return; }
   if (!(+s.r > 0) || (s.w == null && !e.kind)) return gxSetPad(i, si, s.w == null && !e.kind ? 'w' : 'r');
-  s.done = true; if (s.w == null) s.w = 0; save(); haptic(); gxCardUpdate(i, si); gxProgress();
+  s.done = true; if (s.w == null) s.w = 0; gxMark(a, s); save(); haptic(); gxCardUpdate(i, si); gxProgress();
   if (!s.wu) gxRestStart();
 }
 function gxSetPad(i, si, field) {
   const a = S.gym.active, en = a.ex[i], s = en.sets[si], e = gx(en.x), last = gxHist(en.x).at(-1);
   const wn = en.sets.slice(0, si + 1).filter(x => !x.wu).length;
   gxPad({ e, s, field, title: `${s.wu ? t('Aufwärmen') : t('Satz {n}', { n: wn })} · ${gxName(e)}`, prev: s.wu ? null : last?.sets[wn - 1], ok: t(s.done ? 'Speichern' : 'Satz abhaken'),
-    onOk: v => { const was = s.done; Object.assign(s, v, { done: true }); save(); haptic(); gxCardUpdate(i, si); gxProgress(); if (!was && !s.wu) gxRestStart(); },
+    onOk: v => { const was = s.done; Object.assign(s, v, { done: true }); if (!was) gxMark(a, s); save(); haptic(); gxCardUpdate(i, si); gxProgress(); if (!was && !s.wu) gxRestStart(); },
     onDel: () => { en.sets.splice(si, 1); if (!en.sets.length) a.ex.splice(i, 1); save(); a.ex[i] ? (gxCardUpdate(i), gxProgress()) : gxRender(); } });
 }
 
@@ -216,24 +228,67 @@ function gxPad({ e, s, field = 'w', title, prev, ok, onOk, onDel, noWu = false }
 }
 
 // ---------- Rest timer ----------
-function gxRestStart(sec = S.gym.rest) { const a = S.gym.active; if (!a || !sec) return; a.restEnd = Date.now() + sec * 1000; a.restLen = sec; save(); gxRestShow(); }
+// The end of a rest has to be noticed. A gong: Web Audio, unlocked by the tap that starts the rest (iPhones play nothing
+// from audio started later without a tap), over the music, which ducks for a moment. A vibration where the phone has one
+// (not on iPhones). The screen stays on while the rest runs – a locked phone stops the page, and with it the timer.
+// Afterwards the bar stays, green: "Pause vorbei +0:23", until the next set or the ×.
+let gxAc = null, gxWake = null;
+function gxAudio() {
+  try {
+    gxAc ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (gxAc.state !== 'running') gxAc.resume();
+    const b = gxAc.createBufferSource(); b.buffer = gxAc.createBuffer(1, 1, 22050); b.connect(gxAc.destination); b.start();
+  } catch {}
+}
+function gxGong() {
+  if (S.gym.restSound === false || !gxAc) return;
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = 'transient';
+    gxAc.resume(); const t0 = gxAc.currentTime + 0.03;
+    for (const [f, d] of [[880, 0], [1108.7, 0.17], [1318.5, 0.34]]) {
+      const o = gxAc.createOscillator(), g = gxAc.createGain(); o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0, t0 + d); g.gain.linearRampToValueAtTime(0.32, t0 + d + 0.015); g.gain.exponentialRampToValueAtTime(0.001, t0 + d + 0.9);
+      o.connect(g).connect(gxAc.destination); o.start(t0 + d); o.stop(t0 + d + 1);
+    }
+    setTimeout(() => { try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch {} }, 1800);
+  } catch {}
+}
+async function gxWakeOn() {
+  try { if (!gxWake && navigator.wakeLock && !document.hidden) { gxWake = await navigator.wakeLock.request('screen'); gxWake.addEventListener('release', () => { gxWake = null; }); } } catch {}
+}
+function gxWakeOff() { try { gxWake?.release(); } catch {} gxWake = null; }
+// the lock goes when the app is left; back during a rest, it comes back
+document.addEventListener('visibilitychange', () => { const a = S.gym?.active; if (!document.hidden && a?.restEnd && Date.now() < a.restEnd) gxWakeOn(); });
+function gxRestStart(sec = S.gym.rest) {
+  const a = S.gym.active; if (!a || !sec) return;
+  gxAudio(); gxWakeOn();
+  a.restEnd = Date.now() + sec * 1000; a.restLen = sec; a.restOver = null; save(); gxRestShow();
+}
+const gxOver = a => !a?.restEnd && a?.restOver && Date.now() - a.restOver < 10 * 60000;
 function gxRestShow() {
   const a = S.gym.active, el = $('#gxRest'); if (!el) return;
-  if (!a?.restEnd) { el.classList.add('hidden'); return; }
-  const left = Math.max(0, a.restEnd - Date.now()), k = a.restLen ? 1 - left / (a.restLen * 1000) : 0;
-  if (!el.firstChild) el.innerHTML = `<span class="gx-rest-ring"><i></i></span><span class="gx-rest-t"><small>${t('Pause')}</small><b></b></span>
+  const over = gxOver(a);
+  if (!a?.restEnd && !over) { el.classList.add('hidden'); el.classList.remove('done'); return; }
+  if (!el.firstChild) el.innerHTML = `<span class="gx-rest-ring"><i>${I('check')}</i></span><span class="gx-rest-t"><small></small><b></b></span>
     <button data-a="restm" aria-label="−15 s">−15</button><button data-a="restp" aria-label="+15 s">+15</button><button data-a="restx" aria-label="${t('Pause beenden')}">${I('x')}</button>`;
-  el.classList.remove('hidden'); $('b', el).textContent = durTxt(left + 999); el.style.setProperty('--k', Math.min(1, Math.max(0, k)));
+  el.classList.remove('hidden'); el.classList.toggle('done', !!over);
+  if (over) { $('small', el).textContent = t('Pause vorbei'); $('b', el).textContent = '+' + durTxt(Date.now() - a.restOver); el.style.setProperty('--k', 1); return; }
+  const left = Math.max(0, a.restEnd - Date.now()), k = a.restLen ? 1 - left / (a.restLen * 1000) : 0;
+  $('small', el).textContent = t('Pause'); $('b', el).textContent = durTxt(left + 999); el.style.setProperty('--k', Math.min(1, Math.max(0, k)));
 }
 function gxTick() {
   const a = S.gym.active; if (!a) return;
   const tm = $('#gxTime'); if (tm) tm.textContent = durTxt(Date.now() - a.t0);
   for (const el of $$('#gxResume b, #gxHeroT')) el.textContent = durTxt(Date.now() - a.t0);
   if (a.restEnd && Date.now() >= a.restEnd) {
-    a.restEnd = null; save(); haptic([160, 80, 160]); beep();
-    const el = $('#gxRest'); if (el && $('#gx')) { el.classList.add('over'); $('b', el).textContent = t('Weiter!'); setTimeout(() => { el.classList.remove('over'); gxRestShow(); }, 1600); }
-    else toast(t('Pause vorbei – nächster Satz'));
-  } else gxRestShow();
+    // ended just now: gong; ended while the phone was locked: no late gong, the bar shows how long ago
+    const fresh = Date.now() - a.restEnd < 4000;
+    a.restOver = a.restEnd; a.restEnd = null; save(); gxWakeOff();
+    if (fresh) { haptic([160, 80, 160]); gxGong(); }
+    const el = $('#gxRest');
+    if (el && $('#gx')) { gxRestShow(); if (fresh) { el.classList.add('over'); $('b', el).textContent = t('Weiter!'); setTimeout(() => { el.classList.remove('over'); gxRestShow(); }, 1600); } }
+    else if (fresh) toast(t('Pause vorbei – nächster Satz'));
+  } else if (!$('#gxRest.over')) gxRestShow();
 }
 // While a workout runs and its screen is closed: a slim bar above the tab bar brings it back.
 function gxResumeBar() {
@@ -254,6 +309,7 @@ function gxExMenu(i) {
       ${i > 0 ? navRow('gmUp', 'arrowR', t('Nach oben')) : ''}${i < a.ex.length - 1 ? navRow('gmDn', 'arrowR', t('Nach unten')) : ''}</div>
     <p class="list-h">${t(time ? 'Zielzeit' : 'Wiederholungsbereich')}</p>${seg('gmRange', ranges.map(([l, h]) => [`${l}-${h}`, `${l}–${h}`]), `${en.lo}-${en.hi}`, 'sm')}
     <p class="list-h">${t('Pause nach jedem Satz')}</p>${seg('gmRest', rests.map(([s, l]) => [s, l]), S.gym.rest, 'sm')}
+    <div class="card list" style="margin-top:12px">${switchRow('gmSnd', t('Gong am Ende der Pause'), S.gym.restSound !== false, t('Das Display bleibt in der Pause an, damit der Timer weiterläuft'))}</div>
     <button class="btn block plain danger-text" id="gmDel">${t('Übung entfernen')}</button>`, sh => {
     $('#gmInfo', sh).onclick = () => gxDetail(en.x);
     $('#gmWu', sh).onclick = () => { const f = en.sets.find(s => !s.wu); en.sets.unshift({ w: f?.w ? Math.round(f.w * 0.5 / gxInc(e)) * gxInc(e) : f?.w ?? null, r: 10, done: false, wu: true }); save(); closeSheet(); gxCardUpdate(i); gxProgress(); };
@@ -263,24 +319,32 @@ function gxExMenu(i) {
     if ($('#gmDn', sh)) $('#gmDn', sh).onclick = () => mv(1);
     bindSeg(sh, 'gmRange', v => { const [l, h] = v.split('-').map(Number); en.lo = l; en.hi = h; save(); gxCardUpdate(i); });
     bindSeg(sh, 'gmRest', v => { S.gym.rest = +v; save(); });
-    $('#gmDel', sh).onclick = () => { const [x] = a.ex.splice(i, 1); save(); closeSheet(); gxRender(); gxProgress(); undoable(t('Übung entfernt'), () => { a.ex.splice(i, 0, x); save(); gxRender(); }); };
+    $('#gmSnd', sh).onchange = e => { S.gym.restSound = e.target.checked; save(); if (e.target.checked) { gxAudio(); gxGong(); } };
+    $('#gmDel', sh).onclick = async () => {
+      if (en.sets.some(x => x.done) && !await confirmSheet({ title: t('Übung entfernen?'), text: t('Die abgehakten Sätze dieser Übung werden nicht gespeichert.'), ok: t('Entfernen'), danger: true })) return;
+      const [x] = a.ex.splice(i, 1); save(); closeSheet(); gxRender(); gxProgress(); undoable(t('Übung entfernt'), () => { a.ex.splice(i, 0, x); save(); gxRender(); }); };
   });
 }
 
 // ---------- Finish ----------
 async function gxDiscard() {
+  if (gxStarted(S.gym.active)) return toast(t('Begonnene Trainings werden mit „Fertig“ gespeichert – löschen kannst du sie danach in der Liste.'));
   if (!await confirmSheet({ title: t('Training verwerfen?'), text: t('Alle Sätze dieses Trainings werden gelöscht.'), ok: t('Verwerfen'), danger: true })) return;
   S.gym.active = null; save(); gymHide();
 }
 async function gxFinish() {
   const a = S.gym.active, all = a.ex.flatMap(en => en.sets), done = all.filter(s => s.done && +s.r > 0).length, open = all.length - all.filter(s => s.done).length;
-  if (!done) return confirmSheet({ title: t('Noch kein Satz abgehakt'), text: t('Hake erledigte Sätze mit ✓ ab – oder verwirf das Training.'), ok: t('Training verwerfen'), danger: true }).then(y => { if (y) { S.gym.active = null; save(); gymHide(); } });
-  if (open && !await confirmSheet({ title: t('Training beenden?'), text: t(open === 1 ? '1 Satz ist nicht abgehakt und wird nicht gespeichert.' : '{n} Sätze sind nicht abgehakt und werden nicht gespeichert.', { n: open }), ok: t('Beenden') })) return;
-  const s = { id: a.id, d: a.d, t0: a.t0, t1: Date.now(), plan: a.plan, name: a.name, ex: a.ex.map(en => ({ x: en.x, lo: en.lo, hi: en.hi, sets: en.sets.filter(x => x.done && +x.r > 0).map(({ w, r, wu }) => wu ? { w: +w || 0, r: +r, done: true, wu: true } : { w: +w || 0, r: +r, done: true }) })).filter(en => en.sets.length) };
+  // nothing is ever thrown away here: without a saveable set the workout simply stays open
+  if (!done) return confirmSheet(gxStarted(a)
+    ? { title: t('Keine Wiederholungen eingetragen'), text: t('Trage bei den abgehakten Sätzen die Wiederholungen ein, dann wird das Training mit „Fertig“ gespeichert.'), ok: t('OK') }
+    : { title: t('Noch kein Satz abgehakt'), text: t('Hake erledigte Sätze mit ✓ ab, dann wird das Training mit „Fertig“ gespeichert.'), ok: t('OK') });
+  if (open && !await confirmSheet({ title: t('Training speichern?'), text: t(open === 1 ? '1 Satz ist nicht abgehakt und wird nicht gespeichert.' : '{n} Sätze sind nicht abgehakt und werden nicht gespeichert.', { n: open }), ok: t('Speichern'), no: t('Weiter trainieren') })) return;
+  const s = { id: a.id, d: a.d, t0: a.t0, t1: Date.now(), plan: a.plan, name: a.name, ex: a.ex.map(en => ({ x: en.x, lo: en.lo, hi: en.hi, sets: en.sets.filter(x => x.done && +x.r > 0).map(({ w, r, wu, p }) => ({ w: +w || 0, r: +r, done: true, ...(wu ? { wu: true } : {}), ...(p ? { p } : {}) })) })).filter(en => en.sets.length) };
   const prs = gxPRs(s);
   S.gym.sessions.push(s); S.gym.active = null;
   // the workout also counts for the day's energy, like a logged strength workout (deleting the session removes it)
-  const st = gxSessionStats(s); (S.workouts[s.d] ||= []).push({ id: uid(), type: 'strength', int: 'mid', min: st.min, kcal: woKcal('strength', 'mid', st.min), gym: s.id });
+  // the calories are estimated here; whether they go on top of the day's goal is asked in the summary
+  const k = gxKcal(s); (S.workouts[s.d] ||= []).push({ id: uid(), type: 'strength', int: k.met >= 5.3 ? 'high' : k.met < 4.2 ? 'low' : 'mid', min: k.min || gxSessionStats(s).min, kcal: k.kcal, auto: true, gym: s.id });
   save(); gymHide(); gxSummary(s, prs);
 }
 // New bests in a finished session: estimated 1RM (or seconds) above everything before.
@@ -297,19 +361,51 @@ function gxSummary(s, prs = gxPRs(s)) {
   const st = gxSessionStats(s), prev = gxSessions().filter(x => x.t0 < s.t0);
   const rows = s.ex.map(en => { const e = gx(en.x), top = topSet(en), h = gxHist(en.x, prev).at(-1), now = gxHist(en.x, [s])[0];
     const dl = h && now ? (e.kind === 'time' ? signed(now.e1 - h.e1) + ' s' : signed((now.e1 / h.e1 - 1) * 100, 1) + ' %') : '';
-    return `<div class="row-item">${gxMini(en.x)}<span class="grow"><span class="nm">${esc(gxName(e))}</span><span class="sub">${t('Top-Satz')} ${setTxt(e, top)} · ${en.sets.filter(isWork).length} ${t('Sätze')}</span></span>${dl ? `<span class="pill${dl[0] === '+' ? ' good' : ''}">${dl}</span>` : ''}</div>`; }).join('');
+    return `<div class="row-item">${gxMini(en.x)}<span class="grow"><span class="nm">${esc(gxName(e))}</span><span class="sub">${t('Top-Satz')} ${setTxt(e, top)} · ${en.sets.filter(isWork).length} ${t('Sätze')}</span>${(f => f ? `<span class="sub gx-eff-row">${gxEffPill(f)}</span>` : '')(gxEffortOf(en.x, s.id))}</span>${dl ? `<span class="pill${dl[0] === '+' ? ' good' : ''}">${dl}</span>` : ''}</div>`; }).join('');
   const plan = s.plan && S.gym.plans.find(p => p.id === s.plan);
   openSheet(`<div class="gx-done"><div class="gx-done-ic">${I('check')}</div><h2>${t(prs.length ? 'Starkes Training – neuer Rekord!' : 'Training gespeichert')}</h2><p class="sub">${esc(s.name)} · ${fmtLong(s.d)}</p></div>
-    <div class="gx-stats">${stat(t('Dauer'), minTxt(st.min))}${stat(t('Sätze'), de(st.sets))}${stat(t('Volumen'), tonTxt(st.vol))}</div>
+    <div class="gx-stats${st.rest ? ' four' : ''}">${stat(t('Dauer'), minTxt(st.min))}${stat(t('Sätze'), de(st.sets))}${stat(t('Volumen'), tonTxt(st.vol))}${st.rest ? stat(t('Ø Pause'), durTxt(st.rest * 1000)) : ''}</div>
     ${prs.length ? `<div class="card list gx-prs">${prs.map(p => `<div class="row-item"><span class="gx-trophy">${I('star')}</span><span class="grow"><span class="nm">${esc(gxName(p.e))}</span><span class="sub">${t(p.e.kind === 'time' ? 'Längste Zeit' : 'Neues bestes 1RM')}: ${scoreTxt(p.e, p.v)}</span></span><span class="pill gold">+${p.e.kind === 'time' ? de(p.d) + ' s' : kgs(Math.round(p.d * 2) / 2) + ' kg'}</span></div>`).join('')}</div>` : ''}
+    ${gxKcalCard(s, true)}
     <div class="card list">${rows}</div>
     <div class="stack">${!plan ? `<button class="btn block secondary" id="gsPlan">${I('plus')}${t('Als Plan speichern')}</button>` : ''}<button class="btn block" data-close>${t('Fertig')}</button></div>`, sh => {
-    GF.mount(sh);
+    GF.mount(sh); gxKcalBind(sh, s, true);
     if ($('#gsPlan', sh)) $('#gsPlan', sh).onclick = () => gxPlanEdit({ name: s.name === t('Freies Training') ? '' : s.name, ex: s.ex.map(en => ({ x: en.x, n: en.sets.filter(x => !x.wu).length, lo: en.lo, hi: en.hi })) }, s);
   });
 }
 
+// ---------- Calories of a workout ----------
+// The estimate with how it came about, editable (number pad, with a way back to the estimate); after a workout the
+// question whether it goes on top of the day's goal, later a switch.
+const gxWo = s => (S.workouts[s.d] || []).find(w => w.gym === s.id);
+function gxKcalCard(s, ask) {
+  const w = gxWo(s); if (!w) return '';
+  const k = gxKcal(s), on = woAdds(w), q = ask && w.add == null;
+  const how = w.auto ? t('Geschätzt aus {m} min, {d} Sätzen pro Stunde und {kg} kg Körpergewicht.', { m: de(k.min), d: de(k.dens, 0), kg: de(k.kg, 1) }) : t('Von dir angepasst (Schätzung: {k} kcal).', { k: de(k.kcal) });
+  return `<div class="card gx-kcal" id="gxKcal"><div class="gx-kcal-h"><span class="gx-kcal-ic">${I('flame')}</span><span class="grow"><span class="gx-kcal-l">${t('Verbrannt')}</span>
+      <button class="gx-kcal-v" id="gkEdit" aria-label="${t('Kalorien anpassen')}"><b>${w.auto ? '≈ ' : ''}${de(w.kcal)}</b><small>kcal</small>${I('pencil')}</button></span></div>
+    <p class="gx-kcal-how">${how}</p>
+    ${q ? `<p class="gx-kcal-q">${t('On top zum Tagesziel addieren? Dann darfst du heute {k} kcal mehr essen.', { k: de(w.kcal) })}</p>
+      <div class="gx-kcal-btns"><button class="btn secondary" id="gkNo">${t('Nein')}</button><button class="btn" id="gkYes">${I('check')}${t('Ja, addieren')}</button></div>`
+    : `<div class="list">${switchRow('gkAdd', t('Zum Tagesziel addieren'), on, on ? t('Heute {k} kcal mehr zum Essen.', { k: de(w.kcal) }) : t('Zählt nicht zum Tagesziel.'))}</div>`}</div>`;
+}
+function gxKcalBind(sh, s, ask) {
+  const w = gxWo(s); if (!w || !$('#gxKcal', sh)) return;
+  const redo = () => { const old = $('#gxKcal', sh), tmp = document.createElement('div'); tmp.innerHTML = gxKcalCard(s, ask); old.replaceWith(tmp.firstElementChild); gxKcalBind(sh, s, ask); if (typeof rerender === 'function') rerender(); };
+  const set = add => { w.add = add; save(); redo(); toast(add ? t('{k} kcal zum Tagesziel addiert', { k: de(w.kcal) }) : t('Kalorien nicht addiert')); };
+  if ($('#gkYes', sh)) $('#gkYes', sh).onclick = () => set(true);
+  if ($('#gkNo', sh)) $('#gkNo', sh).onclick = () => set(false);
+  if ($('#gkAdd', sh)) $('#gkAdd', sh).onchange = e => set(e.target.checked);
+  $('#gkEdit', sh).onclick = () => { const est = gxKcal(s).kcal;
+    numPad({ title: t('Verbrannte Kalorien'), value: w.kcal, unit: 'kcal', step: 10, max: 5000, digits: 4, reset: { value: est, label: t('Schätzung: {k} kcal', { k: de(est) }) },
+      onDone: v => { w.kcal = Math.round(v); w.auto = w.kcal === est; save(); redo(); } }); };
+}
+
 // ---------- Exercise picker ----------
+const gxBoth = s => s ? `${s} ${EN[s] || ''}` : '';
+const gxMuWords = k => `${k} ${gxBoth(GX_MU.find(m => m[0] === k)?.[1])}`;
+const GX_EQ_ALSO = { cable: 'Seilzug Kabel', ez: 'EZ Curl bar', db: 'Hantel', bar: 'Stange', bw: 'Bodyweight', machine: 'Gerät' };
+const gxEqWords = k => `${gxBoth(GX_EQ[k])} ${GX_EQ_ALSO[k] || ''}`;
 const fold = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, ' ').trim();
 function gxAllIds() { return [...GX_LIST.map(x => x[0]), ...Object.keys(S.gym.custom)]; }
 function gxRecent() { const seen = new Set(), out = []; for (const s of gxSessions().reverse()) for (const en of s.ex) if (!seen.has(en.x) && (GX[en.x] || S.gym.custom[en.x])) { seen.add(en.x); out.push(en.x); } return out; }
@@ -326,7 +422,14 @@ function gxPicker(onPick, { single = false, title = t('Übung hinzufügen'), bro
       const fq = fold(q);
       let ids = gxAllIds();
       if (grp === 'recent') ids = recent; else if (grp === 'own') ids = Object.keys(S.gym.custom); else if (grp) ids = ids.filter(id => muGroup(gx(id).mu) === grp);
-      if (fq) ids = ids.filter(id => { const e = gx(id); return fold(`${e.de} ${e.en} ${muName(e.mu)} ${t(GX_EQ[e.eq] || '')} ${e.sec.map(muName).join(' ')}`).includes(fq); });
+      if (fq) {
+        // best matches first: the name (its start before the middle), the main muscle, the equipment, a secondary muscle
+        // muscles and equipment are found in German and English, whatever the app language
+        const rank = id => { const e = gx(id), nm = fold(`${gxName(e)} ${e.de} ${e.en}`);
+          return [e.de, e.en].some(n => fold(n || '').startsWith(fq)) ? 0 : nm.includes(fq) ? 1 : fold(gxMuWords(e.mu)).includes(fq) ? 2
+            : fold(gxEqWords(e.eq)).includes(fq) ? 3 : fold(e.sec.map(gxMuWords).join(' ')).includes(fq) ? 4 : 9; };
+        ids = ids.map(id => [id, rank(id)]).filter(x => x[1] < 9).sort((x, y) => x[1] - y[1]).map(x => x[0]);
+      }
       const row = id => { const e = gx(id), n = gxHist(id).length; return `<button class="row-item gx-pick${sel.includes(id) ? ' on' : ''}" data-id="${id}">${gxMini(id)}<span class="grow"><span class="nm">${esc(gxName(e))}</span><span class="sub">${gxSub(e)}${n ? ' · ' + t(n === 1 ? '1× gemacht' : '{n}× gemacht', { n }) : ''}</span></span>${browse ? I('chevR', 'chev') : `<span class="gx-tick">${I(single ? 'chevR' : 'check')}</span>`}</button>`; };
       const showRecent = !fq && !grp && recent.length;
       let html = showRecent ? `<p class="list-h">${t('Zuletzt gemacht')}</p><div class="card list">${recent.slice(0, 5).map(row).join('')}</div><p class="list-h">${t('Alle Übungen')}</p>` : '';
@@ -392,7 +495,7 @@ function gxDetail(id, back) {
     ${h.length ? `<div class="gx-stats">${stat(t(time ? 'Beste Zeit' : 'Bestes 1RM'), time ? de(best.best) : kgs(Math.round(best.best * 2) / 2), time ? 's' : 'kg', fmtShort(best.d))}${stat(t('Letzter Top-Satz'), setTxt(e, last.top), '', fmtShort(last.d))}${time ? stat(t('Trainings'), de(h.length)) : stat(t('Schwerstes Gewicht'), kgs(maxW), 'kg')}</div>
       ${lvHtml}
       ${h.length > 1 ? `<p class="list-h">${t(time ? 'Top-Satz in Sekunden' : 'Kraft im ersten Satz (geschätztes 1RM)')}</p><div class="card gx-chart"><canvas></canvas></div>` : ''}
-      <p class="list-h">${t('Verlauf')}</p><div class="card list">${h.slice().reverse().slice(0, 30).map(x => `<div class="row-item gx-hrow"><span class="grow"><span class="nm">${fmtDate(x.d)}</span><span class="sub">${x.sets.map(s => setTxt(e, s)).join(' · ')}</span></span><b class="row-val">${time ? de(x.e1) + ' s' : kgs(Math.round(x.e1 * 2) / 2)}</b></div>`).join('')}</div>`
+      <p class="list-h">${t('Verlauf')}</p><div class="card list">${h.map((x, k) => [x, gxEffort(e, h, k)]).reverse().slice(0, 30).map(([x, f]) => `<div class="row-item gx-hrow"><span class="grow"><span class="nm">${fmtDate(x.d)}${f ? ' ' + gxEffPill(f) : ''}</span><span class="sub">${x.sets.map(s => setTxt(e, s)).join(' · ')}</span>${f && gxEffTxt(f) ? `<span class="sub gx-eff-t">${gxEffTxt(f)}</span>` : ''}</span><b class="row-val">${time ? de(x.e1) + ' s' : kgs(Math.round(x.e1 * 2) / 2)}</b></div>`).join('')}</div>`
     : `<p class="hint">${t('Noch nicht trainiert. Nach dem ersten Training siehst du hier deine Kraftkurve.')}</p>`}
     ${e.custom ? `<button class="btn block plain" id="gdEdit">${I('pencil')}${t('Übung bearbeiten')}</button>` : ''}`, sh => {
     bindBack(sh, back); GF.mount(sh);
@@ -470,13 +573,14 @@ function gxNextPlan() {
 function gxSessionSheet(s) {
   const st = gxSessionStats(s), prs = gxPRs(s).map(p => p.x);
   openSheet(`${sheetHead(esc(s.name), `${fmtLong(s.d)} · ${minTxt(st.min)}`)}
-    <div class="gx-stats">${stat(t('Sätze'), de(st.sets))}${stat(t('Volumen'), tonTxt(st.vol))}${stat(t('Rekorde'), de(prs.length))}</div>
-    ${s.ex.map((en, i) => { const e = gx(en.x); let wi = 0; return `<div class="card gx-sx"><div class="gx-sx-h">${gxMini(en.x)}<span class="grow"><b>${esc(gxName(e))}</b>${prs.includes(en.x) ? ` <span class="pill gold">${I('star')}${t('Rekord')}</span>` : ''}</span></div>
-      <div class="gx-sx-sets">${en.sets.map((x, si) => `<button class="gx-sx-s${x.wu ? ' wu' : ''}${!x.wu && !wi ? ' top' : ''}" data-i="${i}" data-s="${si}"><span>${x.wu ? 'W' : ++wi}</span>${setTxt(e, x)}</button>`).join('')}</div></div>`; }).join('')}
+    <div class="gx-stats${st.rest ? ' four' : ''}">${stat(t('Sätze'), de(st.sets))}${stat(t('Volumen'), tonTxt(st.vol))}${stat(t('Rekorde'), de(prs.length))}${st.rest ? stat(t('Ø Pause'), durTxt(st.rest * 1000)) : ''}</div>
+    ${s.ex.map((en, i) => { const e = gx(en.x); let wi = 0; return `<div class="card gx-sx"><div class="gx-sx-h">${gxMini(en.x)}<span class="grow"><b>${esc(gxName(e))}</b>${prs.includes(en.x) ? ` <span class="pill gold">${I('star')}${t('Rekord')}</span>` : ''}</span>${gxEffPill(gxEffortOf(en.x, s.id))}</div>
+      <div class="gx-sx-sets">${en.sets.map((x, si) => `${x.p ? `<span class="gx-sx-p">${I('timer')}${durTxt(x.p * 1000)}</span>` : ''}<button class="gx-sx-s${x.wu ? ' wu' : ''}${!x.wu && !wi ? ' top' : ''}" data-i="${i}" data-s="${si}"><span>${x.wu ? 'W' : ++wi}</span>${setTxt(e, x)}</button>`).join('')}</div></div>`; }).join('')}
+    ${gxKcalCard(s, false)}
     <div class="stack"><button class="btn block" id="gssAgain">${I('repeat')}${t('Nochmal trainieren')}</button>
     ${!s.plan || !S.gym.plans.some(p => p.id === s.plan) ? `<button class="btn block secondary" id="gssPlan">${t('Als Plan speichern')}</button>` : ''}
     <button class="btn block plain danger-text" id="gssDel">${t('Training löschen')}</button></div>`, sh => {
-    GF.mount(sh);
+    GF.mount(sh); gxKcalBind(sh, s, false);
     $$('[data-s]', sh).forEach(b => b.onclick = () => { const en = s.ex[+b.dataset.i], x = en.sets[+b.dataset.s], e = gx(en.x);
       gxPad({ e, s: x, title: gxName(e), ok: t('Speichern'), onOk: v => { Object.assign(x, v); save(); gxSessionSheet(s); if (ui.tab === 'gym') rerender(); },
         onDel: () => { en.sets.splice(+b.dataset.s, 1); s.ex = s.ex.filter(q => q.sets.length); if (!s.ex.length) return gxDelSession(s); save(); gxSessionSheet(s); if (ui.tab === 'gym') rerender(); } }); });

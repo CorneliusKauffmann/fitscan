@@ -188,7 +188,10 @@ const WO_INT = [['low', 'Leicht', 0.75], ['mid', 'Mittel', 1], ['high', 'Intensi
 const woType = k => WORKOUTS.find(x => x[0] === k) || WORKOUTS.at(-1);
 const woTrashLabel = w => `${t(woType(w.type)[1])} · ${de(w.min)} min`;
 const burnedOn = d => (S.workouts[d] || []).reduce((a, w) => a + (+w.kcal || 0), 0);
-const dayGoal = d => S.goals.kcal + (S.settings.addExercise ? burnedOn(d) : 0);
+// whether a workout's calories go on top of the day's goal: its own choice (asked after a gym workout), else the setting
+const woAdds = w => w.add ?? !!S.settings.addExercise;
+const addedOn = d => (S.workouts[d] || []).reduce((a, w) => a + (woAdds(w) ? +w.kcal || 0 : 0), 0);
+const dayGoal = d => S.goals.kcal + addedOn(d);
 // Where calories stand against a goal, by what the person wants. Building up: the goal and a bit beyond is right,
 // only clearly beyond turns warm. Losing: the goal is a ceiling, a little over is still fine, a past day well under
 // it is a good deficit, and only one far under it warns (too little to keep the muscles). Without d (a meal) no
@@ -218,8 +221,8 @@ function workoutsSheet(d) {
   });
 }
 function workoutCard(d) {
-  const ws = S.workouts[d] || [], burned = burnedOn(d);
-  return `<p class="hint flush wo-note">${de(burned)} kcal · ${t(S.settings.addExercise ? 'zum Tagesziel addiert' : 'nicht zum Tagesziel addiert')}</p>
+  const ws = S.workouts[d] || [], burned = burnedOn(d), added = addedOn(d);
+  return `<p class="hint flush wo-note">${de(burned)} kcal · ${added >= burned ? t('zum Tagesziel addiert') : !added ? t('nicht zum Tagesziel addiert') : t('davon {k} kcal zum Tagesziel addiert', { k: de(added) })}</p>
     <div class="card list">${ws.map(w => { const ty = woType(w.type); return `<div class="row-item entry" data-wid="${w.id}"><span class="thumb emo">${ty[2]}</span><div class="grow"><div class="nm">${t(ty[1])}</div><div class="sub">${de(w.min)} min · ${t(WO_INT.find(x => x[0] === w.int)?.[1] || 'Mittel')}</div></div><div class="kcal">${de(w.kcal)}</div></div>`; }).join('')}</div>`;
 }
 function workoutSheet(d = today(), w = null) {

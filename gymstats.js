@@ -72,7 +72,7 @@ function gymSecs() {
   if (!D.ss.length) return `<section class="card psec" id="secG">${secHead('dumbbell', t('Krafttraining'), 'var(--f)')}
     <p class="hint flush">${t('Sobald du Trainings einträgst, siehst du hier, wie deine Kraft wächst, wann du deine nächsten Ziele erreichst und was dich stark macht.')}</p>
     <button class="btn block secondary" id="gsGo">${I('dumbbell')}${t('Zum Training')}</button></section>`;
-  return gsMainSec(D) + gsMilestoneSec(D) + gsFormSec(D) + gsMuscleSec(D) + gsRegularSec(D);
+  return gsMainSec(D) + gsMilestoneSec(D) + gsEffortSec(D) + gsFormSec(D) + gsMuscleSec(D) + gsRegularSec(D);
 }
 function gymBind(v) {
   if ($('#gsGo', v)) $('#gsGo', v).onclick = () => go('gym');
@@ -204,6 +204,36 @@ function gsMilestoneSec(D) {
   return `<section class="card psec" id="secGm">${head}<p class="psec-meta">${t('Prognose aus deinem Tempo der letzten 8 Wochen')}</p>
     <div class="list gx-tpls gs-msl">${rows}</div>${tip}
     ${recent.length ? `<div class="gs-prs"><span>${t('Letzte Rekorde')}</span>${recent.map(p => `<button class="gs-pr" data-gex="${p.id}">${I('star')}<b>${esc(gxName(p.id))}</b><em>${kg(p.v)} kg · ${agoTxt(p.d)}</em></button>`).join('')}</div>` : ''}</section>`;
+}
+
+// ---------- Effort: how close to the limit ----------
+// Every exercise of the last 4 weeks rated (see gxEffort), the share per level as one bar; the exercises done most in
+// the last 8 weeks with their last rating and the ratings before as dots; a tip when one stays far from its limit
+// or nearly everything goes to the limit.
+function gsEffortSec(D) {
+  const td = today(), d4 = addDays(td, -28), d8 = addDays(td, -56), cnt = [0, 0, 0, 0], per = {};
+  for (const [id, h] of Object.entries(D.H)) {
+    const e = gx(id);
+    h.forEach((x, k) => { if (x.d <= d8) return; const f = gxEffort(e, h, k); if (!f) return; (per[id] ||= []).push(f); if (x.d > d4) cnt[f.lv]++; });
+  }
+  const n = cnt.reduce((a, b) => a + b, 0);
+  const head = secHead('flame', t('Ausbelastung'), 'var(--flame)', n ? `<span class="psec-r">${t('{n} Übungen · 4 Wochen', { n })}</span>` : '');
+  if (n < 3) return `<section class="card psec" id="secGe">${head}<p class="hint flush">${t('Hier siehst du bald, wie nah du bei jeder Übung an dein Limit gehst – sobald du Übungen ein paar Mal mit mehreren Sätzen eingetragen hast.')}</p></section>`;
+  const close = (cnt[2] + cnt[3]) / n, hard = cnt[3] / n;
+  const bar = `<div class="gs-eff-bar">${[3, 2, 1, 0].map(l => cnt[l] ? `<i class="l${l}" style="flex:${cnt[l]}"></i>` : '').join('')}</div>
+    <div class="gs-eff-leg">${[3, 2, 1, 0].map(l => `<span class="l${l}"><i></i>${t(GX_EFF[l])} <b>${Math.round(cnt[l] / n * 100)} %</b></span>`).join('')}</div>`;
+  const ids = Object.keys(per).sort((a, b) => per[b].length - per[a].length).slice(0, 6);
+  const rows = ids.map(id => { const fs = per[id], f = fs.at(-1);
+    return `<button class="row-item gs-eff-r" data-gex="${id}">${gxMini(id)}<span class="grow"><span class="nm">${esc(gxName(id))}</span><span class="sub">${gxEffTxt(f) || t(GX_EFF[f.lv])}</span>
+      <span class="gs-eff-dots">${fs.slice(-8).map(x => `<i class="l${x.lv}"></i>`).join('')}</span></span>${gxEffPill(f)}</button>`; }).join('');
+  const easy = ids.filter(id => { const l = per[id].slice(-4); return l.length >= 3 && l.at(-1).lv <= 1 && l.filter(f => f.lv <= 1).length >= l.length - 1; });
+  const tip = easy.length ? `<div class="gs-tip warn">${I('flame')}<p>${t('Bei {x} bleibst du meist deutlich unter deinem Limit. Für Muskelaufbau wirken Sätze mit 0–3 Wiederholungen Reserve am besten – mach im letzten Satz so viele Wiederholungen, wie sauber gehen.', { x: easy.slice(0, 2).map(id => `<b>${esc(gxName(id))}</b>`).join(` ${t('und')} `) })}</p></div>`
+    : hard >= 0.7 ? `<div class="gs-tip">${I('flame')}<p>${t('Du gehst fast immer bis ans Limit. Das kostet viel Erholung – bei schweren Grundübungen reichen meist 1–2 Wiederholungen Reserve, das Limit hebst du dir für den letzten Satz auf.')}</p></div>`
+    : close >= 0.6 ? `<div class="gs-tip">${I('check')}<p>${t('Gut dosiert: Die meisten Übungen trainierst du nah am Limit – so wachsen Kraft und Muskeln am zuverlässigsten.')}</p></div>` : '';
+  return `<section class="card psec" id="secGe">${head}
+    <p class="gs-eff-top"><b>${Math.round(close * 100)} %</b> ${t('deiner Übungen der letzten 4 Wochen waren nah am Limit oder bis ans Limit.')}</p>${bar}
+    <div class="list gx-tpls gs-msl">${rows}</div>${tip}
+    <details class="explain"><summary>${t('Wie wird das berechnet?')}</summary><p>${t('FitScan schaut auf zwei Dinge: Wie viele Wiederholungen wären mit dem Gewicht deines besten Satzes möglich gewesen – gerechnet aus deiner Bestleistung der 8 Wochen davor – und wie viele hast du gemacht? Und fallen die Wiederholungen von Satz zu Satz bei gleichem Gewicht ab (z. B. 13, 12, 8)? Dann warst du am Limit. Das stärkere Zeichen zählt. Eine Schätzung: Sie wird genauer, je öfter du eine Übung machst, und sie geht davon aus, dass du irgendwann schon mal ans Limit gegangen bist.')}</p></details></section>`;
 }
 
 // ---------- What makes a workout strong ----------

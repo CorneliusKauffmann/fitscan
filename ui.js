@@ -35,6 +35,20 @@ function closeSheet() {
 }
 const sheetOpen = () => !$('#sheet').classList.contains('hidden');
 $('#sheetBackdrop').onclick = closeSheet;
+// The phone keyboard lies over fixed sheets (iOS does not shrink the layout): while a text field has the focus, the
+// visual viewport says how much is covered; the sheet then stands on the keyboard and fills the visible area.
+(() => {
+  const vv = window.visualViewport; if (!vv) return;
+  const typing = () => { const f = document.activeElement; return !!f && (f.tagName === 'TEXTAREA' || f.isContentEditable || (f.tagName === 'INPUT' && !/^(checkbox|radio|range|button|submit|file|color)$/.test(f.type))); };
+  let raf = 0;
+  const fit = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => {
+    const kb = Math.round(window.innerHeight - vv.height - vv.offsetTop), on = typing() && kb > 80, r = document.documentElement.style;
+    document.body.classList.toggle('kb-open', on);
+    if (on) { r.setProperty('--kb', kb + 'px'); r.setProperty('--vvh', Math.round(vv.height) + 'px'); }
+  }); };
+  vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
+  document.addEventListener('focusin', fit); document.addEventListener('focusout', () => setTimeout(fit, 60));
+})();
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('#scanner').classList.contains('hidden')) closeScanner(); else closeSheet(); } });
 (() => { // drag the grabber / header down to dismiss
   const sh = $('#sheet'); let y0 = null, dy = 0;
@@ -42,9 +56,9 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('#s
   sh.addEventListener('touchmove', e => { if (y0 == null) return; dy = Math.max(0, e.touches[0].clientY - y0); sh.style.transform = `translateY(${dy}px)`; }, { passive: true });
   sh.addEventListener('touchend', () => { if (y0 == null) return; y0 = null; sh.style.transition = ''; if (dy > 90) closeSheet(); else sh.style.transform = ''; });
 })();
-function confirmSheet({ title, text = '', ok, danger = false }) {
+function confirmSheet({ title, text = '', ok, no = t('Abbrechen'), danger = false }) {
   return new Promise(res => {
-    openSheet(`${sheetHead(title)}${text ? `<p class="lead">${text}</p>` : ''}<div class="stack"><button class="btn block ${danger ? 'danger' : ''}" id="cfOk">${ok}</button><button class="btn block secondary" id="cfNo">${t('Abbrechen')}</button></div>`, () => {
+    openSheet(`${sheetHead(title)}${text ? `<p class="lead">${text}</p>` : ''}<div class="stack"><button class="btn block ${danger ? 'danger' : ''}" id="cfOk">${ok}</button><button class="btn block secondary" id="cfNo">${no}</button></div>`, () => {
       $('#cfOk').onclick = () => { closeSheet(); res(true); };
       $('#cfNo').onclick = () => { closeSheet(); res(false); };
     });

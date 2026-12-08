@@ -245,14 +245,16 @@ const BD = (() => {
     if (typeof B3 === 'undefined' || S.settings.flatBody) return false;
     return B3.mount(stage, { ...D, ...(look.body || {}) }, { ...look, hair: hairOf(D.sex) }, onPick);
   }
-  // the look: hair style and colour, picked in the profile card while the figure shows head and shoulders
+  // the look: hair style and colour, skin tone, picked in the profile card while the figure shows head and shoulders
   function lookHtml(sex) {
     const h = hairOf(sex);
     return `<div class="bd-look" id="bdLook" hidden>
       <div class="bd-look-h"><b>${t('Frisur')}</b><button class="link-btn" id="bdLookDone">${t('Fertig')}</button></div>
       <div class="bd-styles">${HAIR.STYLES.map(([k, l]) => `<button class="chip${h.s === k ? ' on' : ''}" data-hs="${k}">${t(l)}</button>`).join('')}</div>
       <div class="bd-look-h"><b>${t('Haarfarbe')}</b><span class="sub" id="bdHcName">${t(HAIR.COLORS.find(c => c[0] === h.c)[1])}</span></div>
-      <div class="bd-colors">${HAIR.COLORS.map(([k, l, c]) => `<button class="bd-sw${h.c === k ? ' on' : ''}" data-hc="${k}" style="--c:${c}" aria-label="${esc(t(l))}"></button>`).join('')}</div></div>`;
+      <div class="bd-colors">${HAIR.COLORS.map(([k, l, c]) => `<button class="bd-sw${h.c === k ? ' on' : ''}" data-hc="${k}" style="--c:${c}" aria-label="${esc(t(l))}"></button>`).join('')}</div>
+      <div class="bd-look-h"><b>${t('Hautton')}</b><span class="sub" id="bdHkName">${t(HAIR.SKINS.find(c => c[0] === h.k)[1])}</span></div>
+      <div class="bd-colors">${HAIR.SKINS.map(([k, l, c]) => `<button class="bd-sw${h.k === k ? ' on' : ''}" data-hk="${k}" style="--c:${c}" aria-label="${esc(t(l))}"></button>`).join('')}</div></div>`;
   }
 
   // ---------- Profile: the figure as a preview ----------
@@ -267,7 +269,7 @@ const BD = (() => {
     }
     return `<section class="card bd-card bd-mini" id="bdCard">
       <div class="bd-head"><div><h3>${t('Dein Körper')}</h3>${sub ? `<span class="sub">${sub}</span>` : ''}</div>${D.c?.ffmi ? `<span class="bd-ffmi"><small>FFMI</small>${de(D.c.ffmi, 1)}</span>` : ''}</div>
-      ${stageHtml(D, legend('lv') + (typeof HAIR === 'undefined' ? '' : `<button class="bd-look-btn" id="bdLookBtn">${I('sparkle')}<span>${t('Look')}</span></button>`))}
+      ${stageHtml(D, legend('lv') + (typeof HAIR === 'undefined' ? '' : `<button class="bd-look-btn" id="bdLookBtn">${I('scissors')}<span>${t('Look')}</span></button>`))}
       ${typeof HAIR === 'undefined' ? '' : lookHtml(D.sex)}
       <button class="bd-more" id="bdMore"><span class="grow"><b>${t('Verlauf & Wachstum')}</b><span class="sub">${line}</span></span>${I('chevR', 'chev')}</button></section>`;
   }
@@ -287,11 +289,13 @@ const BD = (() => {
     const pick = (k, v) => {
       const h = { ...hairOf(D.sex), [k]: v }; S.profile.hair = h; save();
       $$('[data-hs]', L).forEach(b => b.classList.toggle('on', b.dataset.hs === h.s)); $$('[data-hc]', L).forEach(b => b.classList.toggle('on', b.dataset.hc === h.c));
-      $('#bdHcName', L).textContent = t(HAIR.COLORS.find(x => x[0] === h.c)[1]);
+      $$('[data-hk]', L).forEach(b => b.classList.toggle('on', b.dataset.hk === h.k));
+      $('#bdHcName', L).textContent = t(HAIR.COLORS.find(x => x[0] === h.c)[1]); $('#bdHkName', L).textContent = t(HAIR.SKINS.find(x => x[0] === h.k)[1]);
       B3.set({ hair: h });
     };
     $$('[data-hs]', L).forEach(b => b.onclick = () => pick('s', b.dataset.hs));
     $$('[data-hc]', L).forEach(b => b.onclick = () => pick('c', b.dataset.hc));
+    $$('[data-hk]', L).forEach(b => b.onclick = () => pick('k', b.dataset.hk));
   }
 
   // ---------- Progress: the body, its history and what grew ----------

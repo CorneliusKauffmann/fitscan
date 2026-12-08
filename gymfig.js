@@ -69,6 +69,9 @@ const GF = (() => {
     } else if (eq === 'db' || eq === 'kb') {
       if (j.view === 'front') hands.forEach(h => { w += line([h[0] - 4.5, h[1]], [h[0] + 4.5, h[1]]); });
       else at2.forEach(h => { w += circ(h, eq === 'kb' ? 4.8 : 4.2); });
+    } else if (eq === 'sling' || eq === 'rope') {   // straps up to the anchor / a rope along the floor
+      at2.forEach((h, i) => { if (P.pulley) d += line(pulley(i), h); w += circ(h, 1.9); });
+      if (P.pulley && eq === 'sling') d += circ(P.pulley, 1.8);
     } else if (eq === 'machine' || eq === 'plate') {
       if (!P.noHandle) at2.forEach(h => { d += circ(h, 2.4); });
       if (P.armArc && j.view === 'side') d += line(P.armArc, at2[0]);
@@ -171,8 +174,26 @@ const GF = (() => {
     dip_m: { frame: SEATB, A: { ...seat, hand: [68, 54] }, B: { ...seat, hand: [66, 72] } },
     tri_m: { frame: SEAT + 'M60 49L74 64', A: { ...seat, ua: 48, fa: -76 }, B: { ...seat, ua: 48, fa: 42 } },
     bulgarian: { frame: FLOOR + 'M12 70H38M18 70V94', A: { hip: [56, 70], to: -90, ankle: [72, 94], ankle2: [30, 69], ua: 92, fa: 92 }, B: { hip: [58, 56], to: -90, ankle: [72, 94], ankle2: [30, 69], ua: 92, fa: 92 } },
+    invrow: { frame: FLOOR + 'M67.4 44a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0M72.6 44H98M98 40V94', A: { hip: [48.7, 80.2], to: -17, th: 163, sh: 163, ft: 80, hand: [70, 44] }, B: { hip: [45.1, 71.8], to: -30, th: 150, sh: 150, ft: 80, hand: [70, 44] } },
+    invrow_s: { frame: FLOOR, pulley: [104, 4], A: { hip: [48.7, 80.2], to: -17, th: 163, sh: 163, ft: 80, hand: [88.4, 43.5] }, B: { hip: [45.1, 71.8], to: -30, th: 150, sh: 150, ft: 80, hand: [76, 46] } },
+    pushup_k: { frame: FLOOR, A: { hip: [56, 82], to: -12, ankle: [20, 92], th: 170, sh: 176, hand: [84, 93] }, B: { hip: [55, 73], to: -28, ankle: [20, 92], th: 165, sh: 176, hand: [84, 93] } },
+    pike: { frame: FLOOR, A: { hip: [52, 50], to: 58, hd: 70, ankle: [22, 92], hand: [80, 93] }, B: { hip: [54, 60], to: 66, hd: 80, ankle: [22, 92], hand: [80, 93] } },
+    benchdip: { frame: FLOOR + 'M18 62H46M24 62V94M40 62V94', A: { hip: [50, 78], to: -84, ankle: [92, 92], hand: [42, 61], eb: 1 }, B: { hip: [49, 63], to: -88, ankle: [92, 92], hand: [42, 61], eb: 1 } },
+    swing: { frame: FLOOR, A: { hip: [46, 58], to: -38, ankle: [56, 94], hand: [56, 84] }, B: { hip: [56, 53], to: -88, ankle: [56, 94], hand: [86, 26] } },
+    farmer: { frame: FLOOR, A: { hip: [60, 53], to: -90, ankle: [70, 94], ankle2: [48, 94], ua: 90, fa: 90 }, B: { hip: [60, 53], to: -90, ankle: [52, 94], ankle2: [70, 94], ua: 90, fa: 90 } },
+    stepup: { frame: FLOOR + 'M62 74H96M66 74V94M92 74V94', A: { hip: [54, 60], to: -88, ankle: [72, 74], ankle2: [44, 94], ua: 92, fa: 92 }, B: { hip: [66, 40], to: -90, ankle: [72, 74], ankle2: [62, 70], ua: 92, fa: 92 } },
+    boxjump: { frame: FLOOR + 'M74 64H104M78 64V94M100 64V94', A: { hip: [44, 70], to: -62, ankle: [52, 94], ua: 150, fa: 150 }, B: { hip: [76, 32], to: -84, ankle: [86, 64], ua: -60, fa: -60 } },
+    wallsit: { frame: FLOOR + 'M36 6V94', A: { hip: [42, 70], to: -90, ankle: [64, 94], ua: 92, fa: 92 }, B: { hip: [42, 71], to: -90, ankle: [64, 94], ua: 92, fa: 92 } },
+    bridge: { frame: FLOOR, A: { hip: [58, 88], to: 178, hd: 180, ankle: [78, 94], ua: 6, fa: 2 }, B: { hip: [58, 74], to: 152, hd: 172, ankle: [78, 94], ua: 14, fa: 8 } },
+    lyleg: { frame: FLOOR, A: { hip: [60, 90], to: 180, hd: 186, th: 2, sh: 2, ua: 2, fa: 2 }, B: { hip: [60, 90], to: 180, hd: 186, th: -86, sh: -86, ua: 2, fa: 2 } },
+    kneehang: { frame: 'M14 9H106', sc: 0.86, A: { hip: [60, 70], to: -90, ua: -88, fa: -88, th: 92, sh: 92 }, B: { hip: [60, 70], to: -90, ua: -88, fa: -88, th: -4, sh: 86 } },
+    climber: { frame: FLOOR, A: { hip: [58, 76], to: -22, ankle: [22, 92], ankle2: [56, 88], hand: [84, 93] }, B: { hip: [58, 76], to: -22, ankle: [56, 88], ankle2: [22, 92], hand: [84, 93] } },
+    burpee: { frame: FLOOR, sc: 0.9, A: { hip: [60, 86], to: -8, ankle: [22, 92], hand: [84, 93] }, B: { hip: [60, 50], to: -90, ankle: [60, 94], hand: [64, -8] } },
+    ropes: { frame: FLOOR, pulley: [116, 92], A: { hip: [50, 60], to: -78, ankle: [58, 94], hand: [80, 50] }, B: { hip: [50, 60], to: -78, ankle: [58, 94], hand: [80, 68] } },
     calf_lp: { frame: FLOOR + 'M24 80H54M30 80L26 40', sled: 90, noHandle: true, A: { hip: [42, 76], to: -104, ankle: [82, 71], ua: 80, fa: 20, ft: -100 }, B: { hip: [42, 76], to: -104, ankle: [82, 71], ua: 80, fa: 20, ft: -62 } },
   };
+  // cable versions of free-weight movements: the same pose, a pulley added
+  Object.assign(P, { frontraise_c: { ...P.frontraise, pulley: [44, 93] }, upright_c: { ...P.upright, pulley: [60, 93], bar: true }, kick_c: { ...P.kick, pulley: [112, 70] } });
 
   // ---------- Elements ----------
   const live = new Set(); let raf = 0, io = null, t0 = performance.now();

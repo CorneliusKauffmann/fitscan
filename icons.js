@@ -40,6 +40,8 @@ const ICONS = {
   ruler: '<rect x="2.8" y="8.2" width="18.4" height="7.6" rx="1.5" transform="rotate(-45 12 12)"/><path d="m9 9 1.5 1.5M11.5 6.5l1.5 1.5M6.5 11.5 8 13M14 4l1.5 1.5"/>',
   compass: '<circle cx="12" cy="12" r="8"/><path d="m15 9-1.8 4.2L9 15l1.8-4.2z"/>',
   sparkle: '<path d="M12 4v4M12 16v4M4 12h4M16 12h4M6.8 6.8l2 2M15.2 15.2l2 2M6.8 17.2l2-2M15.2 8.8l2-2"/>',
+  flag: '<path d="M5.5 21V3.5"/><path d="M5.5 4.5h12.2l-2.7 4.4 2.7 4.4H5.5" fill="currentColor" fill-opacity=".18"/>',
+  scissors: '<circle cx="6.5" cy="6.5" r="2.7"/><circle cx="6.5" cy="17.5" r="2.7"/><path d="M8.6 8.3 19.5 18.5M8.6 15.7 19.5 5.5"/>',
   cart: '<path d="M3.5 4.5h2l2 10.5h10l2-7.5H7"/><circle cx="9" cy="19" r="1.2"/><circle cx="16.5" cy="19" r="1.2"/>',
   clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>',
   contrast: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/>',

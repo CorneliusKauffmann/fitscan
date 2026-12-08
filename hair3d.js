@@ -13,12 +13,15 @@ const HAIR = (() => {
   const COLORS = [['black', 'Schwarz', '#26211e'], ['dark', 'Dunkelbraun', '#3f2c22'], ['brown', 'Braun', '#62402b'], ['light', 'Hellbraun', '#8f6646'],
     ['dblond', 'Dunkelblond', '#a98a62'], ['blond', 'Blond', '#d8bb83'], ['platin', 'Platin', '#ece3cc'], ['red', 'Rot', '#a24a28'],
     ['grey', 'Grau', '#9c9a96'], ['pink', 'Rosa', '#e68fb4'], ['blue', 'Blau', '#5585e6']];
-  const DEF = { m: { s: 'short', c: 'dark' }, f: { s: 'long', c: 'brown' } };
+  const SKINS = [['porcelain', 'Porzellan', '#f3d8c6'], ['light', 'Hell', '#ebc0a1'], ['beige', 'Beige', '#dcaa86'], ['medium', 'Honig', '#c48f69'],
+    ['olive', 'Oliv', '#a97a55'], ['brown', 'Braun', '#8a5b3d'], ['dark', 'Dunkel', '#64402b'], ['deep', 'Sehr dunkel', '#472d20']];
+  const DEF = { m: { s: 'short', c: 'dark', k: 'light' }, f: { s: 'long', c: 'brown', k: 'light' } };
   const of = (h, sex) => {
     const d = DEF[sex === 'f' ? 'f' : 'm'];
-    return { s: STYLES.some(x => x[0] === h?.s) ? h.s : d.s, c: COLORS.some(x => x[0] === h?.c) ? h.c : d.c };
+    return { s: STYLES.some(x => x[0] === h?.s) ? h.s : d.s, c: COLORS.some(x => x[0] === h?.c) ? h.c : d.c, k: SKINS.some(x => x[0] === h?.k) ? h.k : d.k };
   };
-  const hex = c => { const v = (COLORS.find(x => x[0] === c) || COLORS[1])[2]; return [1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16) / 255); };
+  const rgb = v => [1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16) / 255);
+  const hex = c => rgb((COLORS.find(x => x[0] === c) || COLORS[1])[2]), skin = k => rgb((SKINS.find(x => x[0] === k) || SKINS[1])[2]);
 
   const R2D = 180 / Math.PI, TAU = 2 * Math.PI;
   const c01 = x => Math.min(1, Math.max(0, x));
@@ -265,5 +268,5 @@ const HAIR = (() => {
       const l = Math.hypot(x, y, z) || 1; tan[4 * i] = x / l; tan[4 * i + 1] = y / l; tan[4 * i + 2] = z / l; tan[4 * i + 3] = 0;
     }
   }
-  return { STYLES, COLORS, of, hex, build, place };
+  return { STYLES, COLORS, SKINS, of, hex, skin, build, place };
 })();
