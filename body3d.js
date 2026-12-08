@@ -312,11 +312,11 @@ void main(){
       if (x0 == null) return; const dx = e.clientX - x0;
       if (!moved && Math.abs(dx) < 6 && Math.abs(e.clientY - y0) < 6) return; moved = true;
       const now = performance.now(); vx = (e.clientX - lx) / Math.max(1, now - lt); lt = now; lx = e.clientX;
-      st.yaw = yaw0 + dx * 0.011; st.fast = true; draw();
+      st.yaw = yaw0 - dx * 0.011; st.fast = true; draw();
     };
     cv.onpointerup = e => {
       if (x0 == null) return; x0 = null;
-      if (moved) { if (Math.abs(vx) > 0.25 && !reduce()) animate(st.yaw + vx * 0.011 * 260, 700); else { st.fast = false; draw(); } return; }
+      if (moved) { if (Math.abs(vx) > 0.25 && !reduce()) animate(st.yaw - vx * 0.011 * 260, 700); else { st.fast = false; draw(); } return; }
       st.onPick?.(probe(e.clientX, e.clientY));
     };
     cv.onpointercancel = () => { x0 = null; st.fast = false; draw(); };
