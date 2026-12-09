@@ -488,7 +488,7 @@ function gxDetail(id, back) {
   const lv = best && gxLevel(id, best.best, bw, sex), time = e.kind === 'time';
   const lvHtml = lv != null ? `<div class="gx-level"><div class="gx-level-h"><span>${t('Kraftniveau')}</span><b>${t(GX_LEVELS[Math.min(4, Math.round(lv))])}</b></div>
     <div class="gx-lvbar">${GX_LEVELS.map((_, k) => `<i class="${lv >= k + 0.5 ? 'on' : ''}"></i>`).join('')}<em style="left:${Math.min(100, lv / 4 * 100)}%"></em></div>
-    <p class="hint flush">${t('{x} × dein Körpergewicht – nach verbreiteten Kraftstandards, grob.', { x: de(best.best / bw, 2) })}</p></div>` : '';
+    <p class="hint flush">${t('{x} × dein Körpergewicht – nach verbreiteten Kraftstandards, grob.', { x: de(best.best / bw, 2) })} ${(p => t('Damit gehörst du zu den stärksten {n} % der {g}, die Kraftsport machen.', { n: gxTop(p), g: t(sex === 'f' ? 'Frauen' : 'Männer') }))(gxPercentile(id, best.best, bw, sex))}</p></div>` : '';
   openSheet(`${sheetHead(esc(gxName(e)), `${[e.mu, ...e.sec].map(muName).join(' · ')}`, backBtn(back))}
     <div class="gx-det-fig">${GF.svg(e)}</div>
     <div class="gx-det-tags"><span class="pill">${t(GX_EQ[e.eq] || '')}</span>${e.kind === 'bw' ? `<span class="pill">${t('Gewicht = Zusatzgewicht')}</span>` : e.kind === 'assist' ? `<span class="pill">${t('Gewicht = Unterstützung')}</span>` : ''}${e.eq === 'db' ? `<span class="pill">${t('Gewicht je Hantel')}</span>` : ''}</div>
@@ -718,6 +718,16 @@ function gxMuscleEst() {
   const lean = leanM != null ? (2 * leanM + leanS) / 3 : leanS;
   return { lean, leanS, leanM, lb, w, ffmi: ffmiOf(lean, pr.height), ffmiM: leanM != null ? ffmiOf(leanM, pr.height) : null, ffmiS, lv: prof.lv, bf: w ? (1 - lean / w) * 100 : null, sex };
 }
+// How the strength check works, with the person's own numbers – the same under Training and under body fat.
+function gxMuscleHow(e) {
+  if (!e) return '';
+  const age = +S.profile?.age || 30, p = [t('Aus deinen besten Sätzen der letzten 90 Tage bei Grundübungen (Bankdrücken, Kniebeuge, Kreuzheben, Schulterdrücken, Rudern, Klimmzüge) schätzt FitScan, wie viel du einmal schaffen würdest, und setzt das ins Verhältnis zu deinem Körpergewicht. Daraus ergibt sich dein Trainingsstand: {l}.', { l: t(GX_LEVELS[Math.min(4, Math.round(e.lv))]) }),
+    t('So starke Menschen haben ohne Doping typischerweise einen FFMI von etwa {f} (Magermasse geteilt durch Körpergröße², auf 1,80 m umgerechnet). Bei deiner Größe sind das rund {s} kg Magermasse.', { f: de(e.ffmiS, 1), s: de(e.leanS, 1) }) + (age > 40 ? ' ' + t('Ab 40 rechnet FitScan bei gleicher Kraft mit etwas weniger Muskeln.') : '')];
+  if (e.leanM != null) p.push(
+    t('Deine Messung ({m} vom {d}): {w} kg bei {b} % Körperfett ergibt {a} kg Magermasse, FFMI {f}. Liegen die beiden FFMI mehr als 1,5 auseinander, ist wohl eine der Schätzungen daneben – Körperfett per Foto, Kamera oder Waage irrt oft um 3–5 Prozentpunkte.', { m: bfMethodName(e.lb), d: fmtShort(e.lb.d), w: de(e.w, 1), b: de(e.lb.v, 1), a: de(e.leanM, 1), f: de(e.ffmiM, 1) }),
+    t('Verrechnet zählt die Messung doppelt und die Kraft einfach, weil Kraft auch von Technik und Hebeln abhängt: ({a} × 2 + {s}) ÷ 3 = {l} kg Magermasse, bei {w} kg also ≈ {v} % Körperfett. Eine grobe Schätzung – genauer ist eine DEXA-Messung.', { a: de(e.leanM, 1), s: de(e.leanS, 1), l: de(e.lean, 1), w: de(e.w, 1), v: de(e.bf, 0) }));
+  return `<details class="explain"><summary>${t('Wie wird das berechnet?')}</summary>${p.map(x => `<p>${x}</p>`).join('')}</details>`;
+}
 function gxBodySec() {
   const ins = gxInsight(), est = gxMuscleEst(); if (!ins && !est) return '';
   let msg = '';
@@ -738,6 +748,7 @@ function gxBodySec() {
     body = `<div class="gx-body-n"><div><span>${t('Magermasse')}</span><b>${de(est.lean, 1)}<small>kg</small></b></div><div><span>FFMI</span><b>${de(est.ffmi, 1)}</b></div>${est.bf != null ? `<div><span>${t('Körperfett')}</span><b>≈ ${de(est.bf, 0)}<small>%</small></b></div>` : ''}</div>
       <div class="gx-level"><div class="gx-level-h"><span>${t('Trainingsstand')}</span><b>${lvl}</b></div><div class="gx-lvbar">${GX_LEVELS.map((_, k) => `<i class="${est.lv >= k + 0.5 ? 'on' : ''}"></i>`).join('')}<em style="left:${Math.min(100, est.lv / 4 * 100)}%"></em></div></div>
       <p class="hint flush">${est.leanM != null ? t('{m} vom {d}: {a} kg · aus deiner Kraft: ≈ {b} kg.', { m: bfMethodName(est.lb), d: fmtShort(est.lb.d), a: de(est.leanM, 1), b: de(est.leanS, 0) }) + ' ' : ''}${note}</p>
+      ${gxMuscleHow(est)}
       ${est.leanM == null ? `<button class="btn block secondary" id="gxBf">${I('camera')}${t('Körperfett per KI messen')}</button>` : ''}`;
   }
   return `<section class="card psec">${secHead('person', t('Kraft & Muskeln'), 'var(--f)')}${msg}${body}</section>`;

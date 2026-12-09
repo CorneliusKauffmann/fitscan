@@ -45,7 +45,7 @@ function packFood(food) {
 }
 function mealPayload(date, meal) {
   return { v: 1, t: 'meal', m: meal, e: (S.entries[date] || []).filter(e => e.meal === meal)
-    .map(e => ({ g: r1(e.g), l: e.label, u: e.unit, q: e.qty, k: e.quick ? 1 : undefined, f: packFood(e.food) })) };
+    .map(e => ({ g: r1(e.whole ?? e.g), l: e.label, u: e.unit, q: e.qty, k: e.quick ? 1 : undefined, f: packFood(e.food) })) };
 }
 const recipePayload = r => ({ v: 1, t: 'recipe', n: r.name, p: r.portions || 1, e: r.items.map(it => ({ g: r1(it.g), f: packFood(it.food) })) });
 

@@ -72,7 +72,7 @@ function gymSecs() {
   if (!D.ss.length) return `<section class="card psec" id="secG">${secHead('dumbbell', t('Krafttraining'), 'var(--f)')}
     <p class="hint flush">${t('Sobald du Trainings einträgst, siehst du hier, wie deine Kraft wächst, wann du deine nächsten Ziele erreichst und was dich stark macht.')}</p>
     <button class="btn block secondary" id="gsGo">${I('dumbbell')}${t('Zum Training')}</button></section>`;
-  return gsMainSec(D) + gsMilestoneSec(D) + gsEffortSec(D) + gsFormSec(D) + gsMuscleSec(D) + gsRegularSec(D);
+  return gsMainSec(D) + gsMilestoneSec(D) + gsRankSec(D) + gsEffortSec(D) + gsFormSec(D) + gsMuscleSec(D) + gsRegularSec(D);
 }
 function gymBind(v) {
   if ($('#gsGo', v)) $('#gsGo', v).onclick = () => go('gym');
@@ -204,6 +204,33 @@ function gsMilestoneSec(D) {
   return `<section class="card psec" id="secGm">${head}<p class="psec-meta">${t('Prognose aus deinem Tempo der letzten 8 Wochen')}</p>
     <div class="list gx-tpls gs-msl">${rows}</div>${tip}
     ${recent.length ? `<div class="gs-prs"><span>${t('Letzte Rekorde')}</span>${recent.map(p => `<button class="gs-pr" data-gex="${p.id}">${I('star')}<b>${esc(gxName(p.id))}</b><em>${kg(p.v)} kg · ${agoTxt(p.d)}</em></button>`).join('')}</div>` : ''}</section>`;
+}
+
+// ---------- Compared with others ----------
+// Per exercise with a strength standard: the best estimated 1RM of the last 90 days against body weight, and where
+// that stands among people of your sex who lift (gxPercentile) – "Top 30 %". Strongest first.
+function gsRanks(D) {
+  const sex = S.profile?.sex === 'f' ? 'f' : 'm', bw = gxBw(), from = addDays(today(), -90), out = [];
+  for (const id in D.H) {
+    if (!GX_STD[sex][id]) continue;
+    const h = D.H[id].filter(x => x.d > from); if (!h.length) continue;
+    const best = h.reduce((a, x) => x.best > a.best ? x : a), p = gxPercentile(id, best.best, bw, sex); if (p == null) continue;
+    out.push({ id, e1: best.best, x: best.best / bw, p, top: gxTop(p) });
+  }
+  return { sex, bw, list: out.sort((a, b) => b.p - a.p) };
+}
+function gsRankSec(D) {
+  const { sex, bw, list } = gsRanks(D); if (!list.length) return '';
+  const grp = t(sex === 'f' ? 'Frauen' : 'Männern');   // dative: unter / mit …
+  const rows = list.map(r => `<button class="row-item gs-ms gs-rk" data-gex="${r.id}">${gxMini(r.id)}<span class="grow"><span class="nm">${esc(gxName(r.id))}</span>
+      <span class="gs-ms-bar"><i style="width:${Math.max(2, r.p).toFixed(1)}%"></i></span><span class="sub">${t('1RM {k} kg · {x} × Körpergewicht', { k: kgs(Math.round(r.e1 * 2) / 2), x: de(r.x, 2) })}</span></span>
+    <span class="gs-ms-v"><b>${t('Top {n} %', { n: r.top })}</b><em>${t('stärker als {p} %', { p: Math.round(r.p) })}</em></span></button>`).join('');
+  return `<section class="card psec" id="secGv">${secHead('bars', t('Im Vergleich'), 'var(--p)')}
+    <p class="psec-meta">${t('Wie stark du bist – unter {g}, die Kraftsport machen', { g: grp })}</p>
+    <div class="list gx-tpls gs-msl">${rows}</div>
+    <details class="explain"><summary>${t('Wie wird das berechnet?')}</summary>
+      <p>${t('Aus deinem besten Satz der letzten 90 Tage schätzt FitScan, wie viel du einmal schaffen würdest (1RM), und teilt das durch dein Körpergewicht ({w} kg). Verbreitete Kraftstandards teilen das in fünf Stufen: Wer Anfänger erreicht, ist stärker als etwa 5 % der Trainierenden, Einsteiger 20 %, Fortgeschritten 50 %, Erfahren 80 %, Sehr stark 95 %. Dazwischen rechnet FitScan gleichmäßig weiter.', { w: de(bw, 1) })}</p>
+      <p>${t('Verglichen wird mit {g}, die trainieren. Unter allen Menschen – die meisten machen keinen Kraftsport – liegst du deutlich weiter vorn; dafür gibt es aber keine verlässlichen Zahlen. Grob ist es ohnehin: Technik, Hebel und Alter spielen mit, bei Klimmzügen zählt dein Körpergewicht mit.', { g: grp })}</p></details></section>`;
 }
 
 // ---------- Effort: how close to the limit ----------

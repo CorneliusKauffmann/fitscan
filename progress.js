@@ -221,7 +221,7 @@ function bfStrengthHtml(lb) {
   const k = ok ? 'Messung und Kraft passen gut zusammen.' : fit > 0 ? 'Laut Messung mehr Muskeln, als deine Kraft vermuten lässt – vielleicht wurde dein Körperfett etwas zu niedrig geschätzt.'
     : 'Laut Messung weniger Muskeln, als deine Kraft vermuten lässt – vielleicht wurde dein Körperfett etwas zu hoch geschätzt.';
   return `<div class="bf-xk"><span class="ovx-ic" style="--xc:${ok ? 'var(--good)' : 'var(--f)'}">${I('dumbbell')}</span><span class="grow"><b>${t('Abgleich mit deiner Kraft')}</b>
-    <span>${t(k)}${!ok && e.bf != null ? ' ' + t('Mit deiner Kraft verrechnet: ≈ {v} %.', { v: de(e.bf, 0) }) : ''}</span></span></div>`;
+    <span>${t(k)}${!ok && e.bf != null ? ' ' + t('Mit deiner Kraft verrechnet: ≈ {v} %.', { v: de(e.bf, 0) }) : ''}</span>${gxMuscleHow(e)}</span></div>`;
 }
 
 // Body measurements: the latest value of each, tapping one shows it in the chart. Body fat has its own section.

@@ -2,7 +2,19 @@
 /* FitScan – diary: day summary, meals, water, weight, fasting, quick add, weekly check-in. */
 const dayLabel = d => d === today() ? t('Heute') : d === addDays(today(), -1) ? t('Gestern') : d === addDays(today(), 1) ? t('Morgen') : fmtDate(d);
 const MACROS = [['p', 'Protein'], ['c', 'Kohlenhydrate'], ['f', 'Fett']];
-const entryLabel = e => e.quick ? t('Schnelleintrag') : tFood(e.label || r0(e.g) + ' g');
+// My share of a meal: cooked for several, the whole pot is logged and you eat a part. On each entry share (0–1) and
+// whole (grams of the whole amount); g stays what you ate, so every total, goal and chart simply counts your part.
+const isShared = e => e.share > 0 && e.share < 1;
+// the meal's share: 1 when nothing is shared, null when its entries differ (a food added later counts in full)
+const mealShare = es => { const s = es.map(e => isShared(e) ? e.share : 1); return s.every(x => Math.abs(x - s[0]) < 1e-6) ? s[0] ?? 1 : null; };
+function setShare(es, p) {
+  for (const e of es) { const w = e.whole ?? e.g; if (p >= 0.995) { e.g = w; delete e.share; delete e.whole; } else Object.assign(e, { whole: w, share: p, g: w * p }); }
+}
+const pctS = p => `${Math.round(p * 100)} %`;
+const entryLabel = e => {
+  const l = e.quick ? t('Schnelleintrag') : tFood(e.label || r0(e.whole ?? e.g) + ' g');
+  return isShared(e) ? (e.quick ? `${l} · ${pctS(e.share)}` : t('{p} von {x}', { p: pctS(e.share), x: l })) : l;
+};
 
 const MEAL_IC = { breakfast: 'sunrise', lunch: 'sun', dinner: 'moon', snacks: 'apple' };
 function renderDiary(v) {
@@ -83,7 +95,8 @@ const MEAL_SHARE = { breakfast: 0.25, lunch: 0.35, dinner: 0.3, snacks: 0.1 };
 function mealsHtml(d, es, goal) {
   return `<section class="card list days meals">${MEALS.map(([id, name]) => {
     const me = es.filter(e => e.meal === id), kc = me.reduce((a, e) => a + nutr(e.food, e.g).kcal, 0);
-    const sub = me.length ? [...new Set(me.map(e => e.food.name))].join(', ') : t('Noch leer'), target = Math.round(goal * MEAL_SHARE[id] / 10) * 10;
+    const sh = me.length ? mealShare(me) : 1;
+    const sub = me.length ? (sh !== 1 ? `${sh == null ? t('Anteile') : pctS(sh)} · ` : '') + [...new Set(me.map(e => e.food.name))].join(', ') : t('Noch leer'), target = Math.round(goal * MEAL_SHARE[id] / 10) * 10;
     return dayRow(`data-meal="${id}"`, t(name), sub, null, `data-add="${id}" aria-label="${t('{m} hinzufügen', { m: t(name) })}"`,
       `<span class="m-ring">${ksRing(kc, target, 44, 3)}<i>${I(MEAL_IC[id])}</i></span>`,
       `<span class="day-k"><b>${de(kc)}</b> / ${de(target)}</span>`);
@@ -306,6 +319,7 @@ function mealSheet(d, id) {
   const tt = Object.fromEntries(NKEYS.map(k => [k, 0]));
   for (const e of es) { const n = nutr(e.food, e.g); for (const k in tt) tt[k] += n[k]; }
   const kc = { p: tt.p * 4, c: tt.c * 4, f: tt.f * 9 }, tot = kc.p + kc.c + kc.f || 1, { mic, cover } = microTotals(es);
+  const share = mealShare(es), wholeK = es.reduce((a, e) => a + nutr(e.food, e.whole ?? e.g).kcal, 0);
   const pct = (v, goal) => goal ? `${r0(v / goal * 100)} %` : '–';
   const row = (l, v, ref, cls = '') => `<div class="row-item${cls}"><span class="grow">${l}</span><span class="row-val">${v}</span><span class="row-val">${ref}</span></div>`;
   const parts = e => { const ps = dishParts(e); return ps ? `<div class="parts">${ps.map(p => `<div class="part"><span class="grow">${esc(p.food.name)}</span><span class="sub">${de(p.g)} g</span><span class="part-k">${de(nutr(p.food, p.g).kcal)}</span></div>`).join('')}</div>` : ''; };
@@ -314,7 +328,8 @@ function mealSheet(d, id) {
     <div class="card meal-sum"><div class="ms-top"><div class="live-k"><b>${de(tt.kcal)}</b><span>kcal</span></div>
       <span class="sub">${t('{p} % deines Tagesziels', { p: g.kcal ? r0(tt.kcal / g.kcal * 100) : 0 })}</span></div>
       ${es.length ? `<div class="macrobar">${MACROS.map(([k]) => `<i style="width:${kc[k] / tot * 100}%;background:var(--${k})"></i>`).join('')}</div>` : ''}
-      <div class="ms-macros">${MACROS.map(([k, l]) => `<div><span class="ms-l"><i class="dot" style="background:var(--${k})"></i>${t(l)}</span><b>${de(tt[k], 1)} g</b><span class="sub">${es.length ? t('{p} % der kcal', { p: r0(kc[k] / tot * 100) }) : '–'}</span></div>`).join('')}</div></div>
+      <div class="ms-macros">${MACROS.map(([k, l]) => `<div><span class="ms-l"><i class="dot" style="background:var(--${k})"></i>${t(l)}</span><b>${de(tt[k], 1)} g</b><span class="sub">${es.length ? t('{p} % der kcal', { p: r0(kc[k] / tot * 100) }) : '–'}</span></div>`).join('')}</div>
+      ${es.length ? `<button class="ms-part" id="mvPart"><span class="grow">${t('Mein Anteil')}</span><span class="sub">${share === 1 ? t('Für mehrere gekocht?') : t('von {k} kcal', { k: de(wholeK) })}</span><b>${share == null ? t('gemischt') : pctS(share)}</b>${I('chevR', 'chev')}</button>` : ''}</div>
     <div class="sec"><h4>${t('Lebensmittel')}</h4>${es.length ? `<span>${t(es.length === 1 ? '1 Eintrag' : '{n} Einträge', { n: es.length })}</span>` : ''}</div>
     ${es.length ? `<div class="card list meal-list">${es.map(e => `<div class="m-entry">${entryRow(e)}${parts(e)}</div>`).join('')}</div>` : `<div class="card">${emptyState('utensils', t('Noch nichts eingetragen'))}</div>`}
     <div class="grid2 meal-acts"><button class="btn" id="mvAdd">${I('plus')}${t('Hinzufügen')}</button><button class="btn secondary" id="mvQuick">${I('zap')}${t('Schnelleintrag')}</button></div>
@@ -327,8 +342,41 @@ function mealSheet(d, id) {
     $('#mvAdd').onclick = () => { closeSheet(); go('library', { targetMeal: id, query: '', libFrom: 'meal' }); };
     $('#mvQuick').onclick = () => quickAddSheet(id, null, back);
     if (!es.length) return;
+    $('#mvPart').onclick = () => partSheet(d, id, back);
     $('#mvShare').onclick = () => shareMeal(d, id);
-    $('#mvDish').onclick = () => recipeSheet({ id: 'rec:' + uid(), name: mealName(id), portions: 1, items: es.map(e => ({ g: r1(e.g), food: { id: e.food.id, name: e.food.name, n: e.food.n } })) }, { fresh: true, back });
+    // a pot shared in equal parts (½, ⅓, ¼) becomes a dish of the whole pot with that many portions, else what you ate
+    const k = share && share < 1 ? Math.round(1 / share) : 1, pot = k > 1 && Math.abs(1 / share - k) < 0.05;
+    $('#mvDish').onclick = () => recipeSheet({ id: 'rec:' + uid(), name: mealName(id), portions: pot ? k : 1, items: es.map(e => ({ g: r1(pot ? e.whole ?? e.g : e.g), food: { id: e.food.id, name: e.food.name, n: e.food.n } })) }, { fresh: true, back });
+  });
+}
+// How much of the meal you ate: a slider with the usual parts, the calories of your part live. Applies to every entry
+// of the meal (also one added later), the whole amounts stay, so it can be changed any time.
+function partSheet(d, id, back) {
+  const es = (S.entries[d] || []).filter(e => e.meal === id), cur = mealShare(es);
+  const whole = es.reduce((a, e) => a + nutr(e.food, e.whole ?? e.g).kcal, 0);
+  let p = cur ?? es.find(isShared).share;
+  const PRE = [[1 / 4, '¼'], [1 / 3, '⅓'], [1 / 2, '½'], [0.6, '60 %'], [3 / 4, '¾'], [1, '100 %']];
+  openSheet(`${sheetHead(t('Mein Anteil'), t('Für mehrere gekocht? Trag alles ein, was im Topf ist – hier sagst du, wie viel davon du gegessen hast.'), backBtn(back))}
+    <div class="live part-live"><div class="live-k"><b id="ptK"></b><span>kcal</span></div><span class="sub">${t('von {k} kcal', { k: de(whole) })}</span></div>
+    <div class="range-l"><span>${t('Dein Anteil')}</span><b id="ptL"></b></div>
+    <input type="range" id="ptR" min="5" max="100" step="1" aria-label="${t('Dein Anteil')}">
+    <div class="chips presets part-chips">${PRE.map(([x, l], i) => `<button class="chip" data-pi="${i}">${l}</button>`).join('')}</div>
+    ${cur == null ? `<p class="hint flush part-mixed">${t('Später hinzugefügte Einträge zählen noch voll – das hier gilt für alle.')}</p>` : ''}
+    <button class="btn block" id="ptOk">${t('Speichern')}</button>`, sh => {
+    const draw = () => {
+      $('#ptK').textContent = de(whole * p); $('#ptL').textContent = pctS(p); $('#ptR').value = Math.round(p * 100);
+      $$('[data-pi]', sh).forEach(b => b.classList.toggle('on', Math.abs(PRE[+b.dataset.pi][0] - p) < 0.004));
+    };
+    draw();
+    $('#ptR').oninput = e => { p = +e.target.value / 100; draw(); };
+    $$('[data-pi]', sh).forEach(b => b.onclick = () => { p = PRE[+b.dataset.pi][0]; draw(); });
+    bindBack(sh, back);
+    $('#ptOk').onclick = () => {
+      const was = es.map(e => [e, e.g, e.share, e.whole]);
+      setShare(es, p); save(); rerender(); back();
+      const undo = () => { for (const [e, g, s, w] of was) { e.g = g; if (s == null) { delete e.share; delete e.whole; } else Object.assign(e, { share: s, whole: w }); } save(); rerender(); if ($('#mealView')) back(); };
+      undoable(p >= 0.995 ? t('Ganze Mahlzeit gezählt') : t('Dein Anteil {p} · {k} kcal', { p: pctS(p), k: de(whole * p) }), undo);
+    };
   });
 }
 // Micronutrients of some entries, summed – only products that carry them count.

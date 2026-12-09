@@ -308,6 +308,17 @@ function gxLevel(id, e1, bw, sex = 'm') {
   for (let i = 0; i < 4; i++) if (x < st[i + 1]) return i + (x - st[i]) / (st[i + 1] - st[i]);
   return 4;
 }
+// Where a 1RM stands among people who lift (percentile, 0–100): the five steps of the strength standards are the
+// 5th, 20th, 50th, 80th and 95th percentile of lifters of that sex (the convention of the common standards); linear in
+// between, below beginner down to 0, beyond elite slowly up to 99.5.
+const GX_PCT = [5, 20, 50, 80, 95];
+function gxPercentile(id, e1, bw, sex = 'm') {
+  const st = GX_STD[sex === 'f' ? 'f' : 'm'][id]; if (!st || !(e1 > 0) || !(bw > 0)) return null;
+  const x = e1 / bw; if (x <= st[0]) return Math.max(0.5, x / st[0] * GX_PCT[0]);
+  for (let i = 0; i < 4; i++) if (x < st[i + 1]) return GX_PCT[i] + (x - st[i]) / (st[i + 1] - st[i]) * (GX_PCT[i + 1] - GX_PCT[i]);
+  return 95 + 4.5 * (1 - Math.exp(-(x - st[4]) / (st[4] - st[3])));
+}
+const gxTop = p => Math.max(1, Math.round(100 - p));
 // Fat-free mass index that usually goes with a strength level (natural lifters): from untrained to close to the
 // natural limit. Men 18 → 24, women 14.5 → 19.5.
 const gxFfmiFor = (lv, sex) => sex === 'f' ? 14.5 + lv * 1.25 : 18 + lv * 1.5;

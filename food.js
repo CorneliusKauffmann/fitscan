@@ -96,10 +96,12 @@ function fillLibList() {
       const kc = y.reduce((a, e) => a + nutr(e.food, e.g).kcal, 0);
       html += cap(t('Das Gleiche wie gestern?')) + `<div class="card list"><div class="row-item food" id="lYest">${foodIcon(y[0].food)}<div class="grow"><div class="nm">${esc(names)}</div><div class="sub"><b class="kc">${de(kc)} kcal</b> · ${t(y.length === 1 ? '1 Eintrag' : '{n} Einträge', { n: y.length })}</div></div><button class="add-btn" aria-label="${t('Wie gestern')}">${I('plus')}</button></div></div>`;
     }
-    html += S.recents.length ? (y.length ? cap(t('Kürzlich')) : '') + card(S.recents) : emptyState('clock', t('Hier erscheinen zuletzt eingetragene Lebensmittel.'));
+    // Only what was eaten at this meal; a meal never logged before shows the recent foods of all meals instead.
+    const mr = mealRecents(meal), list = mr.length ? mr : S.recents;
+    html += list.length ? (y.length || !mr.length ? cap(t(mr.length ? 'Kürzlich' : 'Zuletzt bei allen Mahlzeiten')) : '') + card(list) : emptyState('clock', t('Hier erscheinen zuletzt eingetragene Lebensmittel.'));
     el.innerHTML = html;
     if (y.length) $('#lYest').onclick = () => copyEntries(y, ui.date);
-    return bindList(el, S.recents);
+    return bindList(el, list);
   }
   if (ui.libTab === 'fav') {
     const list = Object.values(S.favorites);
@@ -119,7 +121,18 @@ function fillLibList() {
 const scannedFoods = () => dedupe(S.scanHistory.map(h => Object.values(S.foods).find(f => f.code === h.code) || S.products[h.code]).filter(Boolean));
 const mineGroups = () => [['Gerichte', Object.values(S.recipes).map(recipeFood)], ['Eigene Lebensmittel', Object.values(S.foods)], ['Gescannt', scannedFoods()]];
 // What the open tab holds – searched first, so typing narrows your own list before the whole library.
-const tabFoods = () => ui.libTab === 'fav' ? Object.values(S.favorites) : ui.libTab === 'mine' ? dedupe(mineGroups().flatMap(g => g[1])) : S.recents;
+const tabFoods = () => ui.libTab === 'fav' ? Object.values(S.favorites) : ui.libTab === 'mine' ? dedupe(mineGroups().flatMap(g => g[1])) : dedupe([...mealRecents(ui.targetMeal || mealDefault()), ...S.recents]);
+// The foods last logged at one meal, newest first, from the diary (each food once, quick entries left out).
+function mealRecents(meal, max = 40) {
+  const out = [], seen = new Set();
+  for (const d of Object.keys(S.entries).sort().reverse()) {
+    for (const e of (S.entries[d] || []).slice().reverse()) {
+      const f = e.food; if (e.meal !== meal || !f?.n || f.src === 'quick' || seen.has(f.id)) continue;
+      seen.add(f.id); out.push(f); if (out.length >= max) return out;
+    }
+  }
+  return out;
+}
 function doSearch(now) {
   const q = ui.query.trim(), el = $('#lList'); if (!el) return;
   clearTimeout(searchTimer); searchCtl?.abort();
@@ -327,7 +340,8 @@ function mealBar() {
     <button class="btn sm" id="mbDone">${t('Fertig')}</button>`;
   document.body.classList.add('has-bar');
   $('#mbOpen').onclick = () => mealSheet(d, meal);
-  $('#mbDone').onclick = () => { const back = ui.libFrom === 'meal'; ui.targetMeal = null; ui.libFrom = null; go('diary', { date: d }); if (back) mealSheet(d, meal); };
+  // "Fertig" always ends at the diary with the day's totals – also when the search was opened from a meal's sheet
+  $('#mbDone').onclick = () => { ui.targetMeal = null; ui.libFrom = null; go('diary', { date: d }); };
 }
 
 // ---------- Multi-select ----------
@@ -433,8 +447,10 @@ function foodSheet(food, { entry = null, date = ui.date, back = null } = {}) {
   if (food.piece?.g) units.push(['pc', t('Stück'), food.piece.g]);
   if (/Getränke/.test(food.cat || '')) units.push(['ml', 'ml', 1]);
   // A new entry always starts in grams (prefilled with the serving's weight); portions and pieces stay selectable.
-  let unit = entry ? (entry.unit || 'g') : 'g', qty = entry ? (entry.qty ?? entry.g) : r0(food.serving?.g || 100);
-  if (!units.some(u => u[0] === unit)) { unit = 'g'; qty = entry ? entry.g : 100; }
+  // an entry of a shared meal (my share) shows the whole amount in the pot; your part is the line below
+  let unit = entry ? (entry.unit || 'g') : 'g', qty = entry ? (entry.qty ?? entry.whole ?? entry.g) : r0(food.serving?.g || 100);
+  if (!units.some(u => u[0] === unit)) { unit = 'g'; qty = entry ? entry.whole ?? entry.g : 100; }
+  const part = entry && isShared(entry) ? entry.share : 0;
   let meal = entry ? entry.meal : (ui.targetMeal || mealDefault());
   // quick picks: as last time, then the typical amounts of this food (1 TL, aufs Brot, 1 EL … each with its weight)
   const presets = [], gu = isDrinkFood(food) && units.some(u => u[0] === 'ml') ? 'ml' : 'g';
@@ -454,6 +470,7 @@ function foodSheet(food, { entry = null, date = ui.date, back = null } = {}) {
       <button class="close" id="fsFav" aria-label="${t('Favorit')}">${I('star', S.favorites[food.id] ? 'fill' : '')}</button><button class="close" data-close aria-label="${t('Schließen')}">${I('x')}</button></header>
     ${doubts.length ? `<div class="doubt"><span class="bs-emo">⚠️</span><div class="grow"><b>${t('Werte bitte mit der Packung vergleichen')}</b><span>${doubts.map(d => t(DOUBT[d])).join(' ')}</span></div><button class="btn sm" id="fsFix2">${t('Korrigieren')}</button></div>` : ''}
     <div class="live" id="fsLive"></div>
+    ${part ? `<p class="hint flush fs-part" id="fsPart"></p>` : ''}
     <div class="amount"><input class="input qty" id="fsQty" type="text" inputmode="decimal" autocomplete="off" value="${inputNum(qty)}" aria-label="${t('Menge')}">
       <select class="input" id="fsUnit" aria-label="${t('Einheit')}">${units.map(u => `<option value="${u[0]}" ${u[0] === unit ? 'selected' : ''}>${esc(u[1])}${u[0] === 'serv' || u[0] === 'pc' ? ` (${de(u[2])} g)` : ''}</option>`).join('')}</select></div>
     <div class="chips presets">${presets.map((p, i) => `<button class="chip${p.named ? ' pchip' : ''}" data-pi="${i}">${esc(p.l)}${p.amt ? `<span>${de(p.qty)} ${p.unit}</span>` : ''}</button>`).join('')}</div>
@@ -472,7 +489,8 @@ function foodSheet(food, { entry = null, date = ui.date, back = null } = {}) {
     const qi = $('#fsQty'), ui2 = $('#fsUnit');
     const grams = () => num(qi.value, 0, 1e4) * units.find(x => x[0] === ui2.value)[2];
     const live = () => { const n = nutr(food, grams());
-      $('#fsLive').innerHTML = `<div class="live-k"><b>${de(n.kcal)}</b><span>kcal</span></div><div class="live-m">${MACROS.map(([k, l]) => `<span><i class="dot" style="background:var(--${k})"></i>${t(l)} <b>${de(n[k], 1)} g</b></span>`).join('')}</div>`; };
+      $('#fsLive').innerHTML = `<div class="live-k"><b>${de(n.kcal)}</b><span>kcal</span></div><div class="live-m">${MACROS.map(([k, l]) => `<span><i class="dot" style="background:var(--${k})"></i>${t(l)} <b>${de(n[k], 1)} g</b></span>`).join('')}</div>`;
+      if (part) $('#fsPart').textContent = t('Im Topf · dein Anteil {p}: {g} g, {k} kcal', { p: pctS(part), g: de(grams() * part), k: de(n.kcal * part) }); };
     qi.oninput = live;
     qi.onkeydown = e => { if (e.key === 'Enter') $('#fsSave').click(); };
     qi.onfocus = () => qi.select();   // typing replaces the prefilled amount
@@ -492,7 +510,7 @@ function foodSheet(food, { entry = null, date = ui.date, back = null } = {}) {
       // a typical amount keeps its name in the diary: "1 EL (12 g)"
       const label = pick && pick.unit === u[0] && pick.qty === q ? (pick.amt ? `${pick.l} (${de(q)} ${u[0]})` : pick.l)
         : u[0] === 'g' ? `${de(q)} g` : u[0] === 'ml' ? `${de(q)} ml` : `${de(q, q % 1 ? 1 : 0)} × ${u[0] === 'serv' ? food.serving.label || 'Portion' : 'Stück'}`;
-      if (entry) { Object.assign(entry, { g, label, meal, unit: u[0], qty: q }); save(); rerender(); back ? back() : closeSheet(); return toast(t('Gespeichert')); }
+      if (entry) { Object.assign(entry, { g: part ? g * part : g, label, meal, unit: u[0], qty: q }); if (part) entry.whole = g; save(); rerender(); back ? back() : closeSheet(); return toast(t('Gespeichert')); }
       const e = addEntry(food, g, label, meal, date, { unit: u[0], qty: q });
       closeSheet(); go('library', { targetMeal: meal, date, query: '' });
       undoable(t('{name} hinzugefügt', { name: food.name }), () => deleteSilently(date, e));

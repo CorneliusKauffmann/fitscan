@@ -351,6 +351,16 @@ input[type=range] { width: 100%; accent-color: var(--acc); margin: 0; }
 .part .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .part::before { content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--mut2); transform: translateY(-2px); }
 .part-k { width: 44px; text-align: right; font-variant-numeric: tabular-nums; color: var(--txt); }
+/* my share of the meal: a slim row at the foot of the summary */
+.ms-part { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 14px; padding: 12px 0 0; border: 0; border-top: .5px solid var(--sep); background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.ms-part .grow { font-size: 15px; font-weight: 600; }
+.ms-part .sub { font-size: 13.5px; }
+.ms-part b { font-size: 15px; font-weight: 700; color: var(--acc); font-variant-numeric: tabular-nums; }
+.part-live .sub { font-size: 14px; }
+.part-chips { margin-top: 14px; }
+.part-chips .chip { flex: 1; min-width: 48px; padding: 0 10px; }
+.part-mixed { margin-bottom: 14px; }
+.fs-part { margin: -6px 4px 12px; }
 .meal-acts { margin-top: 4px; }
 .meal-acts .btn { height: 48px; padding: 0 12px; }
 .sheet .meal-list .empty, .sheet .card > .empty { padding: 28px 20px; }
@@ -976,6 +986,7 @@ a.btn { text-decoration: none; }
 .bf-xk .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .bf-xk b { font-size: 14.5px; font-weight: 650; }
 .bf-xk .grow span { font-size: 13.5px; line-height: 1.4; color: var(--mut); }
+.bf-xk details.explain { margin-top: 6px; }
 
 /* profile: your data – the backup with its state, moving over from another app as a tile */
 .bk-top { display: flex; align-items: center; gap: 14px; }
@@ -1623,6 +1634,8 @@ body:has(#addMenu) .gx-resume { display: none; }
 .gs-ms-v b { font-size: 15px; font-weight: 750; color: var(--good); white-space: nowrap; }
 .gs-ms-v em { font-style: normal; font-size: 11.5px; font-weight: 600; color: var(--mut); white-space: nowrap; }
 .gs-ms .pill { flex: none; }
+.gs-rk .gs-ms-bar i { background: linear-gradient(90deg, var(--acc2), var(--p)); }
+.gs-rk .gs-ms-v b { color: var(--p); }
 /* effort: three bars like a signal, filled by level */
 .gx-eff { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 7px; border-radius: 11px; font-size: 11.5px; font-weight: 700; white-space: nowrap; vertical-align: 1px; flex: none;
   --ec: var(--mut); color: var(--ec); background: color-mix(in srgb, var(--ec) 13%, transparent); }

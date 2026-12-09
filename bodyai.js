@@ -6,8 +6,10 @@
    flanks, back and arms are.
    How:
    1. Privacy first, on the phone. Each photo of the scan becomes an anonymous picture before anything leaves:
-      everything above the neck removed, the background beyond a narrow margin around the body replaced by flat grey
-      (MediaPipe's person mask and joints, grown so the cut never runs through the body), an opaque bar
+      everything above the neck removed, the background replaced by flat grey right up to the body (a small matting
+      network, MODNet, draws the outline; MediaPipe's person mask, its joints and the body's own colours check it and
+      take off what is not body, the outline is rounded off where something was cut away: cutout; without the network
+      the colours next to each edge pixel decide alone), an opaque bar
       over groin and buttocks (on request also the chest), cut to the body, at most 1024 px, re-encoded as JPEG (no
       location, no device data). The person sees exactly these pictures and sends them with one tap; FitScan keeps none.
    2. The model gets the pictures plus sex, age, height and weight – not the camera's result, so its view stays its own
@@ -119,8 +121,8 @@ const BA = (() => {
   // as a muscular limb, so a limb the mask missed is still whole; they fade out right at their edge. The real outline
   // therefore stands against a narrow strip of the real wall, whatever the mask got wrong – a few centimetres of wall,
   // not the room. Returns { a: what stays, 0…1 with a soft edge, body: the mask itself, 0…1 }, both at picture size.
-  function region(P, mask, mw, mh, W, H, torso) {
-    const N = W * H, body = new Float32Array(N), keep = new Float32Array(N), caps = new Uint8Array(N);
+  function region(P, mask, mw, mh, W, H, torso, src, matte) {
+    const N = W * H, body = new Float32Array(N), keep = new Float32Array(N), caps = new Uint8Array(N), cores = new Uint8Array(N);
     if (mw === W && mh === H) for (let i = 0; i < N; i++) body[i] = mask[i] / 255;
     else {
       const sx = (mw - 1) / Math.max(1, W - 1), sy = (mh - 1) / Math.max(1, H - 1);
@@ -142,7 +144,7 @@ const BA = (() => {
       const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1, r2 = r * r;
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         const t = Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / L2)), ex = a.x + t * dx - x, ey = a.y + t * dy - y;
-        if (ex * ex + ey * ey <= r2) caps[y * W + x] = 1;
+        const e2 = ex * ex + ey * ey; if (e2 <= r2) { caps[y * W + x] = 1; if (e2 <= 0.36 * r2) cores[y * W + x] = 1; }
       }
     };
     // torso length ~ 50 cm: upper arm 0.12 (6 cm: a strong arm with its deltoid), forearm 0.09, thigh 0.17
@@ -151,7 +153,215 @@ const BA = (() => {
     const dm = Math.max(3, 0.022 * torso), fade = Math.max(4, 0.03 * torso), dB = edt(keep, W, H), dC = edt(caps, W, H);
     const ramp = d => { const q = Math.min(1, Math.max(0, 1 - d / fade)); return q * q * (3 - 2 * q); };
     for (let i = 0; i < N; i++) keep[i] = Math.max(ramp(Math.sqrt(dB[i]) - dm), ramp(Math.sqrt(dC[i])));
-    return { a: keep, body };
+    if (!src) return { a: keep, body };
+    const c = cutout(src, W, H, keep, body, caps, torso, matte, cores);
+    return c.a ? { a: c.a, fgc: c.fgc, body, nn: true } : { a: c, body };
+  }
+  // fitscan-v50: the margin above (body, a few cm of wall, then grey) is only where the body can be. Inside it every
+  // pixel is decided on its own: does its colour look like the skin or clothes right next to it, or like the wall right
+  // next to it? The local colour models come from what is certain – deep inside the mask is body, beyond the margin is
+  // room – gathered in windows around each pixel (box filters, so the cost does not grow with the window), at two
+  // sizes so a pixel far from either still finds both. The mask's own value counts as a prior: where the colours are
+  // alike (beige tiles, tanned skin) the mask decides, where they differ the colour does, so an arm the mask missed is
+  // still kept and the wall between arm and torso goes; inside the joints' capsules unclear colour stays body. Then: drop wall islands that look like skin (only what hangs on
+  // the certain body stays), fill small holes in the body (navel, shadows), never cut into the certain body, and a
+  // one-pixel soft edge. The wall that stays is a hairline, not a strip.
+  function cutout(src, W, H, reach, body, caps, torso, matte, cores) {
+    const N = W * H, tmp = new Float32Array(N), C = [new Float32Array(N), new Float32Array(N), new Float32Array(N)], sq = new Float32Array(N);
+    // colour features: brightness at half weight (shadows on skin change it), and the two hue axes red−green, green−blue
+    // (they tell tanned skin from beige tiles); 0…1 scale
+    for (let i = 0, j = 0; i < N; i++, j += 4) {
+      const r = src[j] / 255, g = src[j + 1] / 255, b = src[j + 2] / 255, f0 = (r + g + b) / 6, f1 = r - g, f2 = g - b;
+      C[0][i] = f0; C[1][i] = f1; C[2][i] = f2; sq[i] = f0 * f0 + f1 * f1 + f2 * f2;
+    }
+    // certain body: the mask sure and at least ~1 cm inside its edge; certain room: beyond the margin
+    const outM = new Uint8Array(N); for (let i = 0; i < N; i++) outM[i] = body[i] < 0.5 ? 1 : 0;
+    const dIn = edt(outM, W, H), e2 = Math.max(2, 0.02 * torso) ** 2;
+    const fg = new Float32Array(N), bg = new Float32Array(N);
+    let nF = 0, nM = 0;
+    for (let i = 0; i < N; i++) { fg[i] = body[i] > 0.85 && dIn[i] > e2 ? 1 : 0; bg[i] = reach[i] <= 0.001 ? 1 : 0; nF += fg[i]; nM += body[i] > 0.5; }
+    // too little certain body to learn from: the margin as before
+    if (nF < 0.2 * nM || nF < 500) return reach;
+    // weighted colour moments of each class in a window: count, mean colour, mean squared length
+    const moments = (w, r) => {
+      const n = boxMean(w, W, H, r, new Float32Array(N), tmp), m = [0, 1, 2].map(c => { const x = new Float32Array(N); for (let i = 0; i < N; i++) x[i] = w[i] * C[c][i]; return boxMean(x, W, H, r, x, tmp); });
+      const s = new Float32Array(N); for (let i = 0; i < N; i++) s[i] = w[i] * sq[i]; boxMean(s, W, H, r, s, tmp);
+      return { n, m, s };
+    };
+    const r1 = Math.max(4, Math.round(0.1 * torso)), r2 = Math.max(8, Math.round(0.3 * torso));
+    const F1 = moments(fg, r1), F2 = moments(fg, r2), B1 = moments(bg, r1), B2 = moments(bg, r2);
+    const p = new Float32Array(N), v0 = 0.015 ** 2, lg = x => Math.log(x / (1 - x));
+    // a colour's distance to a class: Gaussian with the window's mean and spread (the near window weighs 4× the far one)
+    const dist = (A1, A2, i) => {
+      const n = 4 * A1.n[i] + A2.n[i]; if (n < 1e-4) return null;
+      let d = 0, mm = 0;
+      for (let c = 0; c < 3; c++) { const mu = (4 * A1.m[c][i] + A2.m[c][i]) / n; d += (C[c][i] - mu) ** 2; mm += mu * mu; }
+      const v = Math.max(0, ((4 * A1.s[i] + A2.s[i]) / n - mm) / 3) + v0;
+      return d / v / 2 + 1.5 * Math.log(v);
+    };
+    if (matte) { const r = fromMatte(); if (r) return r; }
+    for (let i = 0; i < N; i++) {
+      if (reach[i] <= 0.001) { p[i] = 0; continue; }
+      if (fg[i]) { p[i] = 1; continue; }
+      const dF = dist(F1, F2, i), dB = dist(B1, B2, i);
+      const col = dF == null || dB == null ? 0 : Math.max(-6, Math.min(6, 0.5 * (dB - dF)));
+      // inside a limb's capsule the mask may not speak against the body (it often misses the outer arm): unclear colour keeps
+      const ml = 0.8 * lg(Math.min(0.98, Math.max(0.02, body[i]))), z = col + (caps[i] ? Math.max(0, ml) : ml);
+      p[i] = 1 / (1 + Math.exp(-z));
+    }
+    // The neural matte (MODNet, see matte below): its soft edge is the body's edge. Two checks on it: only where the body
+    // can be at all (the margin above), and where it keeps clearly more than MediaPipe's mask (more than ~6 mm beyond),
+    // only what looks like the body next to it – a bag or a towel hanging at the shoulder is not skin. Then the edge
+    // pixels, part body and part wall, get the wall's share taken out of their colour, so no light seam stays around
+    // the body. Returns null if the matte and the mask disagree too much (then the colour cut-out decides).
+    function fromMatte() {
+      const onM = new Uint8Array(N); for (let i = 0; i < N; i++) onM[i] = body[i] > 0.5 ? 1 : 0;
+      const dOut = edt(onM, W, H), far2 = Math.max(2, 0.012 * torso) ** 2, like = new Float32Array(N).fill(1);
+      // the colours this body has: a histogram (brightness × two hue axes) of the deep inside, ≥ ~1.5 cm from the mask's
+      // edge, so a thing at the edge barely counts. Near the edge (not deep, not in a limb's core) a colour that hardly
+      // occurs inside is not body: the bag at the shoulder both MediaPipe and MODNet took for the person.
+      const deep2 = Math.max(4, 0.03 * torso) ** 2, NB = [12, 16, 16], hist = new Float32Array(NB[0] * NB[1] * NB[2]);
+      const q = (v, lo, hi, n) => Math.min(n - 1, Math.max(0, Math.floor((v - lo) / (hi - lo) * n)));
+      const bin = i => (q(C[0][i], 0, 0.5, NB[0]) * NB[1] + q(C[1][i], -0.3, 0.5, NB[1])) * NB[2] + q(C[2][i], -0.3, 0.5, NB[2]);
+      let nDeep = 0; for (let i = 0; i < N; i++) if (body[i] > 0.85 && dIn[i] > deep2) { hist[bin(i)]++; nDeep++; }
+      const near = new Float32Array(hist.length);   // share of the inside within one bin in every direction
+      for (let a0 = 0; a0 < NB[0]; a0++) for (let b0 = 0; b0 < NB[1]; b0++) for (let c0 = 0; c0 < NB[2]; c0++) {
+        let t = 0;
+        for (let da = -1; da <= 1; da++) for (let db = -1; db <= 1; db++) for (let dc = -1; dc <= 1; dc++) {
+          const a1 = a0 + da, b1 = b0 + db, c1 = c0 + dc;
+          if (a1 >= 0 && a1 < NB[0] && b1 >= 0 && b1 < NB[1] && c1 >= 0 && c1 < NB[2]) t += hist[(a1 * NB[1] + b1) * NB[2] + c1];
+        }
+        near[(a0 * NB[1] + b0) * NB[2] + c0] = t / Math.max(1, nDeep);
+      }
+      // solid: the matte sure (≥ 0.9) and at least 3 px inside its edge
+      const solid = new Float32Array(N); for (let i = 0; i < N; i++) solid[i] = matte[i] >= 0.5 ? 1 : 0;
+      boxMean(solid, W, H, 3, solid, tmp); for (let i = 0; i < N; i++) solid[i] = solid[i] > 0.999 && matte[i] >= 0.9 ? 1 : 0;
+      for (let i = 0; i < N; i++) {
+        // only the matte's solid pixels are judged: its soft edge mixes skin and wall colours and would always look
+        // foreign; it goes with what it hangs on (the growing below)
+        if (!solid[i] || cores[i] || (body[i] > 0.85 && dIn[i] > deep2)) continue;
+        // 0 below 0.05 % of the inside, full above 0.3 %
+        like[i] = Math.min(1, Math.max(0, (near[bin(i)] - 0.0005) / 0.0025));
+        // beyond MediaPipe's mask (more than ~6 mm): also like the body right here (the near window) and not more like
+        // the room. Inside the mask this stricter test would eat shaded skin at a narrow arm, so it stays out there.
+        if (dOut[i] <= far2) continue;
+        const n = 4 * F1.n[i] + F2.n[i]; if (n < 1e-4) { like[i] = 0; continue; }
+        let d = 0, mm = 0;
+        for (let c = 0; c < 3; c++) { const mu = (4 * F1.m[c][i] + F2.m[c][i]) / n; d += (C[c][i] - mu) ** 2; mm += mu * mu; }
+        const v = Math.max(0, ((4 * F1.s[i] + F2.s[i]) / n - mm) / 3) + v0, m2 = d / v;
+        like[i] = Math.min(like[i], Math.max(0, (20 - m2) / 8));
+        const dF = dist(F1, F2, i), dB = dist(B1, B2, i);
+        if (dF != null && dB != null && dB < dF - 2) like[i] = 0;
+      }
+      // out is out: a clear decision; a few stray pixels (fewer than 20 together) are not a thing
+      const rem = new Uint8Array(N); for (let i = 0; i < N; i++) rem[i] = like[i] < 0.5 ? 1 : 0;
+      const out = new Uint8Array(N), list = new Int32Array(N), nb = (i, x) => [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i >= W ? i - W : -1, i < N - W ? i + W : -1];
+      let n = 0;
+      for (let i0 = 0; i0 < N; i0++) {
+        if (rem[i0] !== 1) continue;
+        const s0 = n; rem[i0] = 2; list[n++] = i0;
+        for (let k = s0; k < n; k++) { const i = list[k]; for (const j of nb(i, i % W)) if (j >= 0 && rem[j] === 1) { rem[j] = 2; list[n++] = j; } }
+        if (n - s0 < 20) n = s0; else for (let k = s0; k < n; k++) out[list[k]] = 1;
+      }
+      // what is a thing grows into every touching pixel of a colour the body does not have (its soft rim, the part of
+      // it that overlaps the edge), then by 2.5 px all round for the mixed seam; a one-pixel soft edge at the end
+      const foreign = i => matte[i] >= 0.05 && !cores[i] && !(body[i] > 0.85 && dIn[i] > deep2) && near[bin(i)] < 0.0015;
+      for (let k = 0; k < n; k++) { const i = list[k]; for (const j of nb(i, i % W)) if (j >= 0 && !out[j] && foreign(j)) { out[j] = 1; list[n++] = j; } }
+      const dR = edt(out, W, H);
+      for (let i = 0; i < N; i++) like[i] = dR[i] <= 6.25 ? 0 : 1;
+      boxMean(like, W, H, 1, like, tmp);
+      const a = new Float32Array(N); let nA = 0, both = 0;
+      // a faint haze of the matte over the wall (below ~8 %) goes, the soft edge stays soft
+      const firm = x => { const t = Math.min(1, Math.max(0, (x - 0.08) / 0.84)); return t * t * (3 - 2 * t); };
+      for (let i = 0; i < N; i++) a[i] = firm(matte[i]) * (reach[i] > 0.001 ? 1 : 0) * like[i];
+      // nothing on a body's outline is thinner than a few millimetres (a finger is ~1.5 cm): thin threads that stick out
+      // – a strap, a cable, a towel's edge – go (an opening: shrink by ro, grow back by ro, then keep the soft edge
+      // within ro of what is left)
+      const ro = Math.max(2, Math.round(0.008 * torso)), inA = new Uint8Array(N); for (let i = 0; i < N; i++) inA[i] = a[i] > 0.5 ? 0 : 1;
+      const dI = edt(inA, W, H), core = new Uint8Array(N); for (let i = 0; i < N; i++) core[i] = dI[i] > ro * ro ? 1 : 0;
+      const dO = edt(core, W, H), opened = new Float32Array(N); for (let i = 0; i < N; i++) opened[i] = dO[i] <= (2 * ro) ** 2 ? 1 : 0;
+      boxMean(opened, W, H, 1, opened, tmp);
+      for (let i = 0; i < N; i++) { a[i] *= opened[i]; if (a[i] > 0.5) { nA++; if (body[i] > 0.5) both++; } }
+      // the matte must cover most of the mask and not much else
+      if (nA < 0.8 * nM || both < 0.85 * nM || nA > 1.35 * nM) return null;
+      // where a thing was taken off, the outline is what the cut left: a notch where it met the body, a lump of the
+      // thing in the body's colour (the bag's pale lining behind the shoulder). A body is round there: right at the
+      // cut, open with a disc of R (~1.5 cm) – off goes every lump the disc does not fit in, a round shoulder stays –
+      // only taking away (the matte's own soft edge stays where nothing changes). Full within ~1.5 cm of the cut,
+      // gone by ~2.5 cm: a finger further off is safe.
+      if (n) {
+        const R = Math.max(3, Math.round(0.03 * torso)), R2 = (R + 0.5) ** 2, Z0 = 0.03 * torso, Z1 = 0.05 * torso, s = new Uint8Array(N);
+        for (let i = 0; i < N; i++) s[i] = a[i] > 0.5 ? 0 : 1;                                   // the room
+        const dRoom = edt(s, W, H); for (let i = 0; i < N; i++) s[i] = dRoom[i] > R2 ? 1 : 0;    // the body shrunk by R
+        const dCore = edt(s, W, H), sm = new Float32Array(N);
+        for (let i = 0; i < N; i++) sm[i] = dCore[i] <= (R + 1.5) ** 2 ? 1 : 0;                  // grown back, 1 px more
+        boxMean(sm, W, H, 1, sm, tmp);
+        const wz = new Float32Array(N);
+        for (let i = 0; i < N; i++) {
+          const w = wz[i] = Math.min(1, Math.max(0, (Z1 - Math.sqrt(dR[i])) / (Z1 - Z0)));
+          if (w) a[i] = Math.min(a[i], 1 - w * (1 - sm[i]));
+        }
+        // then the outline smoothed there (blurred twice, cut again at half with a soft edge): the notch the cut left
+        // fills, a pixel step rounds off; never onto the thing itself
+        const rb = Math.max(2, Math.round(0.01 * torso)), b = new Float32Array(N); b.set(a);
+        boxMean(b, W, H, rb, b, tmp); boxMean(b, W, H, rb, b, tmp);
+        for (let i = 0; i < N; i++) {
+          if (!wz[i] || out[i]) continue;
+          const v = Math.min(1, Math.max(0, (b[i] - 0.5) * 2.5 + 0.5));
+          a[i] = wz[i] * v + (1 - wz[i]) * a[i];
+        }
+      }
+      // the edge's colour is the body's own, carried out from a little inside (a normalised average of the sure body
+      // ≥ 2 px in from its edge): the soft edge then fades skin into the grey – never into the room's colour, so no
+      // dark seam where a black strap ran behind the shoulder, no tile tint; and what the smoothing filled gets it too.
+      const kw = new Float32Array(N); { const s = new Uint8Array(N); for (let i = 0; i < N; i++) s[i] = a[i] >= 0.98 ? 0 : 1;
+        const d = edt(s, W, H); for (let i = 0; i < N; i++) kw[i] = d[i] > 4 ? 1 : 0; }
+      const carry = r => { const w = boxMean(kw, W, H, r, new Float32Array(N), tmp);
+        return { w, ch: [0, 1, 2].map(c => { const x = new Float32Array(N); for (let i = 0; i < N; i++) x[i] = kw[i] * src[i * 4 + c]; return boxMean(x, W, H, r, x, tmp); }) }; };
+      const e1 = carry(3), e2 = carry(8), fgc = new Uint8ClampedArray(src.length);
+      fgc.set(src);
+      for (let i = 0; i < N; i++) {
+        if (a[i] <= 0.004 || a[i] >= 0.98) continue;
+        const e = e1.w[i] > 0.02 ? e1 : e2;
+        if (e.w[i] < 1e-3) continue;
+        for (let c = 0; c < 3; c++) fgc[i * 4 + c] = e.ch[c][i] / e.w[i];
+      }
+      return { a, fgc };
+    }
+    // a little smoothing against single noisy pixels, then the decision
+    boxMean(p, W, H, 1, p, tmp);
+    const on = new Uint8Array(N); for (let i = 0; i < N; i++) on[i] = fg[i] || p[i] > 0.45 ? 1 : 0;
+    // keep only what is connected to the certain body; fill holes smaller than a few cm across
+    // flood fill of one region of equal `on`; the pixels it reached are seen[0…count), open: it touches the room or the
+    // picture's edge
+    const seen = new Uint8Array(N), list = new Int32Array(N);
+    const flood = seed => {
+      const want = on[seed]; let n = 0, k = 0, open = false; list[n++] = seed; seen[seed] = 1;
+      while (k < n) {
+        const i = list[k++], x = i % W;
+        if (bg[i] || x === 0 || x === W - 1 || i < W || i >= N - W) open = true;
+        if (x > 0 && !seen[i - 1] && on[i - 1] === want) { seen[i - 1] = 1; list[n++] = i - 1; }
+        if (x < W - 1 && !seen[i + 1] && on[i + 1] === want) { seen[i + 1] = 1; list[n++] = i + 1; }
+        if (i >= W && !seen[i - W] && on[i - W] === want) { seen[i - W] = 1; list[n++] = i - W; }
+        if (i < N - W && !seen[i + W] && on[i + W] === want) { seen[i + W] = 1; list[n++] = i + W; }
+      }
+      return { n, open };
+    };
+    // the body: every part that touches the certain body
+    const keepB = new Uint8Array(N);
+    for (let i = 0; i < N; i++) if (fg[i] && on[i] && !seen[i]) { const { n } = flood(i); for (let k = 0; k < n; k++) keepB[list[k]] = 1; }
+    for (let i = 0; i < N; i++) on[i] = keepB[i];
+    // holes: closed regions of "not body" smaller than a circle of ~3 cm radius become body
+    seen.fill(0); const hole = Math.PI * (0.06 * torso) ** 2;
+    for (let i = 0; i < N; i++) if (!on[i] && !seen[i]) { const { n, open } = flood(i); if (!open && n < hole) for (let k = 0; k < n; k++) on[list[k]] = 1; }
+    // a smooth outline: average over a small box and cut at half (rounds off pixel steps and slivers of a few pixels),
+    // the certain body always stays; then a one-pixel soft edge
+    const a = new Float32Array(N), rs = Math.max(2, Math.round(0.006 * torso)); for (let i = 0; i < N; i++) a[i] = on[i];
+    boxMean(a, W, H, rs, a, tmp);
+    let nA = 0; for (let i = 0; i < N; i++) { a[i] = fg[i] || a[i] > 0.5 ? 1 : 0; nA += a[i]; }
+    // far less than the mask says is body: something went wrong (light, colours), rather the margin than a cut body
+    if (nA < 0.85 * nM) return reach;
+    return boxMean(a, W, H, 1, a, tmp);
   }
 
   const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
@@ -179,7 +389,8 @@ const BA = (() => {
     if (kind !== 'side' && seen(11, 12)) est.push(dist(11, 12) / 0.75);
     est.sort((x, y) => x - y);
     const unit = est.length ? (est.length % 2 ? est[est.length >> 1] : (est[est.length / 2 - 1] + est[est.length / 2]) / 2) : torso;
-    const { a, body } = region(P, v.mask, mw, mh, W, H, Math.min(unit, H));
+    const src = v.img.getContext('2d').getImageData(0, 0, W, H).data;
+    const { a, body, fgc } = region(P, v.mask, mw, mh, W, H, Math.min(unit, H), opt.margin ? null : src, opt.matte);
     for (let y = 0; y < H; y++) { const fy = Math.min(1, Math.max(0, (y - cut) / 6)); if (fy < 1) for (let x = 0; x < W; x++) { a[y * W + x] *= fy; body[y * W + x] *= fy; } }
     // Where the body is between two heights, near a centre: the union of the mask's runs that come within R of cx.
     const span = (y0, y1, cx, R) => {
@@ -213,9 +424,10 @@ const BA = (() => {
     const m = 0.01 * Math.max(bx1 - bx0, by1 - by0);
     const cx0 = Math.max(0, Math.floor(bx0 - m)), cx1 = Math.min(W, Math.ceil(bx1 + m)), cy0 = Math.max(0, Math.floor(Math.min(by0, cut) - m * 0.5)), cy1 = Math.min(H, Math.ceil(by1 + m));
     // compose: what stays over flat grey, then the bars
-    const src = v.img.getContext('2d').getImageData(0, 0, W, H).data, full = document.createElement('canvas'); full.width = W; full.height = H;
+    const full = document.createElement('canvas'); full.width = W; full.height = H;
     const fx = full.getContext('2d'), out = fx.createImageData(W, H), o = out.data;
-    for (let i = 0, j = 0; i < a.length; i++, j += 4) { const k = a[i]; o[j] = src[j] * k + BG[0] * (1 - k); o[j + 1] = src[j + 1] * k + BG[1] * (1 - k); o[j + 2] = src[j + 2] * k + BG[2] * (1 - k); o[j + 3] = 255; }
+    const fc = fgc || src;
+    for (let i = 0, j = 0; i < a.length; i++, j += 4) { const k = a[i]; o[j] = fc[j] * k + BG[0] * (1 - k); o[j + 1] = fc[j + 1] * k + BG[1] * (1 - k); o[j + 2] = fc[j + 2] * k + BG[2] * (1 - k); o[j + 3] = 255; }
     fx.putImageData(out, 0, 0);
     fx.fillStyle = BAR;
     for (const [x0, y0, x1, y1] of bars) { const r = Math.min(18, (x1 - x0) / 6, (y1 - y0) / 6); fx.beginPath(); fx.roundRect ? fx.roundRect(x0, y0, x1 - x0, y1 - y0, r) : fx.rect(x0, y0, x1 - x0, y1 - y0); fx.fill(); }
@@ -226,6 +438,46 @@ const BA = (() => {
     const url = c.toDataURL('image/jpeg', 0.88);
     return { canvas: c, url, data: url.split(',')[1], cut: Math.round(cut), bars: bars.map(b => b.map(Math.round)), box: [cx0, cy0, cx1, cy1] };
   }
+
+  // ---------- Neural cut-out: MODNet (fitscan-v50) ----------
+  // MODNet (Ke et al., AAAI 2022; Apache 2.0) is a network made for cutting people out of photos: it gives a soft matte,
+  // 0…1 per pixel, that follows the real edge of skin and clothes instead of the coarse steps of MediaPipe's mask.
+  // fp16 weights (13 MB; the 8-bit version tears holes into the body), run by onnxruntime-web on the CPU (WebAssembly,
+  // one thread: GitHub Pages cannot enable more), at 384 px on the short side (as sharp as 512 here, twice as fast).
+  // Loaded only for the AI view, kept in the service worker's model cache like MediaPipe. vendor/onnx/README.md.
+  const NN = 'vendor/onnx/', NN_MODEL = 'modnet_fp16.onnx', NN_SIDE = 384;
+  let nnSess = null, nnLoading = null;
+  function nnLoad() {
+    if (nnSess) return Promise.resolve(nnSess);
+    return nnLoading ||= (async () => {
+      const abs = f => new URL(NN + f, location.href).href;
+      if (!window.ort) await new Promise((res, rej) => { const el = document.createElement('script'); el.src = abs('ort.wasm.min.js'); el.onload = res; el.onerror = () => rej(new Error('ort')); document.head.appendChild(el); });
+      ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = abs('');
+      nnSess = await ort.InferenceSession.create(abs(NN_MODEL), { executionProviders: ['wasm'] });
+      return nnSess;
+    })().catch(e => { nnLoading = null; throw e; });
+  }
+  // img: canvas → the matte at the canvas's size (Float32Array, 0…1)
+  async function matte(img) {
+    const sess = await nnLoad(), W = img.width, H = img.height, k = NN_SIDE / Math.min(W, H);
+    const w = Math.max(32, Math.round(W * k / 32) * 32), h = Math.max(32, Math.round(H * k / 32) * 32);
+    const r = document.createElement('canvas'); r.width = w; r.height = h;
+    const rx = r.getContext('2d'); rx.imageSmoothingQuality = 'high'; rx.drawImage(img, 0, 0, w, h);
+    const px = rx.getImageData(0, 0, w, h).data, n = w * h, x = new Float32Array(3 * n);
+    for (let i = 0; i < n; i++) { x[i] = px[i * 4] / 127.5 - 1; x[n + i] = px[i * 4 + 1] / 127.5 - 1; x[2 * n + i] = px[i * 4 + 2] / 127.5 - 1; }
+    const out = await sess.run({ [sess.inputNames[0]]: new ort.Tensor('float32', x, [1, 3, h, w]) }), m = out[sess.outputNames[0]].data;
+    // bilinear back to the picture's size (pixel centres)
+    const a = new Float32Array(W * H), sx = w / W, sy = h / H;
+    for (let y = 0; y < H; y++) {
+      const fy = Math.min(h - 1, Math.max(0, (y + 0.5) * sy - 0.5)), y0 = fy | 0, y1 = Math.min(h - 1, y0 + 1), ty = fy - y0;
+      for (let xx = 0; xx < W; xx++) {
+        const fx = Math.min(w - 1, Math.max(0, (xx + 0.5) * sx - 0.5)), x0 = fx | 0, x1 = Math.min(w - 1, x0 + 1), tx = fx - x0;
+        a[y * W + xx] = (m[y0 * w + x0] * (1 - tx) + m[y0 * w + x1] * tx) * (1 - ty) + (m[y1 * w + x0] * (1 - tx) + m[y1 * w + x1] * tx) * ty;
+      }
+    }
+    return a;
+  }
+  const preload = () => nnLoad().catch(() => {});
 
   // ---------- Asking the model ----------
   const STR = { type: 'string' }, NUM = { type: 'number' }, INT = { type: 'integer' }, BOOL = { type: 'boolean' };
@@ -270,7 +522,7 @@ Write problems, each cue's "seen" and the summary {LANG}, short and plain (a cue
     if (!B) return { bf: NaN, problems: [...new Set(res.outs.flatMap(o => o?.problems || []))].slice(0, 2), model: res.model };
     return { ...B, model: res.model, cents: res.cents, answers: res.outs.length };
   }
-  return { ERR, pool, combine, repeat, anonymize, ask, SCHEMA, _system: () => SYSTEM, _region: region };
+  return { ERR, pool, combine, repeat, anonymize, matte, preload, ask, SCHEMA, _system: () => SYSTEM, _region: region };
 })();
 
 // ---------- UI (in the scan's result sheet) ----------
@@ -322,7 +574,7 @@ function baPreview() {
     <div class="ba-pics">${Object.values(pics).map(x => `<img src="${x.url}" alt="">`).join('')}</div>
     <div class="card list ms-facts">
       ${ok('check', t('Kein Kopf, kein Gesicht'), t('Alles oberhalb des Halses ist abgeschnitten.'))}
-      ${ok('check', t('Der Ort ist nicht zu erkennen'), t('Der Hintergrund ist bis auf einen schmalen Rand um deinen Körper grau ersetzt, das Bild auf dich zugeschnitten. Ohne Ortsangabe und Gerätedaten.'))}
+      ${ok('check', t('Der Ort ist nicht zu erkennen'), t('Der Hintergrund ist bis an deinen Körper heran grau ersetzt, das Bild auf dich zugeschnitten. Ohne Ortsangabe und Gerätedaten.'))}
       ${ok('check', t('Intimbereich abgedeckt'), S.settings.bsAiChest ? t('Dazu die Brust.') : '')}
       ${ok('user', t('Dazu nur vier Angaben'), t('Geschlecht, Alter, Größe, Gewicht. Kein Name, keine E-Mail, nicht dein Kamera-Ergebnis.'))}
     </div>
@@ -392,23 +644,33 @@ function bfAi(d = today()) {
     <button class="btn block big" id="baGo">${I(conn ? 'camera' : 'sparkle')}${conn ? t('Los geht’s') : t('Mit Gemini verbinden – kostenlos')}</button>
     ${conn ? `<button class="btn block plain" id="baHelp">${t('Jemand fotografiert mich')}</button>` : ''}
     <p class="ba-priv">${I('check')}<span>${t('Vor dem Senden entfernt FitScan Kopf und Hintergrund und deckt den Intimbereich ab. Kein Foto wird gespeichert.')}</span></p>`, sh => {
-    const go = cam => { if (!MS.connected()) return MS.connectSheet(() => bfAi(d), 0, 'gemini', 'body'); closeSheet(); bsStart(cam, true, true); };
+    // the cut-out network loads while the photos are taken (once, then from the model cache)
+    const go = cam => { if (!MS.connected()) return MS.connectSheet(() => bfAi(d), 0, 'gemini', 'body'); closeSheet(); BA.preload(); bsStart(cam, true, true); };
     $('#baGo', sh).onclick = () => go('user');
     if ($('#baHelp', sh)) $('#baHelp', sh).onclick = () => go('environment');
     $('#baData', sh).onclick = () => profileSheet();
   });
 }
-// The camera guide is done: one picture per view, made anonymous, then straight to the AI.
+// The camera guide is done: one picture per view; they are made anonymous on the analysis screen, then the AI.
 function baDone(s) {
-  const d = bsD(), pics = {}, chest = !!S.settings.bsAiChest;
-  for (const [k, fr] of Object.entries(s.views)) {
-    const f = fr.find(x => x.img); if (!f) continue;
-    const a = BA.anonymize({ img: f.img, lm: f.lm, mask: f.mask, w: f.w, h: f.h }, k.startsWith('side') ? 'side' : k === 'back' ? 'back' : 'front', { chest });
-    if (a) pics[k] = a;
-  }
+  const d = bsD(), views = {};
+  for (const [k, fr] of Object.entries(s.views)) { const f = fr.find(x => x.img); if (f) views[k] = { img: f.img, lm: f.lm, mask: f.mask, w: f.w, h: f.h }; }
   bsSay(s, t('Fertig! Die KI schaut sich jetzt deine Fotos an.'), true); bsStop(true);
-  if (!Object.keys(pics).length) { toast(t('Auf den Fotos war dein Körper nicht gut genug zu erkennen. Bitte nochmal.')); return bfAi(d); }
-  baAnalyze({ d, pics, upper: s.upper, cam: s.cam });
+  if (!Object.keys(views).length) { toast(t('Auf den Fotos war dein Körper nicht gut genug zu erkennen. Bitte nochmal.')); return bfAi(d); }
+  baAnalyze({ d, views, upper: s.upper, cam: s.cam });
+}
+// Each view cut out by the network (BA.matte; if it cannot load or run, the colour cut-out of BA.anonymize), anonymized.
+async function baAnon(views, signal) {
+  const chest = !!S.settings.bsAiChest, pics = {};
+  for (const [k, v] of Object.entries(views)) {
+    let m = null;
+    try { m = await BA.matte(v.img); } catch (e) { console.warn('matte', e); }
+    if (signal.aborted) return null;
+    const a = BA.anonymize(v, k.startsWith('side') ? 'side' : k === 'back' ? 'back' : 'front', { chest, matte: m });
+    if (a) pics[k] = a;
+    await new Promise(r => setTimeout(r, 0));   // let the screen move between the pictures
+  }
+  return pics;
 }
 // Full screen, like the meal photo: the anonymous pictures under a sweeping light, the steps below.
 function baAnalyze(job) {
@@ -416,21 +678,33 @@ function baAnalyze(job) {
   $('#bascan')?.remove();
   const el = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'bascan', className: 'bscan ms-scan think' }));
   const dots = Array.from({ length: 12 }, (_, i) => `<i style="left:${8 + Math.random() * 84}%;top:${10 + Math.random() * 80}%;animation-delay:${(i * 0.4 + Math.random() * 0.3).toFixed(2)}s"></i>`).join('');
-  const n = Object.keys(job.pics).length;
-  el.innerHTML = `<div class="ms-stage"><div class="ba-fig" style="--n:${n}">${Object.values(job.pics).map(x => `<img src="${x.url}" alt="">`).join('')}
+  const n = Object.keys(job.pics || job.views).length, imgs = () => Object.values(job.pics).map(x => `<img src="${x.url}" alt="">`).join('');
+  el.innerHTML = `<div class="ms-stage"><div class="ba-fig" style="--n:${n}">${job.pics ? imgs() : ''}
       <div class="ms-fx" aria-hidden="true"><i class="ms-sweep"><b></b></i><span class="ms-dots">${dots}</span><i class="ms-corners"></i><i class="ms-flash"></i></div></div></div>
     <div class="bs-top"><button class="glass-btn" id="baClose" aria-label="${t('Schließen')}">${I('x')}</button><span></span><span style="width:42px"></span></div>
     <div class="bs-card"><span class="bs-step">${t('KI-Analyse')}</span>
-      <ul class="ms-steps"><li class="ok">${t('Fotos anonymisiert')}</li><li class="run" id="ba2">${t('{ai} schätzt dein Körperfett', { ai })}</li><li id="ba3">${t('Ergebnis')}</li></ul>
+      <ul class="ms-steps"><li class="${job.pics ? 'ok' : 'run'}" id="ba1">${t(job.pics ? 'Fotos anonymisiert' : 'Fotos werden anonymisiert')}</li><li class="${job.pics ? 'run' : ''}" id="ba2">${t('{ai} schätzt dein Körperfett', { ai })}</li><li id="ba3">${t('Ergebnis')}</li></ul>
       <div class="ms-err hidden" id="baErr"><p id="baErrT"></p><div class="btn-row"><button class="btn secondary" id="baNew">${t('Neu aufnehmen')}</button><button class="btn" id="baRetry">${I('repeat')}${t('Nochmal versuchen')}</button></div></div></div>`;
   const close = () => { baAiCtl?.abort(); el.remove(); };
   $('#baClose', el).onclick = close;
   $('#baNew', el).onclick = () => { close(); bfAi(job.d); };
   $('#baRetry', el).onclick = () => baAnalyze(job);
-  const li2 = $('#ba2', el), who = li2.textContent, t0 = Date.now();
-  const tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); li2.textContent = s >= 6 ? `${who} · ${s} s` : who; }, 1000);
+  const li2 = $('#ba2', el), who = li2.textContent;
+  let t0 = Date.now(), tick = 0;
   const failed = (msg, retry) => { clearInterval(tick); el.classList.remove('think'); el.classList.add('done', 'fail'); li2.className = 'bad'; $('#baErrT', el).textContent = msg; $('#baErr', el).classList.remove('hidden'); $('#baRetry', el).classList.toggle('hidden', !retry); };
   (async () => {
+    // first the pictures: cut out and anonymized on the phone (the network takes a few seconds)
+    if (!job.pics) {
+      await new Promise(r => setTimeout(r, 50));   // the screen first
+      const pics = await baAnon(job.views, signal);
+      if (!pics) return;
+      if (!Object.keys(pics).length) { close(); toast(t('Auf den Fotos war dein Körper nicht gut genug zu erkennen. Bitte nochmal.')); return bfAi(job.d); }
+      job.pics = pics; job.views = null;
+      $('.ba-fig', el).style.setProperty('--n', Object.keys(pics).length); $('.ba-fig', el).insertAdjacentHTML('afterbegin', imgs());
+      const li1 = $('#ba1', el); li1.className = 'ok'; li1.textContent = t('Fotos anonymisiert'); li2.className = 'run';
+    }
+    t0 = Date.now();
+    tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); li2.textContent = s >= 6 ? `${who} · ${s} s` : who; }, 1000);
     let r;
     try { r = await BA.ask(job.pics, D.p, D.wt, { activity: BA_ACT_EN[+D.p.activity] || '', waist: D.tape, training: D.train?.en || '' }, signal); }
     catch (e) { if (signal.aborted) return; return failed(MS.errText(e), ['timeout', 'net', 'http', 'cut', 'rate', 'quota'].includes(e.kind)); }
@@ -466,7 +740,7 @@ function baResult(job) {
       <ul class="bs-ai-cues">${(r.cues || []).map(c => `<li><b>${t(BA_REGION[c.region] || 'Insgesamt')}</b> ${esc(c.seen || '')}</li>`).join('')}</ul></section>` : ''}
     <div class="stack"><button class="btn block big" id="baSave">${t('Ergebnis speichern')}</button><button class="btn block secondary" id="baAgain">${t('Neu aufnehmen')}</button></div>
     <details class="explain"><summary>${t('Was wurde gesendet?')}</summary>
-      <p>${t('Nur die drei Bilder oben – ohne Kopf, Hintergrund bis auf einen schmalen Rand grau, Intimbereich abgedeckt, ohne Ort und Gerätedaten – und: {d}. Kein Name, keine E-Mail. FitScan speichert keine Fotos.', { d: esc(baData(d).line) })}</p>
+      <p>${t('Nur die drei Bilder oben – ohne Kopf, Hintergrund grau, Intimbereich abgedeckt, ohne Ort und Gerätedaten – und: {d}. Kein Name, keine E-Mail. FitScan speichert keine Fotos.', { d: esc(baData(d).line) })}</p>
       <p>${MS.provider() === 'gemini' ? t('Google nutzt die Bilder in der EU nicht zum Trainieren und speichert sie nur begrenzte Zeit, um Missbrauch zu erkennen.') : t('Anthropic nutzt die Bilder nicht zum Trainieren und löscht sie nach spätestens 30 Tagen.')}</p>
       <div class="card list">${switchRow('baChest', t('Brust zusätzlich abdecken'), !!S.settings.bsAiChest, t('Gilt ab der nächsten Aufnahme · etwas weniger genau'))}</div></details>
     <details class="explain"><summary>${t('DEXA und Caliper – warum zwei Werte?')}</summary>
