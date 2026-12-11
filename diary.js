@@ -46,7 +46,7 @@ function renderDiary(v) {
   if (d === today() && (bk = backupBanner())?.urgent) html += bkHtml(bk);
   else if (!S.profile) html += `<button class="card banner" id="setupBanner"><span class="grow"><b>${t('Ziele festlegen')}</b><span class="sub">${t('Persönliche Kalorien- und Makroziele in einer Minute')}</span></span>${I('chevR', 'chev')}</button>`;
   else if (d === today() && importPending()) html += `<div class="card banner"><button class="banner-main" id="imBanner"><span class="grow"><b>${t('MyFitnessPal-Import fortsetzen')}</b><span class="sub">${importResumeText(importPending())}</span></span></button><button class="icon-plain" id="imBannerX" aria-label="${t('Schließen')}">${I('x')}</button></div>`;
-  else if (d === today() && checkinDue()) html += `<button class="card banner" id="ciBanner"><span class="grow"><b>${t('Wöchentlicher Check-in')}</b><span class="sub">${t('Ziele an deinen echten Verbrauch anpassen')}</span></span>${I('chevR', 'chev')}</button>`;
+  else if (d === today() && checkinDue()) html += `<button class="card banner" id="ciBanner"><span class="grow"><b>${t('Kalorienziel prüfen')}</b><span class="sub">${t(S.goals.manual ? 'Was bewirkt dein Kalorienziel?' : 'Passt dein Ziel noch zu deinem Verbrauch?')}</span></span>${I('chevR', 'chev')}</button>`;
   else if (d === today() && (bk = backupBanner())) html += bkHtml(bk);
 
   if (!es.length && isLogged(addDays(d, -1))) html += `<button class="btn secondary block" id="copyDay">${I('undo')}${t('Ganzen Tag von gestern kopieren')}</button>`;
@@ -296,18 +296,43 @@ function weightSheet(d = today()) {
   });
 }
 
-// ---------- Weekly check-in ----------
+// ---------- Weekly check: does the calorie target still fit? ----------
+// Calculated targets: expenditure (from own data, else the formula) plus the surplus or deficit for the chosen tempo;
+// a change under 50 kcal is not worth one, then it only says the target fits. Targets set by hand are never
+// replaced: the check shows what they do – the weight change they mean against the real trend – with a way back to
+// the tempo.
 function checkinSheet() {
   const c = checkinData(); if (!c) return onboarding(1);
-  const diff = c.kcal - c.old.kcal;
-  openSheet(`${sheetHead(t('Wöchentlicher Check-in'), c.source === 'data' ? t('Berechnet aus {n} geloggten Tagen und deinem Trendgewicht der letzten {d} Tage.', { n: c.est.logged, d: c.est.N }) : t('Noch zu wenig Daten – Schätzung per Formel. Logge weiter Essen und Gewicht, dann wird es genauer.'))}
-    <div class="card compare"><div><span class="sub">${t('Bisher')}</span><b>${de(c.old.kcal)}</b></div><span class="mut">${I('arrowR')}</span><div><span class="sub">${t('Neu')}</span><b class="acc">${de(c.kcal)}</b></div></div>
-    <p class="hint center">${diff === 0 ? t('Keine Änderung nötig') : t('{d} kcal pro Tag', { d: signed(diff) })} · P ${c.macros.p} g · ${t('K')} ${c.macros.c} g · F ${c.macros.f} g</p>
-    <div class="card"><div class="grid2">${stat(t('Verbrauch'), de(c.tdee), 'kcal')}${stat(t('Trend pro Woche'), c.rate == null ? '–' : signed(c.rate, 2), c.rate == null ? '' : 'kg')}</div></div>
-    <div class="stack"><button class="btn block" id="ciOk">${t('Neue Ziele übernehmen')}</button><button class="btn block secondary" id="ciKeep">${t('Ziele beibehalten')}</button></div>
-    ${S.checkins.length ? `<div class="sec"><h4>${t('Letzte Check-ins')}</h4></div><div class="card list">${S.checkins.slice(-5).reverse().map(x => `<div class="row-item"><span class="grow">${fmtDate(x.date)}</span><span class="sub">${t('Verbrauch')} ${de(x.tdee)}</span><b class="row-val">${de(x.kcal)} kcal</b></div>`).join('')}</div>` : ''}`, () => {
+  const p = S.profile, man = !!c.old.manual, diff = c.kcal - c.old.kcal, small = Math.abs(diff) < 50;
+  const tp = c.source === 'data' ? null : tdeeProgress(), nd = tp ? Math.max(0, 10 - tp.logged) : 0, nw = tp ? Math.max(0, 6 - tp.weighed) : 0;
+  const miss = [nd ? t(nd === 1 ? '{n} Tag Essen' : '{n} Tage Essen', { n: nd }) : '', nw ? t(nw === 1 ? '{n} Wiegung' : '{n} Wiegungen', { n: nw }) : ''].filter(Boolean).join(` ${t('und')} `);
+  const src = c.source === 'data' ? t('Verbrauch aus {n} geloggten Tagen und deinem Gewichtsverlauf.', { n: c.est.logged })
+    : miss ? t('Verbrauch per Formel geschätzt – noch {m} in den letzten 2 Wochen, dann rechnet FitScan mit deinem echten Verbrauch.', { m: miss })
+    : t('Verbrauch per Formel geschätzt – logge weiter Essen und Gewicht, dann wird es genauer.');
+  const kgw = v => v == null ? '–' : signed(v, 2);
+  const tempo = p.goal === 'maintain' ? t('Gewicht halten') : t('{r} kg pro Woche', { r: signed((p.goal === 'lose' ? -1 : 1) * p.rate, 2) });
+  const stats = `<div class="card"><div class="grid2">${stat(t('Verbrauch'), de(c.tdee), 'kcal')}${stat(t('Trend pro Woche'), kgw(c.rate), c.rate == null ? '' : 'kg')}</div></div>`;
+  let body, btns;
+  if (man) {
+    const bal = c.old.kcal - c.tdee, exp = bal * 7 / 7700;
+    body = `<div class="card compare"><div><span class="sub">${t('Erwartet')}</span><b>${kgw(exp)}<small> kg</small></b></div><span class="mut">${t('pro Woche')}</span><div><span class="sub">${t('Tatsächlich')}</span><b class="acc">${kgw(c.rate)}${c.rate == null ? '' : '<small> kg</small>'}</b></div></div>
+      <p class="hint center">${t('Dein Ziel {k} kcal (selbst festgelegt) · Verbrauch ≈ {v} kcal · {b} kcal pro Tag', { k: de(c.old.kcal), v: de(c.tdee), b: signed(Math.round(bal / 10) * 10) })}</p>`;
+    btns = `<button class="btn block" id="ciKeep">${t('Ziel beibehalten')}</button><button class="btn block plain" id="ciOk">${t('An mein Tempo anpassen ({k} kcal)', { k: de(c.kcal) })}</button>`;
+  } else if (small) {
+    body = `<div class="card ci-fit">${I('check')}<div><b>${t('Dein Ziel passt')}</b><span class="sub">${t('{k} kcal – keine Änderung nötig', { k: de(c.old.kcal) })}</span></div></div>
+      <p class="hint center">${t('Ziel = Verbrauch {d} kcal für dein Tempo ({r})', { d: signed(c.kcal - c.tdee), r: tempo })}</p>${stats}`;
+    btns = `<button class="btn block" id="ciKeep">${t('OK')}</button>`;
+  } else {
+    body = `<div class="card compare"><div><span class="sub">${t('Bisher')}</span><b>${de(c.old.kcal)}</b></div><span class="mut">${I('arrowR')}</span><div><span class="sub">${t('Neu')}</span><b class="acc">${de(c.kcal)}</b></div></div>
+      <p class="hint center">${t('Ziel = Verbrauch {d} kcal für dein Tempo ({r})', { d: signed(c.kcal - c.tdee), r: tempo })} · P ${c.macros.p} g · ${t('K')} ${c.macros.c} g · F ${c.macros.f} g</p>${stats}`;
+    btns = `<button class="btn block" id="ciOk">${t('Neues Ziel übernehmen')}</button><button class="btn block secondary" id="ciKeep">${t('Ziel beibehalten')}</button>`;
+  }
+  openSheet(`${sheetHead(t('Kalorienziel prüfen'), man ? t('Einmal pro Woche: Was bewirkt dein selbst festgelegtes Ziel?') : t('Einmal pro Woche: Passt dein Ziel noch zu deinem Verbrauch und deinem Tempo?'))}
+    ${body}<p class="hint center ci-src">${src}</p>
+    <div class="stack">${btns}</div>
+    ${S.checkins.length ? `<div class="sec"><h4>${t('Letzte Prüfungen')}</h4></div><div class="card list">${S.checkins.slice(-5).reverse().map(x => `<div class="row-item"><span class="grow">${fmtDate(x.date)}</span><span class="sub">${t('Verbrauch')} ${de(x.tdee)}</span><b class="row-val">${de(x.kcal)} kcal</b></div>`).join('')}</div>` : ''}`, () => {
     const rec = accepted => { S.checkins.push({ date: today(), tdee: c.tdee, kcal: accepted ? c.kcal : c.old.kcal, src: c.source }); save(); };
-    $('#ciOk').onclick = () => { S.goals = { ...c.macros, manual: false }; rec(true); closeSheet(); rerender(); toast(t('Ziele aktualisiert')); };
+    if ($('#ciOk')) $('#ciOk').onclick = () => { S.goals = { ...c.macros, manual: false }; rec(true); closeSheet(); rerender(); toast(t('Ziel aktualisiert')); };
     $('#ciKeep').onclick = () => { rec(false); closeSheet(); rerender(); };
   });
 }

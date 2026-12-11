@@ -37,6 +37,7 @@ const ICONS = {
   zap: '<path d="M13 3 5.5 13.5H12L11 21l7.5-10.5H12z"/>',
   drop: '<path d="M12 3.5s6 6.4 6 10.5a6 6 0 0 1-12 0c0-4.1 6-10.5 6-10.5z"/>',
   timer: '<circle cx="12" cy="13.5" r="7"/><path d="M12 13.5V10M10 3h4"/>',
+  play: '<path d="M8 5.8v12.4a.8.8 0 0 0 1.2.7l9.6-6.2a.8.8 0 0 0 0-1.4L9.2 5.1a.8.8 0 0 0-1.2.7z"/>',
   ruler: '<rect x="2.8" y="8.2" width="18.4" height="7.6" rx="1.5" transform="rotate(-45 12 12)"/><path d="m9 9 1.5 1.5M11.5 6.5l1.5 1.5M6.5 11.5 8 13M14 4l1.5 1.5"/>',
   compass: '<circle cx="12" cy="12" r="8"/><path d="m15 9-1.8 4.2L9 15l1.8-4.2z"/>',
   sparkle: '<path d="M12 4v4M12 16v4M4 12h4M16 12h4M6.8 6.8l2 2M15.2 15.2l2 2M6.8 17.2l2-2M15.2 8.8l2-2"/>',

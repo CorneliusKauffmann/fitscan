@@ -491,7 +491,7 @@ const BA = (() => {
     cues: { type: 'array', items: obj({ region: { type: 'string', enum: REGIONS }, seen: STR }) },
     muscularity: INT, bf: NUM, bf_low: NUM, bf_high: NUM, confidence: { type: 'string', enum: ['high', 'medium', 'low'] }, summary: STR,
   });
-  const SYSTEM = `You estimate a person's whole-body fat percentage as a DXA scan would measure it, from privacy-processed photos and the person's data, for a fitness app. Your estimate is the app's result. Judge from what is visible how lean and how muscular this body is, and check it against what sex, age, height, weight and activity make likely.
+  const SYSTEM = `You estimate a person's whole-body fat percentage as a DXA scan would measure it, from privacy-processed photos and the person's data, for a fitness app. Your estimate is the app's result. Judge from what is visible how lean and how muscular this body is, and check it against what sex, age, height, weight, activity and logged strength make likely.
 
 The pictures show the same person from the front, the side and the back (some may be missing), taken seconds apart, showing the torso – from the neck down to the hips or thighs (the head is never shown). They were processed on the phone before sending: everything above the neck is removed, the background is replaced by flat light grey, and dark grey bars cover the groin and buttocks (sometimes also the chest). The bars are not clothing or body parts: ignore them and do not guess what is under them.
 
@@ -501,7 +501,7 @@ How to judge:
 1. Check the photos: lighting (harsh light from above exaggerates definition; dim or flat light hides it), clothing (loose clothes hide the shape), pose (tensing, sucking in), sharpness.
 2. Look region by region and note only what you actually see: abdomen (no outline / faint upper outline / upper abs visible / full six-pack; lower belly), flanks and waist (love handles, oblique lines), lower back, chest, shoulders and upper back (separation, V-taper), arms (separation of deltoid, biceps and triceps; veins), legs (quad separation, inner thighs), and where the fat sits.
 3. Rate muscularity against an average untrained person of the same sex, age and height: 1 = clearly less muscle, 2 = somewhat less, 3 = average, 4 = somewhat more, 5 = clearly more (years of strength training).
-4. Use weight and height: at the same BMI, more visible muscle means less fat; little muscle at a normal BMI can still mean a high body-fat percentage. Regular hard training makes more muscle likely, but trust what you see. A tape-measured waist, if given, is exact – use it.
+4. Combine everything into one estimate – the app shows only your number and does not correct it afterwards. Use weight and height: at the same BMI, more muscle means less fat; little muscle at a normal BMI can still mean a high body-fat percentage. A tape-measured waist, if given, is exact – use it. Logged training, if given, tells how much muscle is there, which relaxed photos cannot show well: relaxed muscle under a thin layer of fat easily looks like fat. Treat its strength-based expectation as a second measurement: where the photos show clear signs (visible ab outline and separation, or clear folds and a rounded belly), the photos count more; where they are ambiguous – a smooth, soft look – move your estimate clearly towards the strength-based expectation. Rate muscularity (step 3) with the strength in mind as well. bf_low and bf_high cover what remains uncertain after combining.
 5. Give the body-fat percentage on the DXA scale. DXA reads higher than the caliper-based numbers of most fitness charts, in lean people typically by 2–4 points. Rough DXA anchors for adults of average age (older people carry more fat at the same look):
    Men: about 10 % – abs and serratus sharp, veins on arms and lower belly; 13–15 % – abs clearly visible, flanks flat; 17–19 % – at most a faint upper-ab outline, smooth flanks, a little lower-belly fat; 21–24 % – no ab outline, soft waist, small love handles; 25–29 % – rounded belly, love handles, soft chest; 30–35 % – protruding belly, folds at the flanks; over 35 % – large belly, fat everywhere.
    Women: about 18 % – abs visible, very lean arms and legs; 21–24 % – athletic, ab outline, defined shoulders and legs; 25–29 % – fit, flat but soft belly, some fat on hips and thighs; 30–34 % – soft, no definition, fat on hips, thighs and belly; 35–40 % – rounder belly, clear fat on hips, thighs and upper arms; over 40 % – substantial fat everywhere.
@@ -621,7 +621,7 @@ function baData(d) {
   const wd = Object.keys(S.weights).filter(k => k <= d && S.weights[k] != null).sort().at(-1);
   const p = S.profile, wt = wd ? S.weights[wd] : bsWeightAt(d), act = baActLabel(p), tape = S.measures[d]?.waist;
   // logged strength training (how often, how strong): more muscle at the same weight means less fat
-  const train = typeof gxAiInfo === 'function' ? gxAiInfo(d) : null;
+  const train = typeof gxAiInfo === 'function' ? gxAiInfo(d, wt) : null;
   return { p, wt, act, train, tape: tape >= 40 && tape <= 200 ? tape : null,
     line: [t(p.sex === 'f' ? 'Frau' : 'Mann'), t('{n} Jahre', { n: p.age }), `${de(p.height, p.height % 1 ? 1 : 0)} cm`, `${de(wt, 1)} kg${wd && wd !== d ? ` (${fmtShort(wd)})` : ''}`, act ? t(act) : '', train?.short || ''].filter(Boolean).join(' · ') };
 }
@@ -712,11 +712,11 @@ function baAnalyze(job) {
     if (!Number.isFinite(r.bf)) return failed(t('Die KI konnte deinen Körper auf diesen Fotos nicht gut genug sehen.') + (r.problems?.length ? ' ' + r.problems[0] : ''), false);
     clearInterval(tick); li2.className = 'ok'; li2.textContent = t('{ai} hat geschätzt · {s} s', { ai, s: Math.round((Date.now() - t0) / 1000) }); $('#ba3', el).className = 'ok';
     el.classList.remove('think'); el.classList.add('done');
-    setTimeout(() => { el.remove(); baResult({ ...job, r, wt: D.wt }); }, 800);
+    setTimeout(() => { el.remove(); baResult({ ...job, r, wt: D.wt, str: !!D.train?.sl }); }, 800);
   })();
 }
 function baResult(job) {
-  const { d, r, pics, wt } = job, p = S.profile, r1 = x => Math.round(x * 10) / 10;
+  const { d, r, pics, wt, str } = job, p = S.profile, r1 = x => Math.round(x * 10) / 10;
   let lo = r.lo > 0 && r.lo < r.bf + 0.01 ? r.lo : r.bf - 3, hi = r.hi > r.bf - 0.01 ? r.hi : r.bf + 3;
   lo = Math.min(lo, r.bf); hi = Math.max(hi, r.bf);
   const comp = bodyComp(r.bf, wt, p.height), pos = x => Math.max(0, Math.min(100, (x - 3) / (45 - 3) * 100));
@@ -732,6 +732,7 @@ function baResult(job) {
     </div>
     <div class="ci big"><div class="ci-track"></div><div class="ci-band" style="left:${pos(lo).toFixed(1)}%;width:${(pos(hi) - pos(lo)).toFixed(1)}%"></div><div class="ci-dot" style="left:${pos(r.bf).toFixed(1)}%"></div></div>
     <div class="ci-l"><span>3 %</span><span>${t('Spanne laut KI: {a}–{b} %', { a: de(lo, 0), b: de(hi, 0) })}</span><span>45 %</span></div>
+    <p class="ba-incl">${I('check')}${t(str ? 'Eingerechnet: Fotos, Größe, Gewicht, Alter und deine Kraft' : 'Eingerechnet: Fotos, Größe, Gewicht und Alter')}</p>
     <div class="ba-stats">${comp ? stat(t('Fettmasse'), de(comp.fat, 1), 'kg') + stat(t('Magermasse'), de(comp.lean, 1), 'kg') : ''}${stat(t('Muskeln'), t(BA_MUSC_SHORT[r.musc] || BA_MUSC_SHORT[3]))}</div>
     ${here ? `<p class="hint center">${t('Ersetzt beim Speichern: {v} %', { v: de(here.bf, 1) })}</p>` : prevD ? `<p class="hint center">${t('Davor: {v} % ({d})', { v: de(S.measures[prevD].bf, 1), d: fmtShort(prevD) })}</p>` : ''}
     ${r.problems?.length ? `<div class="bs-warn">${I('zap')}<span>${r.problems.map(esc).join(' · ')}</span></div>` : ''}
@@ -754,7 +755,7 @@ function baResult(job) {
     $('#baSave', sh).onclick = () => {
       // bfai: the AI's numbers only (no picture, no text)
       const prev = { ...(S.measures[d] || {}) }; delete prev.bfcam; delete prev.bfv; delete prev.bfai;
-      S.measures[d] = { ...prev, bf: r1(r.bf), bfm: 'ai', bfci: [r1(lo), r1(hi)], bfai: { bf: r.bf, lo: r1(lo), hi: r1(hi), m: r.model || ai, mu: r.musc } };
+      S.measures[d] = { ...prev, bf: r1(r.bf), bfm: 'ai', bfci: [r1(lo), r1(hi)], bfai: { bf: r.bf, lo: r1(lo), hi: r1(hi), m: r.model || ai, mu: r.musc, ...(str ? { str: 1 } : {}) } };
       save(); closeSheet();
       if (ui.tab === 'diary') rerender(); else goProgress('body', 'secB');
       toast(t('Körperfett {v} % gespeichert', { v: de(S.measures[d].bf, 1) }));

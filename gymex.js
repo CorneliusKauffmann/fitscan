@@ -319,6 +319,17 @@ function gxPercentile(id, e1, bw, sex = 'm') {
   return 95 + 4.5 * (1 - Math.exp(-(x - st[4]) / (st[4] - st[3])));
 }
 const gxTop = p => Math.max(1, Math.round(100 - p));
+// Among all adults, not only those who lift – an estimate, as nobody measures everyone's bench press. About 3 in 10
+// adults do muscle-strengthening work regularly (RKI GEDA: about a quarter meet the twice-a-week advice); they are
+// spread as above. The other 7 in 10 are untrained and assumed around the beginner level (what someone manages in
+// the first weeks), log-normal with a wide spread (σ 0.35, so about ±40 %).
+const GX_LIFT_SHARE = 0.3;
+const gxNormCdf = z => { const k = 1 / (1 + 0.3275911 * Math.abs(z) / Math.SQRT2), e = 1 - k * (0.254829592 + k * (-0.284496736 + k * (1.421413741 + k * (-1.453152027 + k * 1.061405429)))) * Math.exp(-z * z / 2); return z < 0 ? (1 - e) / 2 : (1 + e) / 2; };
+function gxPercentileAll(id, e1, bw, sex = 'm') {
+  const pl = gxPercentile(id, e1, bw, sex); if (pl == null) return null;
+  const st = GX_STD[sex === 'f' ? 'f' : 'm'][id], un = gxNormCdf(Math.log(e1 / bw / st[0]) / 0.35) * 100;
+  return Math.max(pl, Math.min(99.5, (1 - GX_LIFT_SHARE) * un + GX_LIFT_SHARE * pl));   // never below the rank among lifters
+}
 // Fat-free mass index that usually goes with a strength level (natural lifters): from untrained to close to the
 // natural limit. Men 18 → 24, women 14.5 → 19.5.
 const gxFfmiFor = (lv, sex) => sex === 'f' ? 14.5 + lv * 1.25 : 18 + lv * 1.5;

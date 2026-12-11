@@ -20,7 +20,7 @@ function renderProfile(v) {
   <div class="sec"><h4>${t('Ziele')}</h4></div>
   <div class="card list">${navRow('pProfile', 'user', t('Profil & Ziel'), p ? profileSummary(p) : t('Noch nicht eingerichtet'))}
     ${navRow('pGoals', 'target', t('Tagesziele anpassen'), t('Kalorien und Makros manuell festlegen'))}
-    ${navRow('pCheckin', 'calendar', t('Wöchentlicher Check-in'), checkinDue() ? t('Fällig') : lc ? t('Zuletzt {d}', { d: fmtDate(lc.date) }) : t('Ziel an echten Verbrauch anpassen'))}</div>
+    ${navRow('pCheckin', 'calendar', t('Kalorienziel prüfen'), checkinDue() ? t('Fällig') : lc ? t('Zuletzt {d}', { d: fmtDate(lc.date) }) : t('Ziel an echten Verbrauch anpassen'))}</div>
 
   <div class="card list set-entry">${navRow('pSettings', 'settings', t('Einstellungen'), bk ? `<span class="warn-t">${t('Backup braucht dich')}</span>` : t('Daten & Backup · KI-Fotoanalyse · Tagebuch · Darstellung'))}</div>`;
 
@@ -52,6 +52,9 @@ function renderSettings(v) {
   <div class="card list">${switchRow('sWater', t('Wasser-Tracker'), st.showWater)}${inputRow('sWG', t('Wasserziel'), st.waterGoal, 'ml')}${inputRow('sGl', t('Glasgröße'), st.glass, 'ml')}
     ${switchRow('sFast', t('Intervallfasten'), st.showFasting, t('Fasten-Timer im Tagebuch anzeigen'))}</div>
 
+  <div class="sec"><h4>${t('Training')}</h4></div>
+  <div class="card list">${switchRow('sAutoRest', t('Pausen automatisch messen'), S.gym.autoRest !== false, t('Zeit zwischen zwei Sätzen, abzüglich der geschätzten Satzdauer. Aus: Pause selbst starten und stoppen.'))}</div>
+
   <div class="sec"><h4>${t('Darstellung')}</h4></div>
   <div class="card list"><div class="row-item"><span class="grow nm">${t('Design')}</span>${seg('sTheme', [['light', t('Hell')], ['dark', t('Dunkel')], ['system', t('Auto')]], st.theme, 'sm')}</div>
     <div class="row-item"><span class="grow nm">${t('Sprache')}</span>${seg('sLang', [['de', 'Deutsch'], ['en', 'English']], LANG, 'sm')}</div></div>
@@ -69,6 +72,7 @@ function renderSettings(v) {
     $('#sWG').value = st.waterGoal; $('#sGl').value = st.glass; save();
   };
   $$('#sWater,#sFast,#sBeep,#sCont,#sWG,#sGl', v).forEach(i => i.onchange = sv);
+  $('#sAutoRest').onchange = e => { S.gym.autoRest = e.target.checked; const a = S.gym.active; if (a) a.restT0 = a.restStop = a.restIdle = null; save(); };
   bindSeg(v, 'sTheme', th => { st.theme = th; save(); applyTheme(); });
   bindSeg(v, 'sLang', l => { setLang(l); save(); rerender(); });
   if (GD.available()) {
@@ -511,7 +515,7 @@ function profileSheet() {
 }
 function goalsSheet() {
   const g = S.goals;
-  openSheet(`${sheetHead(t('Tagesziele'), t('Überschreibt die berechneten Ziele bis zum nächsten Check-in.'))}<div class="form">
+  openSheet(`${sheetHead(t('Tagesziele'), t('Selbst festgelegt – die wöchentliche Prüfung ändert sie nicht, sie zeigt nur, was sie bewirken.'))}<div class="form">
     <div class="grid2">${field('gK', t('Kalorien'), g.kcal, { unit: 'kcal' })}${field('gP', t('Protein'), g.p, { unit: 'g' })}${field('gC', t('Kohlenhydrate'), g.c, { unit: 'g' })}${field('gF', t('Fett'), g.f, { unit: 'g' })}</div>
     <p class="hint" id="gSum"></p><button class="btn block" id="gSave">${t('Speichern')}</button></div>`, sh => {
     const gs = () => { const k = num($('#gP').value) * 4 + num($('#gC').value) * 4 + num($('#gF').value) * 9, goal = num($('#gK').value);
@@ -544,7 +548,7 @@ function onboarding(step = 0, d = null) {
   const plan = () => { const c = computeGoals(d); q('#oK').textContent = de(c.kcal);
     q('#oM').innerHTML = MACROS.map(([k, l]) => `<span><i class="dot" style="background:var(--${k})"></i>${t(l)} <b>${c[k]} g</b></span>`).join('');
     if (q('#oRL')) q('#oRL').textContent = t('{r} kg pro Woche', { r: de(d.rate, 2) });
-    q('#oInfo').textContent = t('Geschätzter Verbrauch ≈ {t} kcal. Der wöchentliche Check-in passt dein Ziel an deinen gemessenen Verbrauch an.', { t: de(c.tdee) }); };
+    q('#oInfo').textContent = t('Geschätzter Verbrauch ≈ {t} kcal. Einmal pro Woche prüft FitScan, ob dein Ziel noch zu deinem gemessenen Verbrauch passt.', { t: de(c.tdee) }); };
   $$('.opt', el).forEach(b => b.onclick = () => { $$('.opt', el).forEach(x => { x.classList.toggle('on', x === b); x.querySelector('.ck').classList.toggle('on', x === b); }); if (step === 1) d.goal = b.dataset.v; else d.activity = +b.dataset.v; });
   bindSeg(el, 'oLang', l => { setLang(l); save(); render(); onboarding(0, d); });
   bindSeg(el, 'pSex', () => {});

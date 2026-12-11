@@ -65,7 +65,7 @@ function renderProgress(v) {
   if (tab === 'ov' || tab === 'body') topAction(t('Wiegen'), () => weightSheet());
   if (!('ResizeObserver' in window)) requestAnimationFrame(() => document.documentElement.style.setProperty('--tbh', $('.topbar').getBoundingClientRect().height + 'px'));
   let html = `<div class="ptabs">${seg('pTabs', PTABS.map(([k, l]) => [k, t(l)]), tab, 'ptabs-seg')}</div>`;
-  if (tab === 'ov') html += checkinDue() ? `<button class="card banner" id="ciOpen"><span class="banner-ic">${I('calendar')}</span><span class="grow"><b>${t('Wöchentlicher Check-in')}</b><span class="sub">${t('Ziele an deinen echten Verbrauch anpassen')}</span></span><span class="badge">${t('Fällig')}</span>${I('chevR', 'chev')}</button>` : '';
+  if (tab === 'ov') html += checkinDue() ? `<button class="card banner" id="ciOpen"><span class="banner-ic">${I('calendar')}</span><span class="grow"><b>${t('Kalorienziel prüfen')}</b><span class="sub">${t(S.goals.manual ? 'Was bewirkt dein Kalorienziel?' : 'Passt dein Ziel noch zu deinem Verbrauch?')}</span></span><span class="badge">${t('Fällig')}</span>${I('chevR', 'chev')}</button>` : '';
   if (tab === 'ov') html += overviewHtml({ ws, wd, last, rate, p, bh, lb, w, est, cur });
   if (tab === 'body') html += weightSec(ws, last, p, wd) + bfSec(bh, lb, w, p) + BD.sec() + measSec();
   if (tab === 'food') {
@@ -205,7 +205,7 @@ function bfSec(bh, lb, w, p) {
   const ch = cam || (bh.length > 1 ? { delta: lb.v - fb.v, from: fb.d, sure: true } : null);
   const chPill = ch && Math.abs(ch.delta) >= 0.1 ? `<span class="pill${!ch.sure ? '' : ch.delta < 0 ? ' good' : ' warn'}" title="${cam ? esc(bfChangeText(cam)) : ''}">${I(ch.delta < 0 ? 'trendDown' : 'trendUp')}${signed(ch.delta, 1)} % ${t('seit {d}', { d: fmtShort(ch.from) })}${ch.sure ? '' : ' · ' + t('Messschwankung')}</span>` : '';
   return `<section class="card psec" id="secB" data-chart="bf">${secHead('target', t('Körperfett'), 'var(--p)', add)}
-    <p class="psec-meta">${bfMethodName(lb)}, ${fmtShort(lb.d)}${ci ? ` · ± ${de((ci[1] - ci[0]) / 2, 1)} %` : ''}</p>
+    <p class="psec-meta">${bfMethodName(lb)}, ${fmtShort(lb.d)}${ci ? ` · ± ${de((ci[1] - ci[0]) / 2, 1)} %` : ''}${lb.ai?.str ? ` · ${t('Kraft eingerechnet')}` : ''}</p>
     <div class="metric-d">${chPill}${p ? `<span class="pill acc">${bfClass(lb.v, p.sex)}</span>` : ''}</div>
     ${comp ? `<div class="bf-split"><div class="bf-bar"><i style="width:${Math.min(100, Math.max(0, lb.v))}%"></i></div>
       <div class="bf-split-l"><span><i class="fat"></i>${t('Fett')} <b>${de(comp.fat, 1)} kg</b></span><span>${t('Mager')} <b>${de(comp.lean, 1)} kg</b><i class="lean"></i></span></div></div>` : ''}
@@ -216,7 +216,7 @@ function bfSec(bh, lb, w, p) {
 // measured lean mass fit what the logged strength usually takes? Well-trained people are often read too fat.
 function bfStrengthHtml(lb) {
   const e = typeof gxMuscleEst === 'function' ? gxMuscleEst() : null;
-  if (!e || e.ffmiM == null || e.lb?.d !== lb.d) return '';
+  if (!e || e.incl || e.ffmiM == null || e.lb?.d !== lb.d) return '';
   const fit = e.ffmiM - e.ffmiS, ok = Math.abs(fit) <= 1.5;
   const k = ok ? 'Messung und Kraft passen gut zusammen.' : fit > 0 ? 'Laut Messung mehr Muskeln, als deine Kraft vermuten lässt – vielleicht wurde dein Körperfett etwas zu niedrig geschätzt.'
     : 'Laut Messung weniger Muskeln, als deine Kraft vermuten lässt – vielleicht wurde dein Körperfett etwas zu hoch geschätzt.';

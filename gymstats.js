@@ -78,7 +78,19 @@ function gymBind(v) {
   if ($('#gsGo', v)) $('#gsGo', v).onclick = () => go('gym');
   if ($('#gymSub', v)) bindSeg(v, 'gymSub', s => { cstate('gym').sub = s; drawChart('gym'); });
   $$('[data-gex]', v).forEach(b => b.onclick = () => gxDetail(b.dataset.gex));
+  gsRankBind(v);
   GF.mount(v);
+}
+// all adults or only those who lift: the section is drawn again in place, an open explanation stays open
+function gsRankBind(v) {
+  if (!$('#gsRk', v)) return;
+  bindSeg(v, 'gsRk', m => {
+    S.settings.rankAll = m === 'all'; save();
+    const old = $('#secGv', v), open = $('details', old)?.open, tmp = document.createElement('div');
+    tmp.innerHTML = gsRankSec(gsCache || gsData()); const sec = tmp.firstElementChild; if (!sec) return;
+    if (open) $('details', sec).open = true;
+    old.replaceWith(sec); $$('[data-gex]', sec).forEach(b => b.onclick = () => gxDetail(b.dataset.gex)); gsRankBind(sec.parentNode); GF.mount(sec);
+  });
 }
 
 // Strength over time: the key numbers and the chart (strength index, volume or sets per muscle group).
@@ -215,22 +227,25 @@ function gsRanks(D) {
     if (!GX_STD[sex][id]) continue;
     const h = D.H[id].filter(x => x.d > from); if (!h.length) continue;
     const best = h.reduce((a, x) => x.best > a.best ? x : a), p = gxPercentile(id, best.best, bw, sex); if (p == null) continue;
-    out.push({ id, e1: best.best, x: best.best / bw, p, top: gxTop(p) });
+    const all = S.settings.rankAll !== false, pa = all ? gxPercentileAll(id, best.best, bw, sex) : p;
+    out.push({ id, e1: best.best, x: best.best / bw, p: pa, top: gxTop(pa) });
   }
   return { sex, bw, list: out.sort((a, b) => b.p - a.p) };
 }
 function gsRankSec(D) {
   const { sex, bw, list } = gsRanks(D); if (!list.length) return '';
-  const grp = t(sex === 'f' ? 'Frauen' : 'Männern');   // dative: unter / mit …
+  const grp = t(sex === 'f' ? 'Frauen' : 'Männern'), all = S.settings.rankAll !== false;   // dative: unter / mit …
   const rows = list.map(r => `<button class="row-item gs-ms gs-rk" data-gex="${r.id}">${gxMini(r.id)}<span class="grow"><span class="nm">${esc(gxName(r.id))}</span>
       <span class="gs-ms-bar"><i style="width:${Math.max(2, r.p).toFixed(1)}%"></i></span><span class="sub">${t('1RM {k} kg · {x} × Körpergewicht', { k: kgs(Math.round(r.e1 * 2) / 2), x: de(r.x, 2) })}</span></span>
     <span class="gs-ms-v"><b>${t('Top {n} %', { n: r.top })}</b><em>${t('stärker als {p} %', { p: Math.round(r.p) })}</em></span></button>`).join('');
-  return `<section class="card psec" id="secGv">${secHead('bars', t('Im Vergleich'), 'var(--p)')}
-    <p class="psec-meta">${t('Wie stark du bist – unter {g}, die Kraftsport machen', { g: grp })}</p>
+  return `<section class="card psec" id="secGv">${secHead('bars', t('Im Vergleich'), 'var(--p)', seg('gsRk', [['all', t('Alle')], ['lift', t('Kraftsport')]], all ? 'all' : 'lift', 'sm'))}
+    <p class="psec-meta">${all ? t('Wie stark du bist – unter allen erwachsenen {g}', { g: grp }) : t('Wie stark du bist – unter {g}, die Kraftsport machen', { g: grp })}</p>
     <div class="list gx-tpls gs-msl">${rows}</div>
     <details class="explain"><summary>${t('Wie wird das berechnet?')}</summary>
       <p>${t('Aus deinem besten Satz der letzten 90 Tage schätzt FitScan, wie viel du einmal schaffen würdest (1RM), und teilt das durch dein Körpergewicht ({w} kg). Verbreitete Kraftstandards teilen das in fünf Stufen: Wer Anfänger erreicht, ist stärker als etwa 5 % der Trainierenden, Einsteiger 20 %, Fortgeschritten 50 %, Erfahren 80 %, Sehr stark 95 %. Dazwischen rechnet FitScan gleichmäßig weiter.', { w: de(bw, 1) })}</p>
-      <p>${t('Verglichen wird mit {g}, die trainieren. Unter allen Menschen – die meisten machen keinen Kraftsport – liegst du deutlich weiter vorn; dafür gibt es aber keine verlässlichen Zahlen. Grob ist es ohnehin: Technik, Hebel und Alter spielen mit, bei Klimmzügen zählt dein Körpergewicht mit.', { g: grp })}</p></details></section>`;
+      <p>${all ? t('Von allen erwachsenen {g} gibt es keine Messungen, deshalb schätzt FitScan: Nur etwa 3 von 10 Erwachsenen machen regelmäßig Kraftsport (laut Robert Koch-Institut erfüllt rund ein Viertel die Empfehlung von zweimal pro Woche). Die übrigen 7 von 10 liegen untrainiert meist um die Anfänger-Stufe, mit breiter Streuung. Beides zusammen ergibt deinen Platz.', { g: grp })
+        : t('Verglichen wird mit {g}, die trainieren – die meisten Menschen machen keinen Kraftsport, unter allen liegst du deshalb weiter vorn.', { g: grp })}</p>
+      <p>${t('Grob ist es ohnehin: Technik, Hebel und Alter spielen mit, bei Klimmzügen zählt dein Körpergewicht mit.')}</p></details></section>`;
 }
 
 // ---------- Effort: how close to the limit ----------
@@ -244,7 +259,7 @@ function gsEffortSec(D) {
     h.forEach((x, k) => { if (x.d <= d8) return; const f = gxEffort(e, h, k); if (!f) return; (per[id] ||= []).push(f); if (x.d > d4) cnt[f.lv]++; });
   }
   const n = cnt.reduce((a, b) => a + b, 0);
-  const head = secHead('flame', t('Ausbelastung'), 'var(--flame)', n ? `<span class="psec-r">${t('{n} Übungen · 4 Wochen', { n })}</span>` : '');
+  const head = secHead('flame', t('Intensität'), 'var(--flame)', n ? `<span class="psec-r">${t('{n} Übungen · 4 Wochen', { n })}</span>` : '');
   if (n < 3) return `<section class="card psec" id="secGe">${head}<p class="hint flush">${t('Hier siehst du bald, wie nah du bei jeder Übung an dein Limit gehst – sobald du Übungen ein paar Mal mit mehreren Sätzen eingetragen hast.')}</p></section>`;
   const close = (cnt[2] + cnt[3]) / n, hard = cnt[3] / n;
   const bar = `<div class="gs-eff-bar">${[3, 2, 1, 0].map(l => cnt[l] ? `<i class="l${l}" style="flex:${cnt[l]}"></i>` : '').join('')}</div>
@@ -260,7 +275,7 @@ function gsEffortSec(D) {
   return `<section class="card psec" id="secGe">${head}
     <p class="gs-eff-top"><b>${Math.round(close * 100)} %</b> ${t('deiner Übungen der letzten 4 Wochen waren nah am Limit oder bis ans Limit.')}</p>${bar}
     <div class="list gx-tpls gs-msl">${rows}</div>${tip}
-    <details class="explain"><summary>${t('Wie wird das berechnet?')}</summary><p>${t('FitScan schaut auf zwei Dinge: Wie viele Wiederholungen wären mit dem Gewicht deines besten Satzes möglich gewesen – gerechnet aus deiner Bestleistung der 8 Wochen davor – und wie viele hast du gemacht? Und fallen die Wiederholungen von Satz zu Satz bei gleichem Gewicht ab (z. B. 13, 12, 8)? Dann warst du am Limit. Das stärkere Zeichen zählt. Eine Schätzung: Sie wird genauer, je öfter du eine Übung machst, und sie geht davon aus, dass du irgendwann schon mal ans Limit gegangen bist.')}</p></details></section>`;
+    <details class="explain"><summary>${t('Wie wird das berechnet?')}</summary><p>${t('FitScan schaut auf zwei Dinge: Wie viele Wiederholungen wären mit dem Gewicht deines besten Satzes möglich gewesen – gerechnet aus deiner Bestleistung der 8 Wochen davor – und wie viele hast du gemacht? Und fallen die Wiederholungen von Satz zu Satz bei gleichem Gewicht ab (z. B. 13, 12, 8)? Dann warst du am Limit. Das stärkere Zeichen zählt. Eine Schätzung: Sie wird genauer, je öfter du eine Übung machst, und sie geht davon aus, dass du irgendwann schon mal ans Limit gegangen bist.')}</p><p>${t('Je grüner, desto mehr bringt es für die Muskeln. Nah am Limit (1–3 Wiederholungen Reserve) und bis ans Limit wirken laut Studien ähnlich gut – bis ans Limit vielleicht etwas mehr, es kostet aber auch mehr Erholung. Moderat wirkt schwächer, locker kaum.')}</p></details></section>`;
 }
 
 // ---------- What makes a workout strong ----------

@@ -91,13 +91,22 @@ function gxCard(en, i) {
   let wi = 0;
   const rows = en.sets.map((s, si) => {
     const n = s.wu ? 'W' : ++wi, p = s.wu ? null : prevW[wi - 1], top = !s.wu && wi === 1;
-    return `${s.done && s.p ? gxGap(s.p) : ''}<div class="gx-row${s.done ? ' done' : ''}${top ? ' top' : ''}${s.wu ? ' wu' : ''}" data-row="${si}">
+    return `${s.done && s.p ? gxGap(s, i, si) : ''}<div class="gx-row${s.done ? ' done' : ''}${top ? ' top' : ''}${s.wu ? ' wu' : ''}" data-row="${si}">
       <span class="gx-n">${n}</span><span class="gx-prev">${p ? setTxt(e, p) : '–'}</span>
       <button class="gx-v" data-a="val" data-i="${i}" data-s="${si}" data-f="w">${e.kind === 'time' ? (+s.w ? '+' + kgs(s.w) : '–') : wTxt(e, s.w)}</button>
       <button class="gx-v" data-a="val" data-i="${i}" data-s="${si}" data-f="r">${repTxt(e, s.r)}</button>
       <button class="gx-ck" data-a="ck" data-i="${i}" data-s="${si}" aria-label="${t('Satz abhaken')}">${I('check')}</button></div>`;
   }).join('');
   const wl = e.kind === 'bw' ? t('+kg') : e.kind === 'assist' ? t('Hilfe') : e.eq === 'db' ? `kg<small>${t('je Hantel')}</small>` : 'kg', rl = e.kind === 'time' ? t('Zeit') : t('Wdh.');
+  // the volume (kg × reps of the working sets) as the table's last row: last time's under "Letztes Mal", today's
+  // growing with every ticked set – green with its plus once it passes last time. A weaker first set made up by more
+  // sets or reps shows here. No minus while the workout is still running.
+  let vol = '';
+  if (e.kind !== 'time' && last?.vol) {
+    const bw = gxBw(), now = en.sets.filter(isWork).reduce((a, s) => a + gxLoad(e, s.w, bw) * +s.r, 0), beat = now >= last.vol;
+    vol = `<div class="gx-row gx-vol${beat ? ' beat' : ''}"><span class="gx-n">${t('Vol.')}</span><span class="gx-prev">${de(last.vol)} kg</span>
+      <span class="gx-vol-now${now ? '' : ' none'}">${now ? de(now) + ' kg' : '–'}</span><span class="gx-vol-d">${beat ? signed(Math.round((now / last.vol - 1) * 100)) + ' %' : ''}</span></div>`;
+  }
   let line = '';
   if (info) {
     const up = info.d == null ? null : e.kind === 'time' ? (info.d > 0 ? 'up' : info.d < 0 ? 'down' : 'same') : info.pct > 1.5 ? 'up' : info.pct < -1.5 ? 'down' : 'same';
@@ -112,7 +121,7 @@ function gxCard(en, i) {
       <div class="grow"><h3>${esc(gxName(e))}</h3><p class="sub">${gxSub(e)} · ${gxRange(en)} ${e.kind === 'time' ? '' : t('Wdh.')}</p></div>
       <button class="icon-plain" data-a="menu" data-i="${i}" aria-label="${t('Mehr')}">${I('more')}</button></div>
     ${line}
-    <div class="gx-sets"><div class="gx-row gx-hd"><span>${t('Satz')}</span><span>${t('Letztes Mal')}</span><span>${wl}</span><span>${rl}</span><span></span></div>${rows}</div>
+    <div class="gx-sets"><div class="gx-row gx-hd"><span>${t('Satz')}</span><span>${t('Letztes Mal')}</span><span>${wl}</span><span>${rl}</span><span></span></div>${rows}${vol}</div>
     <button class="gx-addset" data-a="addset" data-i="${i}">${I('plus')}${t('Satz')}</button></section>`;
 }
 // Re-draw one card; its figure is moved over so the animation runs on without a jump.
@@ -133,13 +142,32 @@ function gxProgress() {
 const gxStarted = a => !!a?.ex.some(en => en.sets.some(x => x.done));
 // Rest tracking: a set logged now gets the time since the set logged before it (any exercise) as its rest. Breaks
 // over 20 minutes are not counted as rest.
-function gxMark(a, s) {
-  const prev = Math.max(0, ...a.ex.flatMap(en => en.sets).filter(x => x !== s && x.done && x.at).map(x => x.at));
-  s.at = Date.now(); delete s.p;
-  if (prev && s.at - prev <= 20 * 60000) s.p = Math.round((s.at - prev) / 1000);
+// Rest between sets. Automatic (the default): the time between two ticked sets minus how long the set itself took,
+// since that was work, not rest: about 3 s a rep (4 s when heavy, 5 reps or fewer) plus 8 s to get into position;
+// a timed set takes its seconds. Such a rest keeps the deducted seconds (pd) and is marked "auto".
+// Manual (switched off in the settings): from tapping "Pause starten" to stopping it.
+const gxAutoRest = () => S.gym.autoRest !== false;
+const gxSetSec = (e, s) => e.kind === 'time' ? Math.round(+s.r || 0) + 5 : +s.r > 0 ? Math.min(150, Math.round(8 + +s.r * (+s.r <= 5 ? 4 : 3))) : 0;
+function gxMark(a, s, e) {
+  const now = Date.now(), prev = Math.max(0, ...a.ex.flatMap(en => en.sets).filter(x => x !== s && x.done && x.at).map(x => x.at));
+  s.at = now; delete s.p; delete s.pd;
+  const keep = (raw, d) => { if (raw - d >= 10 && raw <= 20 * 60) { s.p = raw - d; if (d) s.pd = d; } };
+  if (gxAutoRest()) { if (prev) keep(Math.round((now - prev) / 1000), gxSetSec(e, s)); return; }
+  // manual: a rest still running when the next set is ticked ends there, less that set's own time
+  if (a.restT0) keep(Math.round(((a.restStop || now) - a.restT0) / 1000), a.restStop ? 0 : gxSetSec(e, s));
+  if (a.restT0 && !a.restStop) { a.restEnd = null; a.restOver = null; gxWakeOff(); }
+  a.restT0 = a.restStop = a.restIdle = null;
 }
-const gxUnmark = s => { delete s.at; delete s.p; };
-const gxGap = p => `<div class="gx-gap">${I('timer')}<span>${t('Pause')} <b>${durTxt(p * 1000)}</b></span></div>`;
+// a ticked set edited later (other reps): its deducted time follows
+function gxRemark(e, s) { if (s.pd == null || !s.p) return; const d = gxSetSec(e, s); s.p = Math.max(10, s.p + s.pd - d); s.pd = d; }
+const gxUnmark = s => { delete s.at; delete s.p; delete s.pd; };
+const gxGap = (s, i, si) => `<button class="gx-gap" data-a="gap" data-i="${i}" data-s="${si}">${I('timer')}<span>${t('Pause')} <b>${durTxt(s.p * 1000)}</b></span>${s.pd != null ? `<em>${t('auto')}</em>` : ''}</button>`;
+// after a working set: the countdown starts by itself – in manual mode only a "Pause starten" button shows
+function gxAfterSet() {
+  if (gxAutoRest()) return gxRestStart();
+  const a = S.gym.active; if (!a || !S.gym.rest) return;
+  a.restIdle = Date.now(); save(); gxRestShow();
+}
 function gxClick(ev) {
   const b = ev.target.closest('[data-a]'); if (!b) return;
   const a = S.gym.active; if (!a) return gymHide();
@@ -155,21 +183,26 @@ function gxClick(ev) {
     case 'ck': return gxCheck(i, si);
     case 'addset': { const l = en.sets.at(-1); en.sets.push({ w: l?.w ?? (gx(en.x).kind ? 0 : null), r: l?.r ?? null, done: false, wu: false }); save(); gxCardUpdate(i); gxProgress(); return; }
     case 'restm': case 'restp': if (a.restEnd) { a.restEnd += (b.dataset.a === 'restp' ? 15 : -15) * 1000; a.restLen = Math.max(15, (a.restLen || 0) + (b.dataset.a === 'restp' ? 15 : -15)); save(); gxRestShow(); } return;
-    case 'restx': a.restEnd = null; a.restOver = null; save(); gxWakeOff(); return gxRestShow();
+    case 'rests': a.restIdle = null; a.restT0 = Date.now(); a.restStop = null; return gxRestStart();
+    case 'restx':
+      if (a.restT0 && !a.restStop && !a.restIdle) { a.restStop = Date.now(); toast(t('Pause gestoppt · {d}', { d: durTxt(a.restStop - a.restT0) })); }
+      a.restEnd = null; a.restOver = null; a.restIdle = null; save(); gxWakeOff(); return gxRestShow();
+    case 'gap': { const s = en?.sets[si]; if (!s?.p) return;
+      return toast(s.pd != null ? t('Automatisch: {r} zwischen den Sätzen, abzüglich ca. {d} s für den Satz', { r: durTxt((s.p + s.pd) * 1000), d: s.pd }) : t('Selbst gestartet und gestoppt')); }
   }
 }
 function gxCheck(i, si) {
   const a = S.gym.active, en = a.ex[i], s = en.sets[si], e = gx(en.x);
   if (s.done) { s.done = false; gxUnmark(s); save(); gxCardUpdate(i); gxProgress(); return; }
   if (!(+s.r > 0) || (s.w == null && !e.kind)) return gxSetPad(i, si, s.w == null && !e.kind ? 'w' : 'r');
-  s.done = true; if (s.w == null) s.w = 0; gxMark(a, s); save(); haptic(); gxCardUpdate(i, si); gxProgress();
-  if (!s.wu) gxRestStart();
+  s.done = true; if (s.w == null) s.w = 0; gxMark(a, s, e); save(); haptic(); gxCardUpdate(i, si); gxProgress();
+  if (!s.wu) gxAfterSet();
 }
 function gxSetPad(i, si, field) {
   const a = S.gym.active, en = a.ex[i], s = en.sets[si], e = gx(en.x), last = gxHist(en.x).at(-1);
   const wn = en.sets.slice(0, si + 1).filter(x => !x.wu).length;
   gxPad({ e, s, field, title: `${s.wu ? t('Aufwärmen') : t('Satz {n}', { n: wn })} · ${gxName(e)}`, prev: s.wu ? null : last?.sets[wn - 1], ok: t(s.done ? 'Speichern' : 'Satz abhaken'),
-    onOk: v => { const was = s.done; Object.assign(s, v, { done: true }); if (!was) gxMark(a, s); save(); haptic(); gxCardUpdate(i, si); gxProgress(); if (!was && !s.wu) gxRestStart(); },
+    onOk: v => { const was = s.done; Object.assign(s, v, { done: true }); was ? gxRemark(e, s) : gxMark(a, s, e); save(); haptic(); gxCardUpdate(i, si); gxProgress(); if (!was && !s.wu) gxAfterSet(); },
     onDel: () => { en.sets.splice(si, 1); if (!en.sets.length) a.ex.splice(i, 1); save(); a.ex[i] ? (gxCardUpdate(i), gxProgress()) : gxRender(); } });
 }
 
@@ -267,11 +300,12 @@ function gxRestStart(sec = S.gym.rest) {
 const gxOver = a => !a?.restEnd && a?.restOver && Date.now() - a.restOver < 10 * 60000;
 function gxRestShow() {
   const a = S.gym.active, el = $('#gxRest'); if (!el) return;
-  const over = gxOver(a);
-  if (!a?.restEnd && !over) { el.classList.add('hidden'); el.classList.remove('done'); return; }
-  if (!el.firstChild) el.innerHTML = `<span class="gx-rest-ring"><i>${I('check')}</i></span><span class="gx-rest-t"><small></small><b></b></span>
+  const over = gxOver(a), idle = !a?.restEnd && !over && !!a?.restIdle;
+  if (!a?.restEnd && !over && !idle) { el.classList.add('hidden'); el.classList.remove('done', 'idle'); return; }
+  if (!el.firstChild) el.innerHTML = `<button class="gx-rest-go" data-a="rests">${I('play')}${t('Pause starten')}</button><span class="gx-rest-ring"><i>${I('check')}</i></span><span class="gx-rest-t"><small></small><b></b></span>
     <button data-a="restm" aria-label="−15 s">−15</button><button data-a="restp" aria-label="+15 s">+15</button><button data-a="restx" aria-label="${t('Pause beenden')}">${I('x')}</button>`;
-  el.classList.remove('hidden'); el.classList.toggle('done', !!over);
+  el.classList.remove('hidden'); el.classList.toggle('done', !!over); el.classList.toggle('idle', idle);
+  if (idle) return;
   if (over) { $('small', el).textContent = t('Pause vorbei'); $('b', el).textContent = '+' + durTxt(Date.now() - a.restOver); el.style.setProperty('--k', 1); return; }
   const left = Math.max(0, a.restEnd - Date.now()), k = a.restLen ? 1 - left / (a.restLen * 1000) : 0;
   $('small', el).textContent = t('Pause'); $('b', el).textContent = durTxt(left + 999); el.style.setProperty('--k', Math.min(1, Math.max(0, k)));
@@ -309,7 +343,8 @@ function gxExMenu(i) {
       ${i > 0 ? navRow('gmUp', 'arrowR', t('Nach oben')) : ''}${i < a.ex.length - 1 ? navRow('gmDn', 'arrowR', t('Nach unten')) : ''}</div>
     <p class="list-h">${t(time ? 'Zielzeit' : 'Wiederholungsbereich')}</p>${seg('gmRange', ranges.map(([l, h]) => [`${l}-${h}`, `${l}–${h}`]), `${en.lo}-${en.hi}`, 'sm')}
     <p class="list-h">${t('Pause nach jedem Satz')}</p>${seg('gmRest', rests.map(([s, l]) => [s, l]), S.gym.rest, 'sm')}
-    <div class="card list" style="margin-top:12px">${switchRow('gmSnd', t('Gong am Ende der Pause'), S.gym.restSound !== false, t('Das Display bleibt in der Pause an, damit der Timer weiterläuft'))}</div>
+    <div class="card list" style="margin-top:12px">${switchRow('gmSnd', t('Gong am Ende der Pause'), S.gym.restSound !== false, t('Das Display bleibt in der Pause an, damit der Timer weiterläuft'))}
+      ${switchRow('gmAuto', t('Pausen automatisch messen'), gxAutoRest(), t('Ohne die geschätzte Satzdauer. Aus: Pause selbst starten und stoppen.'))}</div>
     <button class="btn block plain danger-text" id="gmDel">${t('Übung entfernen')}</button>`, sh => {
     $('#gmInfo', sh).onclick = () => gxDetail(en.x);
     $('#gmWu', sh).onclick = () => { const f = en.sets.find(s => !s.wu); en.sets.unshift({ w: f?.w ? Math.round(f.w * 0.5 / gxInc(e)) * gxInc(e) : f?.w ?? null, r: 10, done: false, wu: true }); save(); closeSheet(); gxCardUpdate(i); gxProgress(); };
@@ -320,6 +355,7 @@ function gxExMenu(i) {
     bindSeg(sh, 'gmRange', v => { const [l, h] = v.split('-').map(Number); en.lo = l; en.hi = h; save(); gxCardUpdate(i); });
     bindSeg(sh, 'gmRest', v => { S.gym.rest = +v; save(); });
     $('#gmSnd', sh).onchange = e => { S.gym.restSound = e.target.checked; save(); if (e.target.checked) { gxAudio(); gxGong(); } };
+    $('#gmAuto', sh).onchange = e => { S.gym.autoRest = e.target.checked; a.restT0 = a.restStop = a.restIdle = null; save(); gxRestShow(); };
     $('#gmDel', sh).onclick = async () => {
       if (en.sets.some(x => x.done) && !await confirmSheet({ title: t('Übung entfernen?'), text: t('Die abgehakten Sätze dieser Übung werden nicht gespeichert.'), ok: t('Entfernen'), danger: true })) return;
       const [x] = a.ex.splice(i, 1); save(); closeSheet(); gxRender(); gxProgress(); undoable(t('Übung entfernt'), () => { a.ex.splice(i, 0, x); save(); gxRender(); }); };
@@ -488,7 +524,7 @@ function gxDetail(id, back) {
   const lv = best && gxLevel(id, best.best, bw, sex), time = e.kind === 'time';
   const lvHtml = lv != null ? `<div class="gx-level"><div class="gx-level-h"><span>${t('Kraftniveau')}</span><b>${t(GX_LEVELS[Math.min(4, Math.round(lv))])}</b></div>
     <div class="gx-lvbar">${GX_LEVELS.map((_, k) => `<i class="${lv >= k + 0.5 ? 'on' : ''}"></i>`).join('')}<em style="left:${Math.min(100, lv / 4 * 100)}%"></em></div>
-    <p class="hint flush">${t('{x} × dein Körpergewicht – nach verbreiteten Kraftstandards, grob.', { x: de(best.best / bw, 2) })} ${(p => t('Damit gehörst du zu den stärksten {n} % der {g}, die Kraftsport machen.', { n: gxTop(p), g: t(sex === 'f' ? 'Frauen' : 'Männer') }))(gxPercentile(id, best.best, bw, sex))}</p></div>` : '';
+    <p class="hint flush">${t('{x} × dein Körpergewicht – nach verbreiteten Kraftstandards, grob.', { x: de(best.best / bw, 2) })} ${(p => t('Damit gehörst du zu den stärksten {n} % der {g}, die Kraftsport machen.', { n: gxTop(p), g: t(sex === 'f' ? 'Frauen' : 'Männer') }))(gxPercentile(id, best.best, bw, sex))} ${t('Unter allen erwachsenen {g}: etwa Top {n} %.', { n: gxTop(gxPercentileAll(id, best.best, bw, sex)), g: t(sex === 'f' ? 'Frauen' : 'Männern') })}</p></div>` : '';
   openSheet(`${sheetHead(esc(gxName(e)), `${[e.mu, ...e.sec].map(muName).join(' · ')}`, backBtn(back))}
     <div class="gx-det-fig">${GF.svg(e)}</div>
     <div class="gx-det-tags"><span class="pill">${t(GX_EQ[e.eq] || '')}</span>${e.kind === 'bw' ? `<span class="pill">${t('Gewicht = Zusatzgewicht')}</span>` : e.kind === 'assist' ? `<span class="pill">${t('Gewicht = Unterstützung')}</span>` : ''}${e.eq === 'db' ? `<span class="pill">${t('Gewicht je Hantel')}</span>` : ''}</div>
@@ -676,13 +712,16 @@ function gxWeekSec(ss) {
     <div class="gx-week">${days.map(d => { const n = ss.filter(s => s.d === d).length; return `<div class="gx-day${n ? ' on' : ''}${d === td ? ' today' : ''}${d > td ? ' future' : ''}"><span>${letter(d)}</span><i>${n ? I('check') : ''}</i></div>`; }).join('')}</div>
     <div class="gx-stats">${stat(t('Trainings'), de(wk.length))}${stat(t('Sätze'), de(st.sets))}${stat(t('Volumen'), tonTxt(st.vol))}</div></section>`;
 }
-// Hard sets per muscle over the last 7 days, against the 10–20 sets a week that research finds best for growth.
+// Hard sets per muscle over the last 7 days. Research (Pelland et al. 2026, 67 studies; Baz-Valle et al. 2022) finds
+// growth rising with sets but each set adding less: training works from about 5 a week, 10–20 is the best return,
+// above 20 there is little more to gain for more recovery – no harm, so no warning colour. The band shows that as a
+// gradient (rising from 5, full from 10 to 20, fading out after 20); a bar is full green only inside 10–20.
 function gxMuscleSec() {
   const ms = gxMuscleSets(addDays(today(), -6)), keys = GX_MU.map(m => m[0]).filter(k => ms[k] > 0 || ['chest', 'back', 'shoulders', 'biceps', 'triceps', 'quads', 'hams', 'glutes', 'abs'].includes(k));
-  const max = 24;
+  const max = 28;
   return `<section class="card psec">${secHead('target', t('Sätze pro Muskel'), 'var(--p)', `<span class="psec-r">${t('7 Tage')}</span>`)}
     <div class="gx-mus">${keys.map(k => { const n = ms[k], c = n >= 10 && n <= 20 ? 'ok' : n > 20 ? 'hi' : n > 0 ? 'lo' : ''; return `<div class="gx-mu ${c}"><span class="gx-mu-n">${muName(k)}</span><span class="gx-mu-b"><em></em><i style="width:${Math.min(100, n / max * 100)}%"></i></span><b>${de(n, n % 1 ? 1 : 0)}</b></div>`; }).join('')}</div>
-    <p class="hint">${t('Der grüne Bereich (10–20 harte Sätze pro Woche) gilt in Studien als guter Rahmen für Muskelaufbau. Hilfsmuskeln zählen halb.')}</p></section>`;
+    <p class="hint">${t('Am meisten bringen 10–20 harte Sätze pro Woche. Darüber wächst der Muskel kaum noch mehr, braucht aber mehr Erholung. Hilfsmuskeln zählen halb.')}</p></section>`;
 }
 // Strength: the exercises done most, the estimated 1RM of the first working set over time and its change.
 function gxStrengthSec(ss) {
@@ -708,22 +747,23 @@ function gxInsight(ss = gxSessions()) {
   return { p: med, n: ch.length, from, dw, weeks: Math.max(2, Math.round(daysBetween(from, today()) / 7)) };
 }
 function gxMuscleEst() {
-  const pr = S.profile, prof = gxProfile(); if (!pr?.height || !prof || prof.lv == null) return null;
-  const w = currentWeight(), m = pr.height / 100, sex = pr.sex === 'f' ? 'f' : 'm';
-  const age = +pr.age || 30, agePen = age > 40 ? (age - 40) * 0.04 : 0;
-  const ffmiS = gxFfmiFor(prof.lv, sex) - agePen, leanS = (ffmiS - 6.1 * (1.8 - m)) * m * m;
+  const pr = S.profile, sl = gxStrengthLean(); if (!sl) return null;
+  const w = currentWeight(), sex = pr.sex === 'f' ? 'f' : 'm', ffmiS = sl.ffmi, leanS = sl.lean;
   const bh = bfHistory().filter(x => x.d >= addDays(today(), -120)), lb = bh.at(-1);
   const leanM = lb && w ? w * (1 - lb.v / 100) : null;
-  // the measurement counts twice as much as the strength estimate (strength also depends on technique and leverage)
-  const lean = leanM != null ? (2 * leanM + leanS) / 3 : leanS;
-  return { lean, leanS, leanM, lb, w, ffmi: ffmiOf(lean, pr.height), ffmiM: leanM != null ? ffmiOf(leanM, pr.height) : null, ffmiS, lv: prof.lv, bf: w ? (1 - lean / w) * 100 : null, sex };
+  // an AI measurement since v52 already has the strength in it (incl): taken as it is. Any other measurement counts
+  // twice as much as the strength estimate (strength also depends on technique and leverage).
+  const incl = !!lb?.ai?.str;
+  const lean = leanM == null ? leanS : incl ? leanM : (2 * leanM + leanS) / 3;
+  return { lean, leanS, leanM, lb, w, incl, ffmi: ffmiOf(lean, pr.height), ffmiM: leanM != null ? ffmiOf(leanM, pr.height) : null, ffmiS, lv: sl.lv, bf: w ? (1 - lean / w) * 100 : null, sex };
 }
 // How the strength check works, with the person's own numbers – the same under Training and under body fat.
 function gxMuscleHow(e) {
   if (!e) return '';
   const age = +S.profile?.age || 30, p = [t('Aus deinen besten Sätzen der letzten 90 Tage bei Grundübungen (Bankdrücken, Kniebeuge, Kreuzheben, Schulterdrücken, Rudern, Klimmzüge) schätzt FitScan, wie viel du einmal schaffen würdest, und setzt das ins Verhältnis zu deinem Körpergewicht. Daraus ergibt sich dein Trainingsstand: {l}.', { l: t(GX_LEVELS[Math.min(4, Math.round(e.lv))]) }),
     t('So starke Menschen haben ohne Doping typischerweise einen FFMI von etwa {f} (Magermasse geteilt durch Körpergröße², auf 1,80 m umgerechnet). Bei deiner Größe sind das rund {s} kg Magermasse.', { f: de(e.ffmiS, 1), s: de(e.leanS, 1) }) + (age > 40 ? ' ' + t('Ab 40 rechnet FitScan bei gleicher Kraft mit etwas weniger Muskeln.') : '')];
-  if (e.leanM != null) p.push(
+  if (e.incl) p.push(t('Deine KI-Messung vom {d} hat deine Kraft schon eingerechnet – zusammen mit Fotos, Größe, Gewicht und Alter. {w} kg bei {b} % Körperfett ergeben {a} kg Magermasse, FFMI {f}.', { d: fmtShort(e.lb.d), w: de(e.w, 1), b: de(e.lb.v, 1), a: de(e.leanM, 1), f: de(e.ffmiM, 1) }));
+  else if (e.leanM != null) p.push(
     t('Deine Messung ({m} vom {d}): {w} kg bei {b} % Körperfett ergibt {a} kg Magermasse, FFMI {f}. Liegen die beiden FFMI mehr als 1,5 auseinander, ist wohl eine der Schätzungen daneben – Körperfett per Foto, Kamera oder Waage irrt oft um 3–5 Prozentpunkte.', { m: bfMethodName(e.lb), d: fmtShort(e.lb.d), w: de(e.w, 1), b: de(e.lb.v, 1), a: de(e.leanM, 1), f: de(e.ffmiM, 1) }),
     t('Verrechnet zählt die Messung doppelt und die Kraft einfach, weil Kraft auch von Technik und Hebeln abhängt: ({a} × 2 + {s}) ÷ 3 = {l} kg Magermasse, bei {w} kg also ≈ {v} % Körperfett. Eine grobe Schätzung – genauer ist eine DEXA-Messung.', { a: de(e.leanM, 1), s: de(e.leanS, 1), l: de(e.lean, 1), w: de(e.w, 1), v: de(e.bf, 0) }));
   return `<details class="explain"><summary>${t('Wie wird das berechnet?')}</summary>${p.map(x => `<p>${x}</p>`).join('')}</details>`;
@@ -742,12 +782,13 @@ function gxBodySec() {
   if (est) {
     const fit = est.ffmiM == null ? null : est.ffmiM - est.ffmiS, lvl = t(GX_LEVELS[Math.min(4, Math.round(est.lv))]);
     const note = est.ffmiM == null ? t('Aus deiner Kraft geschätzt – miss dein Körperfett, dann wird die Schätzung genauer.')
+      : est.incl ? t('Die KI-Messung hat deine Kraft schon eingerechnet.')
       : Math.abs(fit) <= 1.5 ? t('Messung und Kraft passen gut zusammen.')
       : fit > 0 ? t('Laut Messung mehr Muskeln, als deine Kraft vermuten lässt – vielleicht wurde dein Körperfett etwas zu niedrig geschätzt.')
       : t('Laut Messung weniger Muskeln, als deine Kraft vermuten lässt – vielleicht wurde dein Körperfett etwas zu hoch geschätzt.');
     body = `<div class="gx-body-n"><div><span>${t('Magermasse')}</span><b>${de(est.lean, 1)}<small>kg</small></b></div><div><span>FFMI</span><b>${de(est.ffmi, 1)}</b></div>${est.bf != null ? `<div><span>${t('Körperfett')}</span><b>≈ ${de(est.bf, 0)}<small>%</small></b></div>` : ''}</div>
       <div class="gx-level"><div class="gx-level-h"><span>${t('Trainingsstand')}</span><b>${lvl}</b></div><div class="gx-lvbar">${GX_LEVELS.map((_, k) => `<i class="${est.lv >= k + 0.5 ? 'on' : ''}"></i>`).join('')}<em style="left:${Math.min(100, est.lv / 4 * 100)}%"></em></div></div>
-      <p class="hint flush">${est.leanM != null ? t('{m} vom {d}: {a} kg · aus deiner Kraft: ≈ {b} kg.', { m: bfMethodName(est.lb), d: fmtShort(est.lb.d), a: de(est.leanM, 1), b: de(est.leanS, 0) }) + ' ' : ''}${note}</p>
+      <p class="hint flush">${est.leanM != null && !est.incl ? t('{m} vom {d}: {a} kg · aus deiner Kraft: ≈ {b} kg.', { m: bfMethodName(est.lb), d: fmtShort(est.lb.d), a: de(est.leanM, 1), b: de(est.leanS, 0) }) + ' ' : ''}${note}</p>
       ${gxMuscleHow(est)}
       ${est.leanM == null ? `<button class="btn block secondary" id="gxBf">${I('camera')}${t('Körperfett per KI messen')}</button>` : ''}`;
   }
@@ -768,12 +809,25 @@ function gxAllSessions() {
 
 // For the AI body-fat estimate: how and how hard this person trains (in English, for the prompt) and a short line
 // for the screen that shows what is sent.
-function gxAiInfo(d = today()) {
+// What the logged strength says about muscle: drug-free lifters at this level typically have this FFMI (from 40 on a
+// little less), so this much lean mass at the person's height – and at a given weight, the body fat that goes with
+// it. ± 1.5 FFMI, as leverage, technique and training history shift it.
+function gxStrengthLean(d = today(), wt = currentWeight()) {
+  const pr = S.profile, prof = gxProfile(d); if (!pr?.height || !prof || prof.lv == null) return null;
+  const m = pr.height / 100, sex = pr.sex === 'f' ? 'f' : 'm', age = +pr.age || 30;
+  const ffmi = gxFfmiFor(prof.lv, sex) - (age > 40 ? (age - 40) * 0.04 : 0), lean = (ffmi - 6.1 * (1.8 - m)) * m * m, sd = 1.5 * m * m;
+  return { lv: prof.lv, ffmi, lean, sd, bf: wt > 0 ? Math.max(3, (1 - lean / wt) * 100) : null, bfSd: wt > 0 ? sd / wt * 100 : null };
+}
+// For the AI body-fat estimate: how often and how strong, and what that strength means for lean mass and body fat at
+// the weight of the photos – one combined estimate comes back, the app does not correct it afterwards.
+function gxAiInfo(d = today(), wt) {
   const pf = gxProfile(d); if (!pf) return null;
   const nm = { bench: 'bench press', squat: 'back squat', deadlift: 'deadlift', ohp: 'overhead press', row_bar: 'barbell row', pullup: 'pull-up (body + added weight)', chinup: 'chin-up (body + added weight)', bench_db: 'dumbbell bench press (per dumbbell)', smith_bench: 'Smith machine bench press' };
   const lifts = pf.lifts.sort((a, b) => b.n - a.n).slice(0, 4);
   const en = `strength training about ${Math.round(pf.perWeek * 10) / 10}× per week for ${pf.weeks} weeks` + (lifts.length ? `; estimated 1-rep max: ${lifts.map(l => `${nm[l.id] || l.id} ${Math.round(l.e1)} kg (${(l.e1 / pf.bw).toFixed(2)}× body weight)`).join(', ')}` : '')
     + (pf.lv != null ? `; overall strength level ${['beginner', 'novice', 'intermediate', 'advanced', 'elite'][Math.min(4, Math.round(pf.lv))]}` : '');
+  const sl = wt > 0 ? gxStrengthLean(d, wt) : null;
+  const exp = sl?.bf != null ? `. Strength-based expectation: drug-free lifters this strong typically have an FFMI near ${sl.ffmi.toFixed(1)}, about ${Math.round(sl.lean)} kg lean mass at this height – at ${Math.round(wt * 10) / 10} kg that would mean about ${Math.round(sl.bf)} % body fat (DXA), give or take ${Math.round(sl.bfSd)} points (leverage, technique and training history shift it)` : '';
   const short = t('Krafttraining {n}×/Woche', { n: de(pf.perWeek, pf.perWeek < 1.95 ? 1 : 0) }) + (lifts[0] ? ` · ${gxName(lifts[0].id)} ${de(Math.round(lifts[0].e1))} kg 1RM` : '');
-  return { en, short };
+  return { en: en + exp, short, sl };
 }
