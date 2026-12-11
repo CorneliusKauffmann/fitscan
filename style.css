@@ -1506,6 +1506,15 @@ body.gx-on { overflow: hidden; }
 .ci-fit div { display: flex; flex-direction: column; gap: 2px; }
 .ci-fit b { font-size: 17px; font-weight: 750; }
 .ci-src { margin-top: 2px; }
+/* muscle built */
+.mu-top { display: flex; align-items: center; gap: 12px; margin: 8px 0 4px; }
+.mu-top b { font-size: 30px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mu-top b.good { color: var(--good); }
+.mu-top b small { font-size: 15px; font-weight: 700; }
+.mu-top span { font-size: 13px; line-height: 1.35; color: var(--mut); }
+.mu-from { position: relative; }
+.mu-from input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
+.mu-from .ic { width: 14px; height: 14px; }
 .gx-addset { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 42px; border: 0; background: none; color: var(--acc); font-size: 14.5px; font-weight: 650; }
 .gx-addset .ic { width: 17px; height: 17px; stroke-width: 2.4; }
 /* Rest timer: a dark pill at the bottom of the workout */

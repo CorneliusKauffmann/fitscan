@@ -2,7 +2,7 @@
 /* FitScan – progress: an overview, then weight, body fat, body measurements, nutrition, expenditure and water, each with its chart. */
 const MEAS = [['waist', 'Taille'], ['hip', 'Hüfte'], ['chest', 'Brust'], ['arm', 'Oberarm'], ['thigh', 'Oberschenkel'], ['neck', 'Hals'], ['bf', 'Körperfett']];
 const measUnit = k => k === 'bf' ? '%' : 'cm';
-const METRICS = [['weight', 'Gewicht'], ['bf', 'Körperfett'], ['kcal', 'Kalorien'], ['tdee', 'Verbrauch'], ['macros', 'Makros'], ['protein', 'Protein'], ['weekly', 'Wochenschnitt'], ['meas', 'Körpermaße'], ['water', 'Wasser'], ['gym', 'Krafttraining']];
+const METRICS = [['weight', 'Gewicht'], ['bf', 'Körperfett'], ['muscle', 'Muskelaufbau'], ['kcal', 'Kalorien'], ['tdee', 'Verbrauch'], ['macros', 'Makros'], ['protein', 'Protein'], ['weekly', 'Wochenschnitt'], ['meas', 'Körpermaße'], ['water', 'Wasser'], ['gym', 'Krafttraining']];
 const RANGES = [[7, 'Letzte 7 Tage'], [30, 'Letzte 30 Tage'], [90, 'Letzte 90 Tage'], [365, 'Letztes Jahr']];
 const RANGE_SHORT = { 7: '7 T', 30: '30 T', 90: '3 M', 365: '1 J' };
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
@@ -47,7 +47,7 @@ function goProgress(tab, sec = null) {
 const ptabsBottom = () => $('.ptabs')?.getBoundingClientRect().bottom ?? $('.topbar').getBoundingClientRect().bottom;
 const charts = {};
 let chartIO = null;
-const CHART_DEF = { weight: { range: 90 }, bf: { range: 0, bfm: 'pct' }, meas: { range: 0, meas: 'waist' }, food: { range: 30, sub: 'kcal', type: 'line' }, tdee: { range: 90 }, water: { range: 30 }, gym: { range: 0, sub: 'idx' } };
+const CHART_DEF = { weight: { range: 90 }, bf: { range: 0, bfm: 'pct' }, meas: { range: 0, meas: 'waist' }, food: { range: 30, sub: 'kcal', type: 'line' }, tdee: { range: 90 }, water: { range: 30 }, gym: { range: 0, sub: 'idx' }, muscle: { range: 0 } };
 const cstate = k => ui.charts[k] ||= { ...CHART_DEF[k] };
 const secHead = (icon, title, color, right = '') => `<div class="psec-head"><h3 style="--sec-c:${color}">${I(icon)}<span>${title}</span></h3>${right}</div>`;
 const chartHtml = () => `<div class="chartbox"><canvas role="img"></canvas></div>
@@ -67,7 +67,7 @@ function renderProgress(v) {
   let html = `<div class="ptabs">${seg('pTabs', PTABS.map(([k, l]) => [k, t(l)]), tab, 'ptabs-seg')}</div>`;
   if (tab === 'ov') html += checkinDue() ? `<button class="card banner" id="ciOpen"><span class="banner-ic">${I('calendar')}</span><span class="grow"><b>${t('Kalorienziel prüfen')}</b><span class="sub">${t(S.goals.manual ? 'Was bewirkt dein Kalorienziel?' : 'Passt dein Ziel noch zu deinem Verbrauch?')}</span></span><span class="badge">${t('Fällig')}</span>${I('chevR', 'chev')}</button>` : '';
   if (tab === 'ov') html += overviewHtml({ ws, wd, last, rate, p, bh, lb, w, est, cur });
-  if (tab === 'body') html += weightSec(ws, last, p, wd) + bfSec(bh, lb, w, p) + BD.sec() + measSec();
+  if (tab === 'body') html += weightSec(ws, last, p, wd) + bfSec(bh, lb, w, p) + muSec() + BD.sec() + measSec();
   if (tab === 'food') {
     html += foodSec(cur, prev) + energySec(est);
     if (Object.values(S.water).some(x => x > 0)) html += `<section class="card psec" id="secWa" data-chart="water">${secHead('drop', t('Wasser'), 'var(--acc)')}${chartHtml()}</section>`;
@@ -224,6 +224,69 @@ function bfStrengthHtml(lb) {
     <span>${t(k)}${!ok && e.bf != null ? ' ' + t('Mit deiner Kraft verrechnet: ≈ {v} %.', { v: de(e.bf, 0) }) : ''}</span>${gxMuscleHow(e)}</span></div>`;
 }
 
+// ---------- Muscle built: lean mass day by day ----------
+// A Kalman smoother over the days with two states: lean mass L and the offset b of the strength estimate (technique
+// and leverage make it run high or low for one person, about the same way all the time). Each day L may drift a
+// little (sd 0.1 kg). A body-fat measurement gives L directly – trend weight × (1 − body fat), as exact as the
+// measurement (its range; ±3 points are about ±2.5 kg). The logged strength gives L + b once a week (gxStrengthLean:
+// the lean mass drug-free lifters that strong typically carry). So the measurements set the level and strength the
+// shape between them; with strength only, the change still shows. Lean mass counts as muscle here – mostly it is,
+// plus some water and glycogen that come with it. Smoothed back and forth (RTS), so a day also learns from later data.
+let leanCache = null;
+function leanModel() {
+  const ws = weightSeries(); if (!ws.length || !S.profile?.height) return null;
+  const bfd = Object.keys(S.measures).filter(d => S.measures[d].bf != null).sort(), ss = S.gym?.sessions || [];
+  const key = [ws.length, ws.at(-1).t, bfd.map(d => d + S.measures[d].bf).join(), ss.length, ss.at(-1)?.d, today()].join('|');
+  if (leanCache?.key === key) return leanCache.m;
+  const end = today(), wAt = d => trendAt(ws, d) ?? currentWeight();
+  const gd = ss.map(s => s.d).sort(), start = [bfd[0], gd[0]].filter(Boolean).map(d => d < ws[0].d ? ws[0].d : d).sort()[0];
+  if (!start || start > end) return (leanCache = { key, m: null }).m;
+  const days = []; for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
+  const obs = days.map((d, i) => {
+    const o = [], m = S.measures[d], w = wAt(d);
+    if (m?.bf != null && w) { const ci = m.bfci, sbf = ci ? Math.max(1.5, (ci[1] - ci[0]) / 3) : 3; o.push({ h: [1, 0], y: w * (1 - m.bf / 100), r: (w * sbf / 100) ** 2 }); }
+    if ((days.length - 1 - i) % 7 === 0) { const sl = typeof gxStrengthLean === 'function' ? gxStrengthLean(d, w) : null; if (sl) o.push({ h: [1, 1], y: sl.lean, r: 1.5 ** 2, s: 1 }); }
+    return o;
+  });
+  if (!obs.some(o => o.length)) return (leanCache = { key, m: null }).m;
+  // start: the first body fat if there is one, else the strength estimate, else 20 % body fat – all very unsure
+  const f0 = bfd.find(d => d >= start), w0 = wAt(start);
+  let x = [f0 ? wAt(f0) * (1 - S.measures[f0].bf / 100) : (obs.flat().find(o => o.s)?.y ?? w0 * 0.8), 0], P = [[25, 0], [0, 16]];
+  const q = 0.01, xf = [], Pf = [], xp = [], Pp = [];
+  days.forEach((d, i) => {
+    if (i) P = [[P[0][0] + q, P[0][1]], [P[1][0], P[1][1]]];
+    xp.push([...x]); Pp.push(P.map(r => [...r]));
+    for (const o of obs[i]) {
+      const [h0, h1] = o.h, Ph = [P[0][0] * h0 + P[0][1] * h1, P[1][0] * h0 + P[1][1] * h1], s = h0 * Ph[0] + h1 * Ph[1] + o.r, k = [Ph[0] / s, Ph[1] / s], e = o.y - (h0 * x[0] + h1 * x[1]);
+      x = [x[0] + k[0] * e, x[1] + k[1] * e];
+      P = [[P[0][0] - k[0] * Ph[0], P[0][1] - k[0] * Ph[1]], [P[1][0] - k[1] * Ph[0], P[1][1] - k[1] * Ph[1]]];
+    }
+    xf.push([...x]); Pf.push(P.map(r => [...r]));
+  });
+  // RTS smoother (the state does not move on its own: F = identity)
+  const xs = xf.map(v => [...v]);
+  for (let i = days.length - 2; i >= 0; i--) {
+    const A = Pf[i], B = Pp[i + 1], det = B[0][0] * B[1][1] - B[0][1] * B[1][0]; if (!det) continue;
+    const Bi = [[B[1][1] / det, -B[0][1] / det], [-B[1][0] / det, B[0][0] / det]];
+    const C = [[A[0][0] * Bi[0][0] + A[0][1] * Bi[1][0], A[0][0] * Bi[0][1] + A[0][1] * Bi[1][1]], [A[1][0] * Bi[0][0] + A[1][1] * Bi[1][0], A[1][0] * Bi[0][1] + A[1][1] * Bi[1][1]]];
+    const dx = [xs[i + 1][0] - xp[i + 1][0], xs[i + 1][1] - xp[i + 1][1]];
+    xs[i] = [xf[i][0] + C[0][0] * dx[0] + C[0][1] * dx[1], xf[i][1] + C[1][0] * dx[0] + C[1][1] * dx[1]];
+  }
+  const lean = {}, fat = {}; days.forEach((d, i) => { const w = wAt(d); lean[d] = Math.min(xs[i][0], w); fat[d] = w - lean[d]; });
+  return (leanCache = { key, m: { start, days, lean, fat, bf: bfd.filter(d => d >= start), strength: obs.some(o => o.some(x => x.s)) } }).m;
+}
+// The section: how much muscle since a day, the line below shows it day by day (drawChart 'muscle')
+function muSec() {
+  const M = leanModel(), head = secHead('dumbbell', t('Muskelaufbau'), 'var(--f)');
+  if (!M || M.days.length < 14) return `<section class="card psec" id="secMu">${head}<p class="hint flush">${t('Sobald du ein paar Wochen trainierst oder dein Körperfett misst, schätzt FitScan hier, wie viele Kilo Muskeln du aufbaust – Tag für Tag.')}</p></section>`;
+  const w = currentWeight() || 80;
+  return `<section class="card psec" id="secMu" data-chart="muscle">${head}
+    <p class="mu-top"></p>${chartHtml()}
+    <details class="explain"><summary>${t('Wie wird das berechnet?')}</summary>
+      <p>${t('FitScan verbindet Tag für Tag drei Dinge: dein Trendgewicht, deine Körperfett-Messungen und deine Kraft. Aus Gewicht und Körperfett ergibt sich die Magermasse – so genau wie die Messung: ±3 Prozentpunkte sind bei dir etwa ±{k} kg. Wer stärker wird, baut in aller Regel Muskeln auf; die Kraft bestimmt deshalb den Verlauf zwischen den Messungen, die Messungen die Höhe.', { k: de(w * 0.03, 1) })}</p>
+      <p>${t('Gezählt wird die Magermasse: vor allem Muskeln, dazu etwas Wasser und Glykogen, die mitwachsen. In den ersten Monaten wächst die Kraft schneller als die Muskeln – dann schätzt FitScan eher etwas zu viel. Die Punkte im Diagramm sind deine Körperfett-Messungen.')}</p></details></section>`;
+}
+
 // Body measurements: the latest value of each, tapping one shows it in the chart. Body fat has its own section.
 function measSec() {
   const md = Object.keys(S.measures).filter(d => MEAS.some(([k]) => k !== 'bf' && S.measures[d][k] != null)).sort(), add = addBtn('mAdd', t('Messen'));
@@ -303,6 +366,7 @@ function chartOptions(key, root) {
     bottom = sel('type', [['line', t('Linie')], ['bar', t('Balken')], ...(C.sub === 'kcal' ? [['week', t('Pro Woche')]] : [])], C.sub !== 'kcal' && C.type === 'week' ? 'line' : C.type);
   }
   if (key === 'gym' && (C.sub || 'idx') === 'idx' && Object.keys(S.weights).length) bottom = `<button class="opt-chip${S.settings.chartGymBw ? ' on' : ''}" id="gym-bw" aria-pressed="${!!S.settings.chartGymBw}"><i></i>${t('Körpergewicht')}</button>`;
+  if (key === 'muscle') { const f = muFrom(chartFirstDay('muscle')); bottom = `<label class="opt-chip mu-from${f ? ' on' : ''}">${I('calendar')}${f ? t('Ab {d}', { d: fmtShort(f) }) : t('Ab Datum')}<input type="date" id="muscle-from" value="${f || ''}" min="${chartFirstDay('muscle') || ''}" max="${today()}" aria-label="${t('Ab Datum')}"></label>`; }
   if (key === 'bf') bottom = sel('bfm', [['pct', t('Körperfett in %')], ['mass', t('Fett- & Magermasse')]], C.bfm || 'pct');
   if (head) head.innerHTML = top; if (el) el.innerHTML = bottom;
   const on = (id, ev, fn) => { const x = $(`#${key}-${id}`, root); if (x) x[ev] = fn; };
@@ -310,9 +374,12 @@ function chartOptions(key, root) {
   on('avg', 'onchange', e => { S.settings[key === 'food' ? 'chartAvgFood' : 'chartAvg'] = +e.target.value; save(); drawChart(key); });
   on('bfm', 'onchange', e => { C.bfm = e.target.value; drawChart(key); });
   on('lean', 'onclick', () => { S.settings.chartLean = !S.settings.chartLean; save(); drawChart(key); });
+  on('from', 'onchange', e => { if (e.target.value) S.settings.muFrom = e.target.value; else delete S.settings.muFrom; save(); drawChart(key); });
   on('bw', 'onclick', () => { S.settings.chartGymBw = !S.settings.chartGymBw; save(); drawChart(key); });
 }
 const hasBf = () => Object.values(S.measures).some(m => m.bf != null);
+// the own start day of the muscle chart (kept), if it lies within the data
+const muFrom = first => { const f = S.settings.muFrom; return f && first && f >= first && f < today() ? f : null; };
 const AVGS = [[0, 'Aus'], [7, '7 T'], [14, '14 T'], [30, '30 T']];
 const chartAvg = (s = 'chartAvg') => AVGS.some(([k]) => k === S.settings[s]) ? S.settings[s] : 0;
 // The average over n days, centred on each day (the window shrinks at the edges), so the line runs through the middle
@@ -337,6 +404,7 @@ function chartFirstDay(metric) {
   if (metric === 'meas') return first(Object.keys(S.measures).filter(d => S.measures[d][cstate('meas').meas] != null));
   if (metric === 'water') return first(Object.keys(S.water).filter(d => S.water[d] > 0));
   if (metric === 'gym') return first((S.gym?.sessions || []).map(s => s.d));
+  if (metric === 'muscle') return leanModel()?.start || null;
   if (metric === 'tdee') { const a = logged(), b = first(Object.keys(S.weights)); return a && b ? (a > b ? a : b) : null; }   // needs both
   return logged();
 }
@@ -344,11 +412,12 @@ function chartFirstDay(metric) {
 // few days only, there is nothing to pick.
 const fmtYearShort = d => new Date(d + 'T12:00:00').toLocaleDateString(LOC(), { day: 'numeric', month: 'numeric', year: '2-digit' });
 function chartRange(key, root, first, end) {
-  const C = cstate(key), span = first ? daysBetween(first, end) + 1 : 0, avail = RANGES.filter(([k]) => k < span && !(key === 'gym' && k < 30));
+  const C = cstate(key), span = first ? daysBetween(first, end) + 1 : 0, avail = RANGES.filter(([k]) => k < span && !((key === 'gym' || key === 'muscle') && k < 30));
   const range = avail.some(([k]) => k === C.range) ? C.range : 0, el = $('.c-range', root);
   if (el) {
-    el.innerHTML = first && avail.length ? seg(key + '-range', [...avail.map(([k]) => [k, t(RANGE_SHORT[k])]), [0, t('Seit Anfang')]], range, 'sm range-seg') : '';
-    const s = $(`#${key}-range`, el); if (s) { s.setAttribute('aria-label', t('Zeitraum')); bindSeg(el, key + '-range', x => { C.range = +x; drawChart(key); }); }
+    const own = key === 'muscle' && muFrom(first);
+    el.innerHTML = first && avail.length ? seg(key + '-range', [...avail.map(([k]) => [k, t(RANGE_SHORT[k])]), [0, t('Seit Anfang')]], own ? -1 : range, 'sm range-seg') : '';
+    const s = $(`#${key}-range`, el); if (s) { s.setAttribute('aria-label', t('Zeitraum')); bindSeg(el, key + '-range', x => { C.range = +x; if (key === 'muscle') { delete S.settings.muFrom; save(); } drawChart(key); }); }
   }
   return range;
 }
@@ -359,6 +428,7 @@ function drawChart(key) {
   // from the first day with data (no data yet: the last 7 days, empty)
   const end = today(), fd = chartFirstDay(metric), has = fd && fd <= end, first = has ? fd : addDays(end, -6), range = chartRange(key, root, has ? fd : null, end);
   let start = range ? addDays(end, -range + 1) : first; if (start < first) start = first;
+  if (key === 'muscle' && muFrom(first)) start = muFrom(first);
   const days = []; for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
   const col = { mut: css('--mut'), mut2: css('--mut2'), line: css('--line'), ink: css('--txt'), acc: css('--acc'), p: css('--p'), c: css('--c'), f: css('--f'), surf: css('--fill'), bg: css('--bg') };
   const fade = c => { const g = cv.getContext('2d').createLinearGradient(0, 0, 0, 240); g.addColorStop(0, c + '30'); g.addColorStop(1, c + '00'); return g; };
@@ -442,6 +512,17 @@ function drawChart(key) {
     datasets = [{ type: 'bar', label: t('Wasser'), data: days.map(d => S.water[d] ? S.water[d] / 1000 : null), backgroundColor: col.acc, borderRadius: 4, maxBarThickness: 18 }, goalLine(S.settings.waterGoal / 1000)];
     const wv = days.filter(d => S.water[d] > 0).map(d => S.water[d]);
     info = wv.length ? t('Ø {a} l an {n} Tagen', { a: de(avg(wv) / 1000, 1), n: wv.length }) : t('Keine Einträge in diesem Zeitraum.');
+  } else if (metric === 'muscle') {
+    // muscle built since the first day shown, day by day; dots on the days body fat was measured
+    const M = leanModel(), d0 = days.find(d => M.lean[d] != null), l0 = M.lean[d0], f0 = M.fat[d0];
+    const v = days.map(d => M.lean[d] == null ? null : Math.round((M.lean[d] - l0) * 1000) / 1000), last = v.at(-1) ?? 0, df = M.fat[end] - f0;
+    datasets = [{ type: 'line', label: t('Muskeln'), data: v, borderColor: col.f, backgroundColor: fade(col.f), fill: 'origin', borderWidth: 2.5, tension: .25,
+      pointRadius: days.map(d => M.bf.includes(d) ? 3.5 : 0), pointBackgroundColor: col.f, pointBorderColor: css('--card'), pointBorderWidth: 1.5, pointHoverRadius: 5, spanGaps: true, fmt: y => signed(y, 1) + ' kg' }];
+    // at least ±0.5 kg on the axis: a few hundred grams should look small
+    unit = 'kg'; dec = 1; zero = true; yLim = { suggestedMin: -0.5, suggestedMax: 0.5 };
+    const top = $('.mu-top', root);
+    if (top) top.innerHTML = `<b class="${last >= 0.05 ? 'good' : ''}">${signed(last, 1)}<small> kg</small></b><span>${t('Muskeln seit {d}', { d: fmtDate(d0) })}<br>${t('Fett {f} kg · geschätzt', { f: signed(df, 1) })}</span>`;
+    info = M.bf.length ? t('{n} Körperfett-Messungen{s}', { n: M.bf.length, s: M.strength ? ' · ' + t('dazwischen aus deiner Kraft') : '' }) : t('Nur aus deiner Kraft – miss dein Körperfett, dann wird es genauer.');
   } else if (metric === 'gym') {
     const g = gsChart(C, days, { col, fade }); byDay = false;
     ({ labels, datasets, info, unit, dec, zero } = g); stacked = !!g.stacked; if (g.y2Col) y2Col = g.y2Col;
