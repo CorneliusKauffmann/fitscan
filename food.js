@@ -96,9 +96,12 @@ function fillLibList() {
       const kc = y.reduce((a, e) => a + nutr(e.food, e.g).kcal, 0);
       html += cap(t('Das Gleiche wie gestern?')) + `<div class="card list"><div class="row-item food" id="lYest">${foodIcon(y[0].food)}<div class="grow"><div class="nm">${esc(names)}</div><div class="sub"><b class="kc">${de(kc)} kcal</b> · ${t(y.length === 1 ? '1 Eintrag' : '{n} Einträge', { n: y.length })}</div></div><button class="add-btn" aria-label="${t('Wie gestern')}">${I('plus')}</button></div></div>`;
     }
-    // Only what was eaten at this meal; a meal never logged before shows the recent foods of all meals instead.
-    const mr = mealRecents(meal), list = mr.length ? mr : S.recents;
-    html += list.length ? (y.length || !mr.length ? cap(t(mr.length ? 'Kürzlich' : 'Zuletzt bei allen Mahlzeiten')) : '') + card(list) : emptyState('clock', t('Hier erscheinen zuletzt eingetragene Lebensmittel.'));
+    // First what was eaten at this meal, then under its own heading the recent foods of all meals (what you had for
+    // lunch can be a snack too), each food once
+    const mr = mealRecents(meal), ids = new Set(mr.map(f => f.id)), rest = S.recents.filter(f => !ids.has(f.id)).slice(0, 20), list = [...mr, ...rest];
+    if (mr.length) html += cap(t('Zuletzt bei {m}', { m: mealName(meal) })) + card(mr);
+    if (rest.length) html += cap(t('Zuletzt bei allen Mahlzeiten')) + card(rest);
+    if (!list.length) html += emptyState('clock', t('Hier erscheinen zuletzt eingetragene Lebensmittel.'));
     el.innerHTML = html;
     if (y.length) $('#lYest').onclick = () => copyEntries(y, ui.date);
     return bindList(el, list);
@@ -428,7 +431,7 @@ function typicalPortions(food) {
   }
   // the product's own serving and the whole pack, when they say something new
   const near = g => out.some(x => Math.abs(x[1] - g) <= g * 0.1);
-  if (s && food.src !== 'base' && !near(s)) out.push([food.serving.label, s]);
+  if (s && food.src !== 'base' && !near(s)) out.push([servName(food), s]);
   const pack = food.src === 'off' && String(food.quantity || '').match(/^(\d+(?:[.,]\d+)?)\s*(g|ml)$/i), pg = pack ? +pack[1].replace(',', '.') : 0;
   if (pg > 0 && pg <= 1000 && !near(pg)) out.push(['Ganze Packung', pg]);
   if (out.length < 3 && !isDrinkFood(food)) for (const g of [50, 100, 150, 200]) if (out.length < 4 && !near(g)) out.push([`${g} g`, g]);
@@ -439,16 +442,28 @@ const portionName = l => LANG === 'en' && EN[l] == null ? tFood(l) : t(l);
 // Does the name already say how much it is ("0,5 l", "1 Glas (0,2 l)", "50 g")? Then no weight next to it.
 const portionHasAmount = l => /\d\s*(g|ml|cl|l)\b|\(/.test(l);
 
+// Things that are counted, not weighed – a wrap, a roll, an egg, a bar: their sheet starts at 1 serving instead of
+// grams. By the name, and only with a serving of one piece's weight; rice, pasta, cereal and the rest stay in grams.
+const COUNTED = /\b(wraps?|tortillas?|fladenbrote?|pitas?|brotchen|semmeln?|schrippen?|laugen\w*|brez(e|el|eln|n)|croissants?|bagels?|toast\w*|knackebrot\w*|zwiebacks?|ei(er)?|\w*riegel|\w*bars?|muffins?|donuts?|berliner|\w*burger|hot ?dogs?|wurstchen|wiener|frikadellen?|\w*cookies?|\w*kekse?)\b/;
+const NOT_COUNTED = /chips|sauce|sosse|salat|nudel|mehl|aufstrich|likor|teig|creme|dip\b|gewurz|mix\b|pulver|brosel|\beis\b|eiscreme|joghurt|quark|cereal|flakes|crunchy|suppe|eintopf|gulasch|leber|nockerl|salzburger/;
+const countedFood = f => { const g = f.piece?.g || f.serving?.g, n = norm(f.name); return g >= 5 && g <= 400 && !isDrinkFood(f) && COUNTED.test(n) && !NOT_COUNTED.test(n) && !/teller|schale|schussel/.test(norm(f.serving?.label))
+  && !(f.src === 'base' && /^[\d.,]+ g$/.test(f.serving?.label || '')); };   // built-in: only a serving that names a piece
+// "Portion: 62 g" (Open Food Facts) next to its weight said again: "Portion (62 g)"
+const servName = f => { const l = f.serving?.label || 'Portion', m = l.match(/^Portion: ([\d.,]+)\s*g$/i);
+  return m && Math.abs(parseFloat(m[1].replace(',', '.')) - f.serving.g) < 0.6 ? `Portion (${de(f.serving.g)} g)` : l; };
+
 // ---------- Food sheet ----------
 function foodSheet(food, { entry = null, date = ui.date, back = null } = {}) {
   const orig = S.fixes[food.id] && food.fixed ? null : food; food = withFix(food);
   const units = [['g', t('Gramm'), 1]];
-  if (food.serving?.g) units.push(['serv', tFood(food.serving.label || 'Portion'), food.serving.g]);
+  if (food.serving?.g) units.push(['serv', tFood(servName(food)), food.serving.g]);
   if (food.piece?.g) units.push(['pc', t('Stück'), food.piece.g]);
   if (/Getränke/.test(food.cat || '')) units.push(['ml', 'ml', 1]);
-  // A new entry always starts in grams (prefilled with the serving's weight); portions and pieces stay selectable.
+  // A new entry starts in grams (prefilled with the serving's weight) – unless it is counted (countedFood): then at
+  // 1 piece or serving. The other units stay selectable.
   // an entry of a shared meal (my share) shows the whole amount in the pot; your part is the line below
-  let unit = entry ? (entry.unit || 'g') : 'g', qty = entry ? (entry.qty ?? entry.whole ?? entry.g) : r0(food.serving?.g || 100);
+  const cu = !entry && countedFood(food) && (units.find(u => u[0] === 'pc') || units.find(u => u[0] === 'serv'));
+  let unit = entry ? (entry.unit || 'g') : cu ? cu[0] : 'g', qty = entry ? (entry.qty ?? entry.whole ?? entry.g) : cu ? 1 : r0(food.serving?.g || 100);
   if (!units.some(u => u[0] === unit)) { unit = 'g'; qty = entry ? entry.whole ?? entry.g : 100; }
   const part = entry && isShared(entry) ? entry.share : 0;
   let meal = entry ? entry.meal : (ui.targetMeal || mealDefault());
@@ -472,7 +487,7 @@ function foodSheet(food, { entry = null, date = ui.date, back = null } = {}) {
     <div class="live" id="fsLive"></div>
     ${part ? `<p class="hint flush fs-part" id="fsPart"></p>` : ''}
     <div class="amount"><input class="input qty" id="fsQty" type="text" inputmode="decimal" autocomplete="off" value="${inputNum(qty)}" aria-label="${t('Menge')}">
-      <select class="input" id="fsUnit" aria-label="${t('Einheit')}">${units.map(u => `<option value="${u[0]}" ${u[0] === unit ? 'selected' : ''}>${esc(u[1])}${u[0] === 'serv' || u[0] === 'pc' ? ` (${de(u[2])} g)` : ''}</option>`).join('')}</select></div>
+      <select class="input" id="fsUnit" aria-label="${t('Einheit')}">${units.map(u => `<option value="${u[0]}" ${u[0] === unit ? 'selected' : ''}>${esc(u[1])}${(u[0] === 'serv' || u[0] === 'pc') && !u[1].includes(`${de(u[2])} g`) ? ` (${de(u[2])} g)` : ''}</option>`).join('')}</select></div>
     <div class="chips presets">${presets.map((p, i) => `<button class="chip${p.named ? ' pchip' : ''}" data-pi="${i}">${esc(p.l)}${p.amt ? `<span>${de(p.qty)} ${p.unit}</span>` : ''}</button>`).join('')}</div>
     ${mealSeg(meal, 'fsMeal')}
     <button class="btn block" id="fsSave">${entry ? t('Speichern') : t('Zu {m} hinzufügen', { m: mealName(meal) })}</button>
@@ -509,7 +524,7 @@ function foodSheet(food, { entry = null, date = ui.date, back = null } = {}) {
       const u = units.find(x => x[0] === ui2.value), q = num(qi.value, 0, 1e4);
       // a typical amount keeps its name in the diary: "1 EL (12 g)"
       const label = pick && pick.unit === u[0] && pick.qty === q ? (pick.amt ? `${pick.l} (${de(q)} ${u[0]})` : pick.l)
-        : u[0] === 'g' ? `${de(q)} g` : u[0] === 'ml' ? `${de(q)} ml` : `${de(q, q % 1 ? 1 : 0)} × ${u[0] === 'serv' ? food.serving.label || 'Portion' : 'Stück'}`;
+        : u[0] === 'g' ? `${de(q)} g` : u[0] === 'ml' ? `${de(q)} ml` : `${de(q, q % 1 ? 1 : 0)} × ${u[0] === 'serv' ? servName(food) : 'Stück'}`;
       if (entry) { Object.assign(entry, { g: part ? g * part : g, label, meal, unit: u[0], qty: q }); if (part) entry.whole = g; save(); rerender(); back ? back() : closeSheet(); return toast(t('Gespeichert')); }
       const e = addEntry(food, g, label, meal, date, { unit: u[0], qty: q });
       closeSheet(); go('library', { targetMeal: meal, date, query: '' });
