@@ -1,6 +1,9 @@
 'use strict';
 /* FitScan – progress: an overview, then weight, body fat, body measurements, nutrition, expenditure and water, each with its chart. */
-const MEAS = [['waist', 'Taille'], ['hip', 'Hüfte'], ['chest', 'Brust'], ['arm', 'Oberarm'], ['thigh', 'Oberschenkel'], ['neck', 'Hals'], ['bf', 'Körperfett']];
+// the tape measures: waist and hips for fat, the rest grows with muscle. The neck (third field 1) only serves the
+// U.S. Navy body-fat formula: it is asked there and kept, but not shown among the measures.
+const MEAS = [['waist', 'Taille'], ['hip', 'Hüfte'], ['chest', 'Brust'], ['shoulder', 'Schultern'], ['arm', 'Bizeps'], ['forearm', 'Unterarm'], ['thigh', 'Oberschenkel'], ['calf', 'Wade'], ['neck', 'Hals', 1], ['bf', 'Körperfett']];
+const MEAS_TAPE = MEAS.filter(m => m[0] !== 'bf' && !m[2]);
 const measUnit = k => k === 'bf' ? '%' : 'cm';
 const METRICS = [['weight', 'Gewicht'], ['bf', 'Körperfett'], ['muscle', 'Muskelaufbau'], ['kcal', 'Kalorien'], ['tdee', 'Verbrauch'], ['macros', 'Makros'], ['protein', 'Protein'], ['weekly', 'Wochenschnitt'], ['meas', 'Körpermaße'], ['water', 'Wasser'], ['gym', 'Krafttraining']];
 const RANGES = [[7, 'Letzte 7 Tage'], [30, 'Letzte 30 Tage'], [90, 'Letzte 90 Tage'], [365, 'Letztes Jahr']];
@@ -209,19 +212,7 @@ function bfSec(bh, lb, w, p) {
     <div class="metric-d">${chPill}${p ? `<span class="pill acc">${bfClass(lb.v, p.sex)}</span>` : ''}</div>
     ${comp ? `<div class="bf-split"><div class="bf-bar"><i style="width:${Math.min(100, Math.max(0, lb.v))}%"></i></div>
       <div class="bf-split-l"><span><i class="fat"></i>${t('Fett')} <b>${de(comp.fat, 1)} kg</b></span><span>${t('Mager')} <b>${de(comp.lean, 1)} kg</b><i class="lean"></i></span></div></div>` : ''}
-    ${bfStrengthHtml(lb)}
     ${chartHtml()}</section>`;
-}
-// Strength as a second opinion (gym.js gxMuscleEst, the same check as under Training → Kraft & Muskeln): does the
-// measured lean mass fit what the logged strength usually takes? Well-trained people are often read too fat.
-function bfStrengthHtml(lb) {
-  const e = typeof gxMuscleEst === 'function' ? gxMuscleEst() : null;
-  if (!e || e.incl || e.ffmiM == null || e.lb?.d !== lb.d) return '';
-  const fit = e.ffmiM - e.ffmiS, ok = Math.abs(fit) <= 1.5;
-  const k = ok ? 'Messung und Kraft passen gut zusammen.' : fit > 0 ? 'Laut Messung mehr Muskeln, als deine Kraft vermuten lässt – vielleicht wurde dein Körperfett etwas zu niedrig geschätzt.'
-    : 'Laut Messung weniger Muskeln, als deine Kraft vermuten lässt – vielleicht wurde dein Körperfett etwas zu hoch geschätzt.';
-  return `<div class="bf-xk"><span class="ovx-ic" style="--xc:${ok ? 'var(--good)' : 'var(--f)'}">${I('dumbbell')}</span><span class="grow"><b>${t('Abgleich mit deiner Kraft')}</b>
-    <span>${t(k)}${!ok && e.bf != null ? ' ' + t('Mit deiner Kraft verrechnet: ≈ {v} %.', { v: de(e.bf, 0) }) : ''}</span>${gxMuscleHow(e)}</span></div>`;
 }
 
 // ---------- Muscle built: lean mass day by day ----------
@@ -230,50 +221,73 @@ function bfStrengthHtml(lb) {
 // little (sd 0.1 kg). A body-fat measurement gives L directly – trend weight × (1 − body fat), as exact as the
 // measurement (its range; ±3 points are about ±2.5 kg). The logged strength gives L + b once a week (gxStrengthLean:
 // the lean mass drug-free lifters that strong typically carry). So the measurements set the level and strength the
-// shape between them; with strength only, the change still shows. Lean mass counts as muscle here – mostly it is,
+// shape between them; with strength only, the change still shows. A tape waist gives L + c
+// through the DEXA-fitted waist model, c being the person's own offset from that model (learned from the body-fat
+// measurements): so the waist tells between measurements whether the fat moved. Lean mass counts as muscle here – mostly it is,
 // plus some water and glycogen that come with it. Smoothed back and forth (RTS), so a day also learns from later data.
 let leanCache = null;
 function leanModel() {
   const ws = weightSeries(); if (!ws.length || !S.profile?.height) return null;
   const bfd = Object.keys(S.measures).filter(d => S.measures[d].bf != null).sort(), ss = S.gym?.sessions || [];
-  const key = [ws.length, ws.at(-1).t, bfd.map(d => d + S.measures[d].bf).join(), ss.length, ss.at(-1)?.d, today()].join('|');
+  // the tape waist of every day it was measured (on body-fat days it teaches the person's own offset c)
+  const wsd = typeof BS === 'object' && S.profile.age ? Object.keys(S.measures).filter(d => S.measures[d].waist >= 40 && S.measures[d].waist <= 200).sort() : [];
+  const key = [ws.length, ws.at(-1).t, bfd.map(d => d + S.measures[d].bf).join(), wsd.map(d => d + S.measures[d].waist).join(), ss.length, ss.at(-1)?.d, !!S.settings.bsSport, today()].join('|');
   if (leanCache?.key === key) return leanCache.m;
-  const end = today(), wAt = d => trendAt(ws, d) ?? currentWeight();
-  const gd = ss.map(s => s.d).sort(), start = [bfd[0], gd[0]].filter(Boolean).map(d => d < ws[0].d ? ws[0].d : d).sort()[0];
+  const end = today(), wAt = d => trendAt(ws, d) ?? currentWeight(), sport = !!S.settings.bsSport, wset = new Set(wsd);
+  const gd = ss.map(s => s.d).sort(), start = [bfd[0], gd[0], wsd[0]].filter(Boolean).map(d => d < ws[0].d ? ws[0].d : d).sort()[0];
   if (!start || start > end) return (leanCache = { key, m: null }).m;
   const days = []; for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
   const obs = days.map((d, i) => {
     const o = [], m = S.measures[d], w = wAt(d);
-    if (m?.bf != null && w) { const ci = m.bfci, sbf = ci ? Math.max(1.5, (ci[1] - ci[0]) / 3) : 3; o.push({ h: [1, 0], y: w * (1 - m.bf / 100), r: (w * sbf / 100) ** 2 }); }
-    if ((days.length - 1 - i) % 7 === 0) { const sl = typeof gxStrengthLean === 'function' ? gxStrengthLean(d, w) : null; if (sl) o.push({ h: [1, 1], y: sl.lean, r: 1.5 ** 2, s: 1 }); }
+    if (m?.bf != null && w) { const ci = m.bfci, sbf = ci ? Math.max(1.5, (ci[1] - ci[0]) / 3) : 3; o.push({ h: [1, 0, 0], y: w * (1 - m.bf / 100), r: (w * sbf / 100) ** 2 }); }
+    if (wset.has(d) && w) {
+      // the DEXA-fitted waist model (bodyscan.js) at this weight; the tape is good to about 1.5 % of the waist. A body fat
+      // from the same tape (U.S. Navy) already carries part of it: that waist counts half as much.
+      const e = BS.fromWaist(S.profile, w, m.waist, { sport }), k = m.bf != null && m.bfm === 'tape' ? 2 : 1;
+      if (e) o.push({ h: [1, 0, 1], y: w * (1 - e.bf / 100), r: k * Math.max(0.5, w * Math.abs(e.slope) * 0.015 / 100) ** 2, t: 1 });
+    }
+    if ((days.length - 1 - i) % 7 === 0) { const sl = typeof gxStrengthLean === 'function' ? gxStrengthLean(d, w) : null; if (sl) o.push({ h: [1, 1, 0], y: sl.lean, r: 1.5 ** 2, s: 1 }); }
     return o;
   });
   if (!obs.some(o => o.length)) return (leanCache = { key, m: null }).m;
-  // start: the first body fat if there is one, else the strength estimate, else 20 % body fat – all very unsure
+  // start: the first body fat if there is one, else the strength estimate, else the waist, else 20 % body fat – all very unsure
   const f0 = bfd.find(d => d >= start), w0 = wAt(start);
-  let x = [f0 ? wAt(f0) * (1 - S.measures[f0].bf / 100) : (obs.flat().find(o => o.s)?.y ?? w0 * 0.8), 0], P = [[25, 0], [0, 16]];
-  const q = 0.01, xf = [], Pf = [], xp = [], Pp = [];
+  let x = [f0 ? wAt(f0) * (1 - S.measures[f0].bf / 100) : (obs.flat().find(o => o.s)?.y ?? obs.flat().find(o => o.t)?.y ?? w0 * 0.8), 0, 0];
+  let P = [[25, 0, 0], [0, 16, 0], [0, 0, (w0 * 0.05) ** 2]];
+  const q = [0.01, 0, 0.002], xf = [], Pf = [], xp = [], Pp = [];
   days.forEach((d, i) => {
-    if (i) P = [[P[0][0] + q, P[0][1]], [P[1][0], P[1][1]]];
+    if (i) P = P.map((r, a) => r.map((v, c) => a === c ? v + q[a] : v));
     xp.push([...x]); Pp.push(P.map(r => [...r]));
     for (const o of obs[i]) {
-      const [h0, h1] = o.h, Ph = [P[0][0] * h0 + P[0][1] * h1, P[1][0] * h0 + P[1][1] * h1], s = h0 * Ph[0] + h1 * Ph[1] + o.r, k = [Ph[0] / s, Ph[1] / s], e = o.y - (h0 * x[0] + h1 * x[1]);
-      x = [x[0] + k[0] * e, x[1] + k[1] * e];
-      P = [[P[0][0] - k[0] * Ph[0], P[0][1] - k[0] * Ph[1]], [P[1][0] - k[1] * Ph[0], P[1][1] - k[1] * Ph[1]]];
+      const Ph = P.map(r => r.reduce((s, v, c) => s + v * o.h[c], 0)), s0 = o.h.reduce((s, h, a) => s + h * Ph[a], 0), e = o.y - o.h.reduce((s, h, a) => s + h * x[a], 0);
+      // a waist far off what everything else says (measured at another spot, a bloated day) counts less
+      let r = o.r; const z = e / Math.sqrt(s0 + r); if (o.t && Math.abs(z) > 3) r = (s0 + r) * (z / 3) ** 2 - s0;
+      const s = s0 + r;
+      x = x.map((v, a) => v + Ph[a] / s * e);
+      P = P.map((row, a) => row.map((v, c) => v - Ph[a] * Ph[c] / s));
     }
     xf.push([...x]); Pf.push(P.map(r => [...r]));
   });
   // RTS smoother (the state does not move on its own: F = identity)
   const xs = xf.map(v => [...v]);
   for (let i = days.length - 2; i >= 0; i--) {
-    const A = Pf[i], B = Pp[i + 1], det = B[0][0] * B[1][1] - B[0][1] * B[1][0]; if (!det) continue;
-    const Bi = [[B[1][1] / det, -B[0][1] / det], [-B[1][0] / det, B[0][0] / det]];
-    const C = [[A[0][0] * Bi[0][0] + A[0][1] * Bi[1][0], A[0][0] * Bi[0][1] + A[0][1] * Bi[1][1]], [A[1][0] * Bi[0][0] + A[1][1] * Bi[1][0], A[1][0] * Bi[0][1] + A[1][1] * Bi[1][1]]];
-    const dx = [xs[i + 1][0] - xp[i + 1][0], xs[i + 1][1] - xp[i + 1][1]];
-    xs[i] = [xf[i][0] + C[0][0] * dx[0] + C[0][1] * dx[1], xf[i][1] + C[1][0] * dx[0] + C[1][1] * dx[1]];
+    const Bi = minv(Pp[i + 1]); if (!Bi) continue;
+    const C = Pf[i].map(r => Bi[0].map((_, c) => r.reduce((s, v, k) => s + v * Bi[k][c], 0)));
+    const dx = xs[i + 1].map((v, a) => v - xp[i + 1][a]);
+    xs[i] = xf[i].map((v, a) => v + C[a].reduce((s, c, k) => s + c * dx[k], 0));
   }
   const lean = {}, fat = {}; days.forEach((d, i) => { const w = wAt(d); lean[d] = Math.min(xs[i][0], w); fat[d] = w - lean[d]; });
-  return (leanCache = { key, m: { start, days, lean, fat, bf: bfd.filter(d => d >= start), strength: obs.some(o => o.some(x => x.s)) } }).m;
+  return (leanCache = { key, m: { start, days, lean, fat, bf: bfd.filter(d => d >= start), strength: obs.some(o => o.some(x => x.s)), waist: obs.filter(o => o.some(x => x.t)).length } }).m;
+}
+// inverse of a small matrix (Gauss-Jordan); null if it has none
+function minv(A) {
+  const n = A.length, M = A.map((r, i) => [...r, ...r.map((_, j) => +(i === j))]);
+  for (let c = 0; c < n; c++) {
+    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    [M[c], M[p]] = [M[p], M[c]]; const v = M[c][c]; if (!v) return null; M[c] = M[c].map(x => x / v);
+    for (let r = 0; r < n; r++) if (r !== c) { const f = M[r][c]; M[r] = M[r].map((x, j) => x - f * M[c][j]); }
+  }
+  return M.map(r => r.slice(n));
 }
 // The section: how much muscle since a day, the line below shows it day by day (drawChart 'muscle')
 function muSec() {
@@ -284,20 +298,25 @@ function muSec() {
     <p class="mu-top"></p>${chartHtml()}
     <details class="explain"><summary>${t('Wie wird das berechnet?')}</summary>
       <p>${t('FitScan verbindet Tag für Tag drei Dinge: dein Trendgewicht, deine Körperfett-Messungen und deine Kraft. Aus Gewicht und Körperfett ergibt sich die Magermasse – so genau wie die Messung: ±3 Prozentpunkte sind bei dir etwa ±{k} kg. Wer stärker wird, baut in aller Regel Muskeln auf; die Kraft bestimmt deshalb den Verlauf zwischen den Messungen, die Messungen die Höhe.', { k: de(w * 0.03, 1) })}</p>
+      ${M.waist ? `<p>${t('Misst du zwischendurch deine Taille, fließt sie mit ein: Steigt dein Gewicht, während die Taille gleich bleibt, ist es eher Muskel – wächst sie mit, eher Fett.')}</p>` : ''}
       <p>${t('Gezählt wird die Magermasse: vor allem Muskeln, dazu etwas Wasser und Glykogen, die mitwachsen. In den ersten Monaten wächst die Kraft schneller als die Muskeln – dann schätzt FitScan eher etwas zu viel. Die Punkte im Diagramm sind deine Körperfett-Messungen.')}</p></details></section>`;
 }
 
 // Body measurements: the latest value of each, tapping one shows it in the chart. Body fat has its own section.
 function measSec() {
-  const md = Object.keys(S.measures).filter(d => MEAS.some(([k]) => k !== 'bf' && S.measures[d][k] != null)).sort(), add = addBtn('mAdd', t('Messen'));
+  const md = Object.keys(S.measures).filter(d => MEAS_TAPE.some(([k]) => S.measures[d][k] != null)).sort(), add = addBtn('mAdd', t('Messen'));
   if (!md.length) return `<section class="card psec" id="secM">${secHead('ruler', t('Körpermaße'), 'var(--f)', add)}
     <p class="hint flush">${t('Taille, Hüfte, Brust & Co. zeigen Fortschritt, den die Waage nicht sieht.')}</p></section>`;
-  const vals = MEAS.filter(([k]) => k !== 'bf').map(([k, l]) => { const ds = md.filter(d => S.measures[d][k] != null); return ds.length ? { k, l, v: S.measures[ds.at(-1)][k], dl: ds.length > 1 ? S.measures[ds.at(-1)][k] - S.measures[ds[0]][k] : null } : null; }).filter(Boolean);
+  const vals = MEAS_TAPE.map(([k, l]) => { const ds = md.filter(d => S.measures[d][k] != null); return ds.length ? { k, l, v: S.measures[ds.at(-1)][k], dl: ds.length > 1 ? S.measures[ds.at(-1)][k] - S.measures[ds[0]][k] : null } : null; }).filter(Boolean);
   const C = cstate('meas'); if (!vals.some(x => x.k === C.meas)) C.meas = vals[0].k;
   return `<section class="card psec" id="secM" data-chart="meas">${secHead('ruler', t('Körpermaße'), 'var(--f)', add)}
     <p class="psec-meta">${t('Zuletzt {a}', { a: fmtDate(md.at(-1)) })}</p>
     <div class="meas-tiles">${vals.map(x => `<button class="meas-t${x.k === C.meas ? ' on' : ''}" data-meas="${x.k}"><span>${t(x.l)}</span><b>${de(x.v, 1)}<small>cm</small></b><em>${x.dl != null ? signed(x.dl, 1) + ' cm' : '&nbsp;'}</em></button>`).join('')}</div>
-    ${chartHtml()}</section>`;
+    ${chartHtml()}
+    <details class="explain"><summary>${t('Wofür nutzt FitScan die Maße?')}</summary>
+      <p>${t('Die Taille zeigt am besten, ob Fett weggeht oder dazukommt. Zwischen zwei Körperfett-Messungen rechnet FitScan sie in deinen Muskelaufbau ein: Steigt dein Gewicht, während die Taille gleich bleibt, ist es eher Muskel – wächst sie mit, eher Fett.')}</p>
+      <p>${t('Brust, Schultern, Arme und Beine wachsen mit den Muskeln, aber auch mit Fett. Bleibt die Taille dabei gleich, ist mehr Umfang dort ein gutes Zeichen. Alle Maße bekommt außerdem die KI-Körperfettschätzung.')}</p>
+      <p>${t('Den Hals braucht nur die Körperfett-Formel der US-Marine – du gibst ihn dort ein.')}</p></details></section>`;
 }
 
 function foodSec(cur, prev) {
@@ -522,7 +541,9 @@ function drawChart(key) {
     unit = 'kg'; dec = 1; zero = true; yLim = { suggestedMin: -0.5, suggestedMax: 0.5 };
     const top = $('.mu-top', root);
     if (top) top.innerHTML = `<b class="${last >= 0.05 ? 'good' : ''}">${signed(last, 1)}<small> kg</small></b><span>${t('Muskeln seit {d}', { d: fmtDate(d0) })}<br>${t('Fett {f} kg · geschätzt', { f: signed(df, 1) })}</span>`;
-    info = M.bf.length ? t('{n} Körperfett-Messungen{s}', { n: M.bf.length, s: M.strength ? ' · ' + t('dazwischen aus deiner Kraft') : '' }) : t('Nur aus deiner Kraft – miss dein Körperfett, dann wird es genauer.');
+    const wl = M.waist ? pl(M.waist, '{n} Taillenmessung', '{n} Taillenmessungen') : '';
+    info = M.bf.length ? t('{n} Körperfett-Messungen{s}', { n: M.bf.length, s: (wl ? ' · ' + wl : '') + (M.strength ? ' · ' + t('dazwischen aus deiner Kraft') : '') })
+      : wl ? wl + ' · ' + t('miss dein Körperfett, dann wird es genauer.') : t('Nur aus deiner Kraft – miss dein Körperfett, dann wird es genauer.');
   } else if (metric === 'gym') {
     const g = gsChart(C, days, { col, fade }); byDay = false;
     ({ labels, datasets, info, unit, dec, zero } = g); stacked = !!g.stacked; if (g.y2Col) y2Col = g.y2Col;
@@ -540,16 +561,18 @@ function drawChart(key) {
 }
 
 function measureSheet(d = today()) {
-  const cur = S.measures[d] || {}, last = S.measures[Object.keys(S.measures).sort().pop()] || {};
+  const cur = S.measures[d] || {}, F = MEAS.filter(m => !m[2]), lastOf = k => { const x = Object.keys(S.measures).filter(x => S.measures[x][k] != null).sort().at(-1); return x ? S.measures[x][k] : null; };
   openSheet(`${sheetHead(t('Körpermaße'), t('Leere Felder werden ignoriert.'))}
     <div class="form"><label class="field"><span>${t('Datum')}</span><span class="field-in"><input id="msD" type="date" value="${d}" max="${today()}"></span></label>
-    <div class="grid2">${MEAS.map(([k, l]) => field('ms_' + k, t(l), inputNum(cur[k]), { unit: measUnit(k), ph: inputNum(last[k]) })).join('')}</div>
+    <div class="grid2">${F.map(([k, l]) => field('ms_' + k, t(l), inputNum(cur[k]), { unit: measUnit(k), ph: inputNum(lastOf(k)) })).join('')}</div>
+    <p class="hint">${t(S.profile?.sex === 'f' ? 'Morgens vor dem Essen, entspannt, das Maßband waagerecht und anliegend. Taille an der schmalsten Stelle, Hüfte an der breitesten Stelle des Pos, Bizeps angespannt – Arme und Beine immer auf derselben Seite.' : 'Morgens vor dem Essen, entspannt, das Maßband waagerecht und anliegend. Taille auf Höhe des Bauchnabels, Bizeps angespannt an der dicksten Stelle – Arme und Beine immer auf derselben Seite.')}</p>
     <button class="btn block" id="msSave">${t('Speichern')}</button></div>`, sh => {
-    $('#msD').onchange = e => { const c = S.measures[e.target.value] || {}; MEAS.forEach(([k]) => $('#ms_' + k).value = inputNum(c[k])); };
+    $('#msD').onchange = e => { const c = S.measures[e.target.value] || {}; F.forEach(([k]) => $('#ms_' + k).value = inputNum(c[k])); };
     $('#msSave').onclick = () => {
-      const o = {}; MEAS.forEach(([k]) => { const x = num($('#ms_' + k).value, 0, 500); if (x > 0) o[k] = x; });
+      const o = {}; F.forEach(([k]) => { const x = num($('#ms_' + k).value, 0, 500); if (x > 0) o[k] = x; });
       if (!Object.keys(o).length) return toast(t('Bitte mindestens einen Wert eingeben'));
       const day = $('#msD').value || d, prev = S.measures[day] || {};
+      for (const [k] of MEAS.filter(m => m[2])) if (prev[k] != null) o[k] = prev[k];   // the neck stays (asked by the body-fat formula)
       if (prev.bfm && o.bf === prev.bf) { o.bfm = prev.bfm; for (const k of ['bfci', 'bfv', 'bfcam', 'bfai']) if (prev[k]) o[k] = prev[k]; }
       S.measures[day] = o; if (o.waist !== prev.waist) bsRetrack(day);   // a tape waist anchors that day's camera scan
       save(); closeSheet(); rerender(); toast(t('Gespeichert'));

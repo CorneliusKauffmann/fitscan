@@ -95,7 +95,7 @@ function dateParser(samples) {
 }
 
 // ---------- Column detection ----------
-const MEAS_RE = { waist: /waist|taille|bauchumfang/, hip: /\bhips?\b|hüfte|hueft/, chest: /chest|brust/, arm: /bicep|upper ?arm|oberarm|\barms?\b/, thigh: /thigh|oberschenkel/, neck: /\bneck\b|\bhals\b/,
+const MEAS_RE = { waist: /waist|taille|bauchumfang/, hip: /\bhips?\b|hüfte|hueft/, chest: /chest|brust/, shoulder: /shoulder|schulter/, forearm: /forearm|unterarm/, arm: /bicep|upper ?arm|oberarm|\barms?\b/, thigh: /thigh|oberschenkel/, calf: /\bcalf\b|\bcalves\b|\bwaden?\b/, neck: /\bneck\b|\bhals\b/,
   bf: /body ?fat|körperfett|koerperfett|fat ?ratio|fat ?percent|fat ?%|fett ?%|fettanteil|^fat$|^bf\b/ };
 const unitOf = h => /\blbs?\b|pound|pfund/.test(h) ? 'lb' : /\bst\b|stone/.test(h) ? 'st' : /\bkg\b|kilo/.test(h) ? 'kg' : null;
 const lenUnitOf = h => /\(in\)|\binch|\bzoll\b|"/.test(h) ? 'in' : /\bmm\b/.test(h) ? 'mm' : /\bcm\b/.test(h) ? 'cm' : null;

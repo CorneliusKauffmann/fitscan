@@ -501,7 +501,7 @@ How to judge:
 1. Check the photos: lighting (harsh light from above exaggerates definition; dim or flat light hides it), clothing (loose clothes hide the shape), pose (tensing, sucking in), sharpness.
 2. Look region by region and note only what you actually see: abdomen (no outline / faint upper outline / upper abs visible / full six-pack; lower belly), flanks and waist (love handles, oblique lines), lower back, chest, shoulders and upper back (separation, V-taper), arms (separation of deltoid, biceps and triceps; veins), legs (quad separation, inner thighs), and where the fat sits.
 3. Rate muscularity against an average untrained person of the same sex, age and height: 1 = clearly less muscle, 2 = somewhat less, 3 = average, 4 = somewhat more, 5 = clearly more (years of strength training).
-4. Combine everything into one estimate – the app shows only your number and does not correct it afterwards. Use weight and height: at the same BMI, more muscle means less fat; little muscle at a normal BMI can still mean a high body-fat percentage. A tape-measured waist, if given, is exact – use it. Logged training, if given, tells how much muscle is there, which relaxed photos cannot show well: relaxed muscle under a thin layer of fat easily looks like fat. Treat its strength-based expectation as a second measurement: where the photos show clear signs (visible ab outline and separation, or clear folds and a rounded belly), the photos count more; where they are ambiguous – a smooth, soft look – move your estimate clearly towards the strength-based expectation. Rate muscularity (step 3) with the strength in mind as well. bf_low and bf_high cover what remains uncertain after combining.
+4. Combine everything into one estimate – the app shows only your number and does not correct it afterwards. Use weight and height: at the same BMI, more muscle means less fat; little muscle at a normal BMI can still mean a high body-fat percentage. Tape measures, if given, are exact – use them: the waist for the fat around the middle; chest, shoulders, arms and legs against the waist for how much of the size is muscle. Logged training, if given, tells how much muscle is there, which relaxed photos cannot show well: relaxed muscle under a thin layer of fat easily looks like fat. Treat its strength-based expectation as a second measurement: where the photos show clear signs (visible ab outline and separation, or clear folds and a rounded belly), the photos count more; where they are ambiguous – a smooth, soft look – move your estimate clearly towards the strength-based expectation. Rate muscularity (step 3) with the strength in mind as well. bf_low and bf_high cover what remains uncertain after combining.
 5. Give the body-fat percentage on the DXA scale. DXA reads higher than the caliper-based numbers of most fitness charts, in lean people typically by 2–4 points. Rough DXA anchors for adults of average age (older people carry more fat at the same look):
    Men: about 10 % – abs and serratus sharp, veins on arms and lower belly; 13–15 % – abs clearly visible, flanks flat; 17–19 % – at most a faint upper-ab outline, smooth flanks, a little lower-belly fat; 21–24 % – no ab outline, soft waist, small love handles; 25–29 % – rounded belly, love handles, soft chest; 30–35 % – protruding belly, folds at the flanks; over 35 % – large belly, fat everywhere.
    Women: about 18 % – abs visible, very lean arms and legs; 21–24 % – athletic, ab outline, defined shoulders and legs; 25–29 % – fit, flat but soft belly, some fat on hips and thighs; 30–34 % – soft, no definition, fat on hips, thighs and belly; 35–40 % – rounder belly, clear fat on hips, thighs and upper arms; over 40 % – substantial fat everywhere.
@@ -515,7 +515,7 @@ Write problems, each cue's "seen" and the summary {LANG}, short and plain (a cue
     const parts = [], bmi = wt / (p.height / 100) ** 2;
     let i = 0;
     for (const k of ['front', 'side', 'back', 'side2']) if (pics[k]) { parts.push({ text: `Picture ${++i}: ${LABEL[k]}` }, { img: pics[k].data }); }
-    parts.push({ text: `Person: ${p.sex === 'f' ? 'female' : 'male'}, ${p.age} years, ${Math.round(p.height)} cm, ${Math.round(wt * 10) / 10} kg (BMI ${bmi.toFixed(1)}).${how.activity ? ` Activity: ${how.activity}.` : ''}${how.training ? ` Logged training: ${how.training}.` : ''}${how.waist ? ` Waist measured with a tape today: ${how.waist} cm.` : ''}${how.upper ? ' Only the upper body down to mid-thigh is in the pictures.' : ''}${how.mirror ? ' Taken in front of a mirror; one hand holds the phone.' : ''}` });
+    parts.push({ text: `Person: ${p.sex === 'f' ? 'female' : 'male'}, ${p.age} years, ${Math.round(p.height)} cm, ${Math.round(wt * 10) / 10} kg (BMI ${bmi.toFixed(1)}).${how.activity ? ` Activity: ${how.activity}.` : ''}${how.training ? ` Logged training: ${how.training}.` : ''}${how.tape ? ` Tape measures in cm (the latest of the last 3 weeks): ${how.tape}.` : how.waist ? ` Waist measured with a tape today: ${how.waist} cm.` : ''}${how.upper ? ' Only the upper body down to mid-thigh is in the pictures.' : ''}${how.mirror ? ' Taken in front of a mirror; one hand holds the phone.' : ''}` });
     const res = await MS.vision({ system: SYSTEM.replace('{LANG}', LANG === 'en' ? 'in English' : 'in German'), parts, schema: SCHEMA, n: N, signal });
     const B = pool(res.outs, { lite: res.lite });
     // nothing usable: the model's reasons, so the person knows what to change
@@ -615,14 +615,19 @@ async function baRun(pics) {
 // confirm in between: what leaves the phone is said on the start screen and shown afterwards under "Was wurde gesendet?".
 const BA_ACT_EN = { 1.2: 'mostly sitting, little exercise', 1.375: 'light exercise 1–3 times a week', 1.55: 'moderate exercise 3–5 times a week', 1.725: 'hard exercise 6–7 times a week', 1.9: 'very hard exercise or a physical job' };
 const baActLabel = p => (ACT.find(a => a[0] === +p.activity) || [])[1];
+// the tape measures in the AI's words
+const BA_TAPE = { waist: 'waist', hip: 'hips', chest: 'chest', shoulder: 'shoulders', arm: 'flexed biceps', forearm: 'forearm', thigh: 'thigh', calf: 'calf', neck: 'neck' };
 function baData(d) {
   // the scale's own reading of that day (else the last one before): the photos show today's body, and a smoothed trend
   // lags a few hundred grams behind a fresh weigh-in
   const wd = Object.keys(S.weights).filter(k => k <= d && S.weights[k] != null).sort().at(-1);
-  const p = S.profile, wt = wd ? S.weights[wd] : bsWeightAt(d), act = baActLabel(p), tape = S.measures[d]?.waist;
+  const p = S.profile, wt = wd ? S.weights[wd] : bsWeightAt(d), act = baActLabel(p);
+  // the tape measures of the last 3 weeks, the latest of each: chest, arms and legs against the waist show how much is muscle
+  const g = {}; for (const k of Object.keys(S.measures).filter(k => k <= d && k >= addDays(d, -21)).sort()) for (const m in BA_TAPE) { const v = S.measures[k][m]; if (v >= 10 && v <= 250) g[m] = v; }
+  const tape = Object.keys(BA_TAPE).filter(m => g[m]).map(m => `${BA_TAPE[m]} ${g[m]}`).join(', ');
   // logged strength training (how often, how strong): more muscle at the same weight means less fat
   const train = typeof gxAiInfo === 'function' ? gxAiInfo(d, wt) : null;
-  return { p, wt, act, train, tape: tape >= 40 && tape <= 200 ? tape : null,
+  return { p, wt, act, train, tape, girth: Object.keys(g).some(m => m !== 'waist' && m !== 'neck'),
     line: [t(p.sex === 'f' ? 'Frau' : 'Mann'), t('{n} Jahre', { n: p.age }), `${de(p.height, p.height % 1 ? 1 : 0)} cm`, `${de(wt, 1)} kg${wd && wd !== d ? ` (${fmtShort(wd)})` : ''}`, act ? t(act) : '', train?.short || ''].filter(Boolean).join(' · ') };
 }
 function bfAi(d = today()) {
@@ -706,17 +711,17 @@ function baAnalyze(job) {
     t0 = Date.now();
     tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); li2.textContent = s >= 6 ? `${who} · ${s} s` : who; }, 1000);
     let r;
-    try { r = await BA.ask(job.pics, D.p, D.wt, { activity: BA_ACT_EN[+D.p.activity] || '', waist: D.tape, training: D.train?.en || '' }, signal); }
+    try { r = await BA.ask(job.pics, D.p, D.wt, { activity: BA_ACT_EN[+D.p.activity] || '', tape: D.tape, training: D.train?.en || '' }, signal); }
     catch (e) { if (signal.aborted) return; return failed(MS.errText(e), ['timeout', 'net', 'http', 'cut', 'rate', 'quota'].includes(e.kind)); }
     if (signal.aborted) return;
     if (!Number.isFinite(r.bf)) return failed(t('Die KI konnte deinen Körper auf diesen Fotos nicht gut genug sehen.') + (r.problems?.length ? ' ' + r.problems[0] : ''), false);
     clearInterval(tick); li2.className = 'ok'; li2.textContent = t('{ai} hat geschätzt · {s} s', { ai, s: Math.round((Date.now() - t0) / 1000) }); $('#ba3', el).className = 'ok';
     el.classList.remove('think'); el.classList.add('done');
-    setTimeout(() => { el.remove(); baResult({ ...job, r, wt: D.wt, str: !!D.train?.sl }); }, 800);
+    setTimeout(() => { el.remove(); baResult({ ...job, r, wt: D.wt, str: !!D.train?.sl, tp: !!D.girth }); }, 800);
   })();
 }
 function baResult(job) {
-  const { d, r, pics, wt, str } = job, p = S.profile, r1 = x => Math.round(x * 10) / 10;
+  const { d, r, pics, wt, str, tp } = job, p = S.profile, r1 = x => Math.round(x * 10) / 10;
   let lo = r.lo > 0 && r.lo < r.bf + 0.01 ? r.lo : r.bf - 3, hi = r.hi > r.bf - 0.01 ? r.hi : r.bf + 3;
   lo = Math.min(lo, r.bf); hi = Math.max(hi, r.bf);
   const comp = bodyComp(r.bf, wt, p.height), pos = x => Math.max(0, Math.min(100, (x - 3) / (45 - 3) * 100));
@@ -732,7 +737,7 @@ function baResult(job) {
     </div>
     <div class="ci big"><div class="ci-track"></div><div class="ci-band" style="left:${pos(lo).toFixed(1)}%;width:${(pos(hi) - pos(lo)).toFixed(1)}%"></div><div class="ci-dot" style="left:${pos(r.bf).toFixed(1)}%"></div></div>
     <div class="ci-l"><span>3 %</span><span>${t('Spanne laut KI: {a}–{b} %', { a: de(lo, 0), b: de(hi, 0) })}</span><span>45 %</span></div>
-    <p class="ba-incl">${I('check')}${t(str ? 'Eingerechnet: Fotos, Größe, Gewicht, Alter und deine Kraft' : 'Eingerechnet: Fotos, Größe, Gewicht und Alter')}</p>
+    <p class="ba-incl">${I('check')}${t(str && tp ? 'Eingerechnet: Fotos, Größe, Gewicht, Alter, deine Kraft und deine Maße' : str ? 'Eingerechnet: Fotos, Größe, Gewicht, Alter und deine Kraft' : tp ? 'Eingerechnet: Fotos, Größe, Gewicht, Alter und deine Maße' : 'Eingerechnet: Fotos, Größe, Gewicht und Alter')}</p>
     <div class="ba-stats">${comp ? stat(t('Fettmasse'), de(comp.fat, 1), 'kg') + stat(t('Magermasse'), de(comp.lean, 1), 'kg') : ''}${stat(t('Muskeln'), t(BA_MUSC_SHORT[r.musc] || BA_MUSC_SHORT[3]))}</div>
     ${here ? `<p class="hint center">${t('Ersetzt beim Speichern: {v} %', { v: de(here.bf, 1) })}</p>` : prevD ? `<p class="hint center">${t('Davor: {v} % ({d})', { v: de(S.measures[prevD].bf, 1), d: fmtShort(prevD) })}</p>` : ''}
     ${r.problems?.length ? `<div class="bs-warn">${I('zap')}<span>${r.problems.map(esc).join(' · ')}</span></div>` : ''}

@@ -734,8 +734,8 @@ function gxStrengthSec(ss) {
   }).join('');
   return `<section class="card psec">${secHead('trendUp', t('Kraft'), 'var(--f)', `<span class="psec-r">${t('1RM aus dem ersten Satz')}</span>`)}<div class="list gx-tpls">${rows}</div></section>`;
 }
-// Strength and body: does the strength keep up while the weight changes? And how much muscle does that strength
-// usually take – a second opinion next to the body-fat measurement, combined into one estimate of lean mass.
+// Strength and body: does the strength keep up while the weight changes? Lean mass comes from the body-fat
+// measurement; only without one from the strength (how much muscle that strength usually takes).
 function gxInsight(ss = gxSessions()) {
   const start = addDays(today(), -56), ch = [];
   const ids = new Set(ss.filter(s => s.d >= start).flatMap(s => s.ex.map(en => en.x)));
@@ -751,10 +751,10 @@ function gxMuscleEst() {
   const w = currentWeight(), sex = pr.sex === 'f' ? 'f' : 'm', ffmiS = sl.ffmi, leanS = sl.lean;
   const bh = bfHistory().filter(x => x.d >= addDays(today(), -120)), lb = bh.at(-1);
   const leanM = lb && w ? w * (1 - lb.v / 100) : null;
-  // an AI measurement since v52 already has the strength in it (incl): taken as it is. Any other measurement counts
-  // twice as much as the strength estimate (strength also depends on technique and leverage).
+  // one number: the measurement as it is (an AI measurement already weighs the strength in, incl); the strength
+  // estimate only stands in when nothing was measured – technique and leverage make it run high or low
   const incl = !!lb?.ai?.str;
-  const lean = leanM == null ? leanS : incl ? leanM : (2 * leanM + leanS) / 3;
+  const lean = leanM == null ? leanS : leanM;
   return { lean, leanS, leanM, lb, w, incl, ffmi: ffmiOf(lean, pr.height), ffmiM: leanM != null ? ffmiOf(leanM, pr.height) : null, ffmiS, lv: sl.lv, bf: w ? (1 - lean / w) * 100 : null, sex };
 }
 // How the strength check works, with the person's own numbers – the same under Training and under body fat.
@@ -762,10 +762,8 @@ function gxMuscleHow(e) {
   if (!e) return '';
   const age = +S.profile?.age || 30, p = [t('Aus deinen besten Sätzen der letzten 90 Tage bei Grundübungen (Bankdrücken, Kniebeuge, Kreuzheben, Schulterdrücken, Rudern, Klimmzüge) schätzt FitScan, wie viel du einmal schaffen würdest, und setzt das ins Verhältnis zu deinem Körpergewicht. Daraus ergibt sich dein Trainingsstand: {l}.', { l: t(GX_LEVELS[Math.min(4, Math.round(e.lv))]) }),
     t('So starke Menschen haben ohne Doping typischerweise einen FFMI von etwa {f} (Magermasse geteilt durch Körpergröße², auf 1,80 m umgerechnet). Bei deiner Größe sind das rund {s} kg Magermasse.', { f: de(e.ffmiS, 1), s: de(e.leanS, 1) }) + (age > 40 ? ' ' + t('Ab 40 rechnet FitScan bei gleicher Kraft mit etwas weniger Muskeln.') : '')];
-  if (e.incl) p.push(t('Deine KI-Messung vom {d} hat deine Kraft schon eingerechnet – zusammen mit Fotos, Größe, Gewicht und Alter. {w} kg bei {b} % Körperfett ergeben {a} kg Magermasse, FFMI {f}.', { d: fmtShort(e.lb.d), w: de(e.w, 1), b: de(e.lb.v, 1), a: de(e.leanM, 1), f: de(e.ffmiM, 1) }));
-  else if (e.leanM != null) p.push(
-    t('Deine Messung ({m} vom {d}): {w} kg bei {b} % Körperfett ergibt {a} kg Magermasse, FFMI {f}. Liegen die beiden FFMI mehr als 1,5 auseinander, ist wohl eine der Schätzungen daneben – Körperfett per Foto, Kamera oder Waage irrt oft um 3–5 Prozentpunkte.', { m: bfMethodName(e.lb), d: fmtShort(e.lb.d), w: de(e.w, 1), b: de(e.lb.v, 1), a: de(e.leanM, 1), f: de(e.ffmiM, 1) }),
-    t('Verrechnet zählt die Messung doppelt und die Kraft einfach, weil Kraft auch von Technik und Hebeln abhängt: ({a} × 2 + {s}) ÷ 3 = {l} kg Magermasse, bei {w} kg also ≈ {v} % Körperfett. Eine grobe Schätzung – genauer ist eine DEXA-Messung.', { a: de(e.leanM, 1), s: de(e.leanS, 1), l: de(e.lean, 1), w: de(e.w, 1), v: de(e.bf, 0) }));
+  if (e.leanM != null) p.splice(1, 1, t('Magermasse und FFMI kommen aus deiner Messung ({m} vom {d}): {w} kg bei {b} % Körperfett ergeben {a} kg Magermasse, FFMI {f}.', { m: bfMethodName(e.lb), d: fmtShort(e.lb.d), w: de(e.w, 1), b: de(e.lb.v, 1), a: de(e.leanM, 1), f: de(e.ffmiM, 1) })
+    + (e.incl ? ' ' + t('Deine Kraft hat die KI dabei schon berücksichtigt.') : ''));
   return `<details class="explain"><summary>${t('Wie wird das berechnet?')}</summary>${p.map(x => `<p>${x}</p>`).join('')}</details>`;
 }
 function gxBodySec() {
@@ -780,15 +778,12 @@ function gxBodySec() {
   }
   let body = '';
   if (est) {
-    const fit = est.ffmiM == null ? null : est.ffmiM - est.ffmiS, lvl = t(GX_LEVELS[Math.min(4, Math.round(est.lv))]);
+    const lvl = t(GX_LEVELS[Math.min(4, Math.round(est.lv))]);
     const note = est.ffmiM == null ? t('Aus deiner Kraft geschätzt – miss dein Körperfett, dann wird die Schätzung genauer.')
-      : est.incl ? t('Die KI-Messung hat deine Kraft schon eingerechnet.')
-      : Math.abs(fit) <= 1.5 ? t('Messung und Kraft passen gut zusammen.')
-      : fit > 0 ? t('Laut Messung mehr Muskeln, als deine Kraft vermuten lässt – vielleicht wurde dein Körperfett etwas zu niedrig geschätzt.')
-      : t('Laut Messung weniger Muskeln, als deine Kraft vermuten lässt – vielleicht wurde dein Körperfett etwas zu hoch geschätzt.');
-    body = `<div class="gx-body-n"><div><span>${t('Magermasse')}</span><b>${de(est.lean, 1)}<small>kg</small></b></div><div><span>FFMI</span><b>${de(est.ffmi, 1)}</b></div>${est.bf != null ? `<div><span>${t('Körperfett')}</span><b>≈ ${de(est.bf, 0)}<small>%</small></b></div>` : ''}</div>
+      : t('Aus deiner Messung ({m} vom {d}).', { m: bfMethodName(est.lb), d: fmtShort(est.lb.d) });
+    body = `<div class="gx-body-n"><div><span>${t('Magermasse')}</span><b>${de(est.lean, 1)}<small>kg</small></b></div><div><span>FFMI</span><b>${de(est.ffmi, 1)}</b></div>${est.bf != null ? `<div><span>${t('Körperfett')}</span><b>${est.leanM != null ? de(est.bf, 1) : '≈ ' + de(est.bf, 0)}<small>%</small></b></div>` : ''}</div>
       <div class="gx-level"><div class="gx-level-h"><span>${t('Trainingsstand')}</span><b>${lvl}</b></div><div class="gx-lvbar">${GX_LEVELS.map((_, k) => `<i class="${est.lv >= k + 0.5 ? 'on' : ''}"></i>`).join('')}<em style="left:${Math.min(100, est.lv / 4 * 100)}%"></em></div></div>
-      <p class="hint flush">${est.leanM != null && !est.incl ? t('{m} vom {d}: {a} kg · aus deiner Kraft: ≈ {b} kg.', { m: bfMethodName(est.lb), d: fmtShort(est.lb.d), a: de(est.leanM, 1), b: de(est.leanS, 0) }) + ' ' : ''}${note}</p>
+      <p class="hint flush">${note}</p>
       ${gxMuscleHow(est)}
       ${est.leanM == null ? `<button class="btn block secondary" id="gxBf">${I('camera')}${t('Körperfett per KI messen')}</button>` : ''}`;
   }

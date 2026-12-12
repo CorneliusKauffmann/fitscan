@@ -292,14 +292,65 @@ const gxSessionStats = s => {
   return { sets, vol, min: s.t1 ? Math.max(1, Math.round((s.t1 - s.t0) / 60000)) : 0, rest: ps.length ? Math.round(ps.reduce((a, b) => a + b, 0) / ps.length) : 0 };
 };
 
-// Strength levels: the estimated 1RM as a multiple of body weight, from common strength standards (beginner →
-// elite, five steps). Only rough – but enough to say where someone stands, and how much muscle that usually takes.
-const GX_STD = {
-  m: { bench: [0.5, 0.75, 1.0, 1.5, 2.0], squat: [0.75, 1.25, 1.5, 2.25, 2.75], deadlift: [1.0, 1.5, 2.0, 2.5, 3.0], ohp: [0.35, 0.55, 0.75, 1.0, 1.3], row_bar: [0.5, 0.75, 1.0, 1.5, 1.75], pullup: [0.9, 1.05, 1.25, 1.5, 1.75] },
-  f: { bench: [0.25, 0.5, 0.75, 1.0, 1.5], squat: [0.5, 0.75, 1.25, 1.5, 2.0], deadlift: [0.5, 1.0, 1.25, 1.75, 2.5], ohp: [0.2, 0.35, 0.5, 0.75, 1.0], row_bar: [0.25, 0.4, 0.65, 0.9, 1.2], pullup: [0.75, 0.9, 1.05, 1.25, 1.5] },
-};
-GX_STD.m.bench_db = GX_STD.m.bench.map(x => x * 0.38); GX_STD.f.bench_db = GX_STD.f.bench.map(x => x * 0.38);   // per dumbbell
-GX_STD.m.smith_bench = GX_STD.m.bench; GX_STD.f.smith_bench = GX_STD.f.bench; GX_STD.m.chinup = GX_STD.m.pullup; GX_STD.f.chinup = GX_STD.f.pullup;
+// Strength levels: the estimated 1RM as a multiple of body weight, five steps (Beginner, Novice, Intermediate,
+// Advanced, Elite) from Strength Level (strengthlevel.com, "Entire Community" tables, read December 2026), which
+// defines them as stronger than 5, 20, 50, 80 and 95 % of its lifters. Dumbbells: per dumbbell. Pull-ups, chin-ups and
+// dips: body plus added weight (from the added-weight tables at 80 kg, women 60 kg). Close variants without their own
+// table take the nearest one (GX_STD_LIKE). Only rough – technique, leverage and machines differ.
+const GX_STD = { m: {}, f: {} };
+[ ['bench', [.5, 1, 1.25, 1.5, 2], [.3, .5, .75, 1.1, 1.45]], ['bench_db', [.2, .35, .5, .7, .9], [.1, .2, .3, .45, .6]],
+  ['incline', [.5, .75, 1, 1.5, 1.75], [.25, .4, .65, .95, 1.25]], ['incline_db', [.25, .35, .5, .65, .85], [.1, .2, .3, .45, .55]],
+  ['decline', [.75, 1, 1.25, 1.75, 2.25], [.25, .5, .75, 1.25, 1.5]], ['decline_db', [.2, .3, .45, .65, .9], [.1, .2, .35, .5, .7]],
+  ['smith_bench', [.5, .75, 1.25, 1.5, 2], [.25, .45, .7, 1, 1.4]], ['chest_press', [.5, .75, 1, 1.5, 2], [.15, .35, .55, .85, 1.2]],
+  ['fly_db', [.1, .2, .3, .45, .6], [.05, .1, .2, .25, .35]], ['pec_deck', [.5, .75, 1, 1.5, 2], [.2, .35, .6, .9, 1.2]],
+  ['cable_cross', [.1, .25, .45, .75, 1.1], [.05, .15, .3, .45, .7]], ['dips', [1.06, 1.33, 1.65, 2.01, 2.39], [.75, 1, 1.28, 1.62, 1.97]],
+  ['pullover', [.15, .3, .45, .65, .85], [.1, .2, .3, .4, .55]],
+  ['latpull', [.5, .75, 1, 1.5, 1.75], [.35, .5, .75, .95, 1.25]], ['latpull_close', [.75, 1, 1.25, 1.5, 1.75], [.4, .6, .8, 1.05, 1.3]],
+  ['latpull_uh', [.5, .75, 1.25, 1.5, 2], [.4, .6, .8, 1.1, 1.35]], ['pullup', [.98, 1.18, 1.41, 1.68, 1.94], [.73, .93, 1.15, 1.38, 1.63]],
+  ['chinup', [.99, 1.18, 1.4, 1.65, 1.91], [.83, .98, 1.15, 1.35, 1.55]], ['row_cable', [.5, .75, 1, 1.5, 1.75], [.35, .5, .75, 1, 1.3]],
+  ['row_m', [.5, .75, 1.25, 1.75, 2.5], [.25, .5, .75, 1.25, 1.5]], ['row_bar', [.5, .75, 1, 1.5, 1.75], [.3, .45, .7, .95, 1.25]],
+  ['row_db', [.2, .35, .55, .75, 1], [.15, .25, .35, .45, .6]], ['tbar', [.5, .75, 1, 1.5, 2], [.25, .4, .7, 1, 1.35]],
+  ['straight_pd', [.25, .4, .65, 1, 1.35], [.15, .3, .45, .7, .95]], ['deadlift', [1, 1.5, 2, 2.5, 3.25], [.75, 1, 1.5, 2, 2.5]],
+  ['deadlift_sumo', [1.25, 1.75, 2.25, 2.75, 3.5], [.75, 1, 1.5, 2, 2.5]], ['shrug', [.5, 1, 1.5, 2.25, 3], [.25, .5, 1, 1.5, 2.25]],
+  ['shrug_db', [.2, .35, .55, .8, 1.1], [.1, .2, .4, .6, .85]],
+  ['ohp', [.35, .55, .8, 1.05, 1.35], [.2, .35, .5, .7, .95]], ['ohp_db', [.15, .25, .4, .55, .7], [.1, .15, .25, .35, .45]],
+  ['ohp_m', [.25, .5, 1, 1.5, 2], [.1, .25, .5, .75, 1.05]], ['arnold', [.1, .2, .3, .45, .55], [.1, .15, .2, .25, .35]],
+  ['lateral', [.05, .1, .2, .3, .45], [.05, .1, .15, .2, .3]], ['lateral_cable', [.05, .1, .2, .35, .5], [.05, .1, .15, .25, .4]],
+  ['lateral_m', [.3, .5, .75, 1.1, 1.45], [.15, .25, .4, .6, .85]], ['frontraise', [.05, .1, .2, .35, .5], [.05, .1, .15, .25, .3]],
+  ['revfly', [.05, .1, .2, .35, .55], [.05, .1, .15, .25, .35]], ['revfly_m', [.25, .5, .75, 1.25, 1.5], [.15, .3, .45, .65, .9]],
+  ['facepull', [.2, .35, .6, .9, 1.25], [.15, .3, .5, .75, 1.05]], ['upright', [.25, .45, .75, 1.05, 1.45], [.2, .3, .5, .7, .95]],
+  ['curl_bar', [.25, .4, .6, .8, 1.05], [.1, .25, .4, .55, .75]], ['curl_ez', [.3, .4, .6, .8, 1], [.2, .3, .4, .55, .75]],
+  ['curl_db', [.1, .15, .3, .4, .55], [.05, .1, .2, .3, .4]], ['hammer', [.1, .2, .3, .4, .55], [.1, .15, .2, .25, .35]],
+  ['curl_incline', [.1, .15, .25, .35, .45], [.1, .1, .2, .25, .3]], ['preacher', [.25, .4, .55, .8, 1.05], [.15, .25, .4, .55, .75]],
+  ['preacher_m', [.3, .5, .7, 1, 1.35], [.15, .25, .4, .6, .8]], ['curl_cable', [.25, .4, .65, .95, 1.3], [.1, .25, .4, .6, .85]],
+  ['conc_curl', [.1, .2, .25, .4, .5], [.1, .15, .2, .25, .35]], ['curl_rev', [.15, .3, .5, .75, 1], [.1, .2, .35, .5, .65]],
+  ['wrist', [.1, .2, .35, .55, .75], [.05, .1, .25, .4, .55]],
+  ['pushdown', [.25, .45, .7, 1.05, 1.4], [.15, .25, .45, .7, .95]], ['pushdown_rope', [.2, .35, .6, .85, 1.15], [.15, .25, .4, .6, .8]],
+  ['ohext_cable', [.15, .3, .55, .8, 1.15], [.1, .2, .35, .5, .7]], ['ohext_db', [.05, .15, .25, .45, .6], [.05, .1, .2, .3, .4]],
+  ['skull', [.2, .35, .55, .75, 1], [.1, .2, .3, .5, .65]], ['cgbench', [.5, .75, 1.25, 1.5, 2], [.3, .5, .75, 1.05, 1.35]],
+  ['dip_m', [.75, 1, 1.5, 2, 2.5], [.5, .5, 1, 1.25, 1.5]], ['tri_m', [.25, .5, 1, 1.25, 1.75], [.2, .4, .6, .9, 1.2]],
+  ['kickback', [.05, .1, .25, .35, .5], [.05, .1, .15, .25, .3]],
+  ['squat', [.75, 1.25, 1.75, 2.25, 2.75], [.5, .75, 1.25, 1.75, 2.25]], ['fsquat', [.75, 1, 1.25, 1.75, 2.25], [.5, .75, 1, 1.25, 1.5]],
+  ['smith_squat', [.75, 1, 1.5, 2, 2.75], [.25, .5, 1, 1.5, 2]], ['goblet', [.2, .35, .55, .75, 1.05], [.15, .25, .4, .6, .8]],
+  ['hack', [.75, 1.25, 2, 2.75, 3.75], [.5, .75, 1.5, 2.25, 3]], ['legpress', [1.25, 2, 2.75, 4, 5.25], [.75, 1.5, 2.25, 3.25, 4.5]],
+  ['legpress_m', [.75, 1.5, 2.25, 3.25, 4.25], [.5, 1, 1.75, 2.5, 3.25]], ['lunge', [.1, .2, .4, .6, .8], [.1, .2, .3, .45, .65]],
+  ['bulgarian', [.15, .25, .4, .6, .85], [.1, .2, .35, .5, .65]], ['legext', [.5, 1, 1.25, 1.75, 2.5], [.25, .5, 1, 1.25, 1.75]],
+  ['legcurl', [.25, .5, .75, 1.25, 1.5], [.25, .4, .6, .85, 1.1]], ['legcurl_s', [.5, .75, 1, 1.5, 2], [.3, .5, .75, 1.05, 1.4]],
+  ['rdl', [.75, 1, 1.5, 2, 2.75], [.5, .75, 1, 1.5, 2]], ['rdl_db', [.2, .35, .55, .8, 1.05], [.15, .3, .45, .65, .85]],
+  ['thrust', [.5, 1.25, 1.75, 2.75, 3.75], [.5, 1, 1.75, 2.5, 3.25]], ['abduct', [.5, .75, 1.25, 1.75, 2.25], [.5, .75, 1, 1.5, 2]],
+  ['adduct', [.5, .75, 1.25, 2, 2.5], [.25, .75, 1, 1.5, 2]], ['calf', [.5, 1, 1.75, 2.75, 3.75], [.25, .75, 1.25, 2.25, 3]],
+  ['calf_smith', [.5, 1, 1.5, 2.25, 3.25], [.5, .75, 1.25, 1.75, 2.5]], ['calf_s', [.25, .75, 1.25, 1.75, 2.5], [.25, .5, 1, 1.75, 2.25]],
+  ['calf_lp', [1, 1.5, 2.5, 3.75, 5], [.5, 1.25, 2, 3, 4.25]], ['ccrunch', [.25, .5, .75, 1.25, 1.75], [.25, .5, .75, 1.25, 1.5]],
+].forEach(([id, m, f]) => { GX_STD.m[id] = m; GX_STD.f[id] = f; });
+const GX_STD_LIKE = { smith_incline: 'incline', chest_press_p: 'chest_press', fly_incline: 'fly_db', cable_fly_low: 'cable_cross', dips_chest: 'dips',
+  latpull_m: 'latpull', latpull_p: 'latpull', pullup_neutral: 'pullup', pullup_assist: 'pullup', row_cable_wide: 'row_cable', row_p: 'row_m', row_high_p: 'row_m',
+  row_db_chest: 'row_db', shrug_smith: 'shrug', ohp_smith: 'ohp', ohp_p: 'ohp_m', pushdown_v: 'pushdown', ohext_ez: 'skull', preacher_db: 'conc_curl',
+  curl_rope: 'curl_cable', pendulum: 'hack', goblet_kb: 'goblet', lunge_walk: 'lunge', lunge_rev: 'lunge', thrust_smith: 'thrust',
+  incline_press_m: 'chest_press', incline_press_p: 'chest_press', decline_press_p: 'chest_press', row_cable_1: 'row_db', frontraise_cable: 'frontraise',
+  upright_cable: 'upright', kickback_cable: 'kickback', thrust_m: 'thrust' };
+for (const [id, like] of Object.entries(GX_STD_LIKE)) { GX_STD.m[id] = GX_STD.m[like]; GX_STD.f[id] = GX_STD.f[like]; }
+// the key lifts: the training level and the muscle it usually takes (gxProfile) look at these only
+const GX_KEY = ['bench', 'bench_db', 'smith_bench', 'squat', 'deadlift', 'ohp', 'row_bar', 'pullup', 'chinup'];
 const GX_LEVELS = ['Anfänger', 'Einsteiger', 'Fortgeschritten', 'Erfahren', 'Sehr stark'];
 // level as a number: 0 = below beginner … 4 = elite, fractional in between
 function gxLevel(id, e1, bw, sex = 'm') {
@@ -324,6 +375,8 @@ const gxTop = p => Math.max(1, Math.round(100 - p));
 // spread as above. The other 7 in 10 are untrained and assumed around the beginner level (what someone manages in
 // the first weeks), log-normal with a wide spread (σ 0.35, so about ±40 %).
 const GX_LIFT_SHARE = 0.3;
+// the inverse of the normal distribution (for averaging percentiles on the z scale)
+const gxNormInv = p => { let lo = -6, hi = 6; for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (gxNormCdf(m) < p) lo = m; else hi = m; } return (lo + hi) / 2; };
 const gxNormCdf = z => { const k = 1 / (1 + 0.3275911 * Math.abs(z) / Math.SQRT2), e = 1 - k * (0.254829592 + k * (-0.284496736 + k * (1.421413741 + k * (-1.453152027 + k * 1.061405429)))) * Math.exp(-z * z / 2); return z < 0 ? (1 - e) / 2 : (1 + e) / 2; };
 function gxPercentileAll(id, e1, bw, sex = 'm') {
   const pl = gxPercentile(id, e1, bw, sex); if (pl == null) return null;
@@ -341,7 +394,7 @@ function gxProfile(d = today()) {
   const from = addDays(d, -56), ss = (S.gym?.sessions || []).filter(s => s.d > from && s.d <= d);
   if (!ss.length) return null;
   const sex = S.profile?.sex || 'm', bw = gxBw(d), first = gxSessions()[0]?.d, lifts = [];
-  for (const id of Object.keys(GX_STD.m)) {
+  for (const id of GX_KEY) {
     const h = gxHist(id).filter(x => x.d <= d && x.d > addDays(d, -90)); if (!h.length) continue;
     const best = h.reduce((a, x) => x.best > a.best ? x : a); const lv = gxLevel(id, best.best, bw, sex);
     lifts.push({ id, e1: best.best, top: best.top, lv, n: h.length });

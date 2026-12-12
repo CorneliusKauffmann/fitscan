@@ -298,157 +298,138 @@ const BD = (() => {
     $$('[data-hk]', L).forEach(b => b.onclick = () => pick('k', b.dataset.hk));
   }
 
-  // ---------- Progress: the body, its history and what grew ----------
+  // ---------- Progress: where the muscle was built, in grams ----------
+  // The lean mass the muscle model finds (progress.js leanModel: weight, body fat, waist, strength), week by week,
+  // shared out over the muscles: by the hard sets of that week and the week before (growth lags a little, and more
+  // sets bring less and less: 1 − e^(−sets/10)) and by the muscle's size – a set for the thighs builds more grams than
+  // one for the biceps. Sizes: typical muscle volumes of one side in cm³ (MRI studies of adults). A week with less lean
+  // mass takes it mostly from the muscles that were not trained. An estimate of where, not a measurement.
+  const SIZE = { quads: 1700, glutes: 1200, adductors: 950, hams: 800, calves: 800, back: 700, abs: 550, chest: 450, triceps: 420, shoulders: 400, traps: 400, lowback: 400, biceps: 330, forearms: 300 };
+  let gCache = null;
+  function grams() {
+    const M = typeof leanModel === 'function' ? leanModel() : null; if (!M) return null;
+    const ss = S.gym?.sessions || [], td = today(), key = [M.start, M.days.length, M.lean[td], ss.length, ss.at(-1)?.id, ss.at(-1)?.ex?.length].join('|');
+    if (gCache?.key === key) return gCache.W;
+    const W = [], n = Math.min(104, Math.floor(daysBetween(M.start, td) / 7)), f = x => 1 - Math.exp(-x / 10);
+    for (let i = n - 1; i >= 0; i--) {
+      const e = addDays(td, -7 * i), l1 = M.lean[e], l0 = M.lean[addDays(e, -7)]; if (l1 == null || l0 == null) continue;
+      const dl = (l1 - l0) * 1000, a = gxMuscleSets(addDays(e, -6), e), b = gxMuscleSets(addDays(e, -13), addDays(e, -7)), wt = {};
+      let sum = 0;
+      for (const [k] of GX_MU) { const x = f(0.6 * a[k] + 0.4 * b[k]); wt[k] = (SIZE[k] || 400) * (dl >= 0 ? 0.03 + x : 1.03 - x); sum += wt[k]; }
+      W.push({ d: e, sets: a, g: Object.fromEntries(GX_MU.map(([k]) => [k, dl * wt[k] / sum])) });
+    }
+    gCache = { key, W }; return W;
+  }
+  const G_RANGES = [[28, '4 W'], [91, '3 M'], [182, '6 M'], [364, '1 J']];
+  function gRanges(W) {
+    const days = W.length * 7, r = G_RANGES.filter(([d], i) => i === 0 || d <= days + 3);
+    if (days > r.at(-1)[0] + 10) r.push([ALL, 'Alles']);
+    return r;
+  }
+  const gTxt = g => Math.abs(g) >= 995 ? signed(g / 1000, 1) + ' kg' : (Math.abs(g) < 5 ? '±0' : signed(Math.round(g / 10) * 10, 0)) + ' g';
+  const turnHtml = `<span class="bd-turn"><button data-view="0" class="on">${t('Vorne')}</button><button data-view="1">${t('Hinten')}</button></span>`;
   function sec() {
     if (!S.profile) return '';
-    const D = data();
-    if (!D.has) return '';
-    const H = hist(), mode = ui.bdMode || 'lv', range = ui.bdRange || 91;
-    const ranges = rangesFor(H);
-    if (!ranges.some(r => r[0] === range)) ui.bdRange = ranges.at(-1)[0];
-    return `<section class="card psec bd-sec" id="secBd">${secHead('person', t('Dein Körper'), 'var(--acc)', seg('bdMode', [['lv', t('Stand')], ['gr', t('Wachstum')], ['ft', t('Fett')]], mode, 'sm'))}
-      <p class="psec-meta">${subLine(D) || t('Muskeln aus deinem Training')}</p>
-      ${stageHtml(D, `<span class="bd-turn"><button data-view="0" class="on">${t('Vorne')}</button><button data-view="1">${t('Hinten')}</button></span>
-        <span class="bd-when" id="bdWhen"></span><span id="bdLeg">${legend(mode)}</span>`)}
-      <div class="bd-ctl" id="bdCtl"></div>
-      <div class="bd-info" id="bdInfo"></div>
-      <details class="explain"><summary>${t('Wie entsteht das Bild?')}</summary><p>${t('Ein echtes 3D-Körpermodell mit idealen Proportionen: Jede Muskelgruppe wächst mit deinem Training der letzten Monate (harte Sätze, ältere zählen nach und nach weniger), der Kraft in den Grundübungen und deiner Magermasse, das Körperfett formt die ganze Figur. Im Zeitraffer siehst du, wie sie sich Woche für Woche verändert. Eine Schätzung, kein Scan.')}</p>
-        <p>${t('Wachstum: wie viele Punkte (von 100) ein Muskel im Zeitraum dazugewonnen hat. Kraft: wie sich das geschätzte 1RM der Übungen für diesen Muskel verändert hat.')}</p></details></section>`;
-  }
-
-  // a chart of one muscle: its score as an area, the hard sets of each week as bars below
-  function muChart(H, k, from) {
-    const P = H.filter(h => h.d >= from); if (P.length < 2) return '';
-    const W = 320, Ht = 150, top = 14, base = 104, bar = 30, n = P.length, bw = Math.min(14, Math.max(2, (W - 16) / n * 0.55)), x = i => 8 + bw / 2 + i * (W - 16 - bw) / (n - 1);
-    const sc = P.map(h => h.mu[k]), lo = Math.max(0, Math.min(...sc) - 0.06), hi = Math.min(1, Math.max(...sc) + 0.06), y = v => base - (v - lo) / (hi - lo || 1) * (base - top);
-    const pts = sc.map((v, i) => [x(i), y(v)]), line = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('');
-    const sets = P.map(h => h.sets[k] || 0), smax = Math.max(12, ...sets);
-    const c1 = col(sc.at(-1)), up = sc.at(-1) >= sc[0];
-    const bars = sets.map((v, i) => `<rect x="${(x(i) - bw / 2).toFixed(1)}" y="${(Ht - 4 - v / smax * bar).toFixed(1)}" width="${bw.toFixed(1)}" height="${(v / smax * bar).toFixed(1)}" rx="${Math.min(2, bw / 2).toFixed(1)}" class="${v >= 10 && v <= 20 ? 'ok' : v > 0 ? 'lo' : ''}"/>`).join('');
-    const lab = i => `<text x="${x(i).toFixed(1)}" y="${Ht + 10}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${i === n - 1 ? t('jetzt') : fmtShort(P[i].d)}</text>`;
-    return `<svg class="bd-chart" viewBox="0 0 ${W} ${Ht + 14}" role="img" aria-label="${esc(t('Verlauf {m}', { m: muName(k) }))}">
-      <defs><linearGradient id="bdA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c1}" stop-opacity=".45"/><stop offset="1" stop-color="${c1}" stop-opacity="0"/></linearGradient></defs>
-      <line x1="${x(0).toFixed(1)}" x2="${x(n - 1).toFixed(1)}" y1="${base}" y2="${base}" class="bd-ax"/>
-      <path d="${line}L${x(n - 1).toFixed(1)} ${base}L${x(0).toFixed(1)} ${base}Z" fill="url(#bdA)"/>
-      <path d="${line}" fill="none" stroke="${c1}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" class="bd-line"/>
-      <circle cx="${pts[0][0].toFixed(1)}" cy="${pts[0][1].toFixed(1)}" r="3.5" class="bd-p0"/>
-      <circle cx="${pts.at(-1)[0].toFixed(1)}" cy="${pts.at(-1)[1].toFixed(1)}" r="5" fill="${c1}" class="bd-p1"/>
-      <text x="${(pts.at(-1)[0] - 8).toFixed(1)}" y="${(pts.at(-1)[1] - 9).toFixed(1)}" text-anchor="end" class="bd-pv">${de(Math.round(sc.at(-1) * 100))}</text>
-      <g class="bd-bars">${bars}</g>${lab(0)}${n > 4 ? lab(Math.floor((n - 1) / 2)) : ''}${lab(n - 1)}
-      <text x="8" y="${Ht - bar - 8}" class="bd-bl">${t('Harte Sätze pro Woche')}</text></svg>
-      <p class="bd-trend ${up ? 'up' : 'down'}">${I(up ? 'trendUp' : 'trendDown')}${t('{p} Punkte seit {d}', { p: ptsTxt(sc.at(-1) - sc[0]), d: fmtShort(P[0].d) })}</p>`;
-  }
-  function muDetail(D, H, k, range) {
-    const s = D.mu[k], h0 = ago(H, range), dl = s - h0.mu[k], str = muStrength(k, range), w = D.wk[k];
-    const from = h0.d, sp = Math.max(1, daysBetween(from, today())), wk = Math.max(1, Math.round(sp / 7)), lab = range <= 28 || sp < 40 ? t(wk === 1 ? 'in 1 Woche' : 'in {n} Wochen', { n: wk }) : t('in {n} Monaten', { n: Math.round(sp / 30.4) });
-    return `<div class="bd-det"><div class="bd-det-h"><i style="background:${col(s)}"></i><b>${muName(k)}</b><span class="bd-lv">${lvTxt(s)}</span>${dots(s)}<button class="bd-x" id="bdX" aria-label="${esc(t('Schließen'))}">${I('x')}</button></div>
-      <div class="bd-det-n"><div><b class="${dl > 0.005 ? 'good' : dl < -0.005 ? 'warn' : ''}">${ptsTxt(dl)}</b><span>${t('Punkte')} ${lab}</span></div>
-        <div><b>${de(w, w && w < 10 ? 1 : 0)}</b><span>${t('Ø Sätze pro Woche')}</span></div>
-        <div><b class="${str && str.p > 0.01 ? 'good' : str && str.p < -0.02 ? 'warn' : ''}">${str ? signed(str.p * 100, 0) + '<small>%</small>' : '–'}</b><span>${str ? t('Kraft') + ' · ' + esc(gxName(str.top.id)) : t('Kraft')}</span></div></div>
-      ${muChart(H, k, from)}
-      ${str ? `<p class="bd-tip">${t('{e}: {a} → {b} kg geschätztes 1RM.', { e: esc(gxName(str.top.id)), a: de(Math.round(str.top.a)), b: de(Math.round(str.top.b)) })}</p>` : ''}
-      <p class="bd-tip">${w >= 10 ? t('Im grünen Bereich – 10 bis 20 harte Sätze pro Woche bringen das meiste Wachstum.') : w > 0 ? t('Unter 10 harten Sätzen pro Woche – mit etwas mehr wächst der Muskel schneller.') : t('In den letzten 8 Wochen nicht trainiert.')}</p></div>`;
-  }
-  // every muscle as a row: where it was and where it is now
-  function ranking(D, H, mode, range) {
-    const h0 = ago(H, range), keys = GX_MU.map(m => m[0]).filter(k => MAIN.includes(k) || D.wk[k] > 0);
-    const rows = keys.map(k => ({ k, s: D.mu[k], o: h0.mu[k], dl: D.mu[k] - h0.mu[k] })).sort((a, b) => mode === 'gr' ? b.dl - a.dl : b.s - a.s);
-    return `<h4 class="gs-sub">${mode === 'gr' ? growTitle(H, range) : t('Alle Muskeln')}<small>${t('Tippen für Details')}</small></h4>
-      <div class="bd-rank">${rows.map(r => {
-        const a = Math.min(r.o, r.s) * 100, b = Math.max(r.o, r.s) * 100;
-        return `<button class="bd-rr" data-mu="${r.k}"><span class="bd-rn"><i style="background:${mode === 'gr' ? gcol(r.dl) : col(r.s)}"></i>${muName(r.k)}</span>
-          <span class="bd-rb"><em style="width:${a.toFixed(1)}%"></em><i class="${r.dl >= 0 ? 'up' : 'down'}" style="left:${a.toFixed(1)}%;width:${(b - a).toFixed(1)}%"></i></span>
-          <b class="${mode !== 'gr' ? '' : r.dl > 0.005 ? 'good' : r.dl < -0.005 ? 'warn' : ''}">${mode === 'gr' ? ptsTxt(r.dl) : de(Math.round(r.s * 100))}</b></button>`;
-      }).join('')}</div>`;
-  }
-  // fat: body fat over the weeks, and where it usually goes
-  function fatInfo(D, H) {
-    const P = H.filter(h => h.bf != null);
-    if (P.length < 2) return `<p class="bd-tip">${t('Trag dein Gewicht oder Körperfett regelmäßig ein – dann zeigt die Figur, wo Fett dazukommt oder weggeht.')}</p>`;
-    const a = P[0].bf, b = P.at(-1).bf, dl = b - a, W = 320, Ht = 120, top = 16, base = 104, n = P.length, x = i => 8 + i * (W - 16) / (n - 1);
-    const vs = P.map(h => h.bf), lo = Math.min(...vs) - 0.6, hi = Math.max(...vs) + 0.6, y = v => base - (v - lo) / (hi - lo) * (base - top);
-    const line = vs.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join('');
-    const lab = i => `<text x="${x(i).toFixed(1)}" y="${Ht + 2}" text-anchor="${i === 0 ? 'start' : 'end'}">${i === n - 1 ? t('jetzt') : fmtShort(P[i].d)}</text>`;
-    return `<div class="bd-det"><div class="bd-det-n"><div><b>${de(a, 1)}<small>%</small></b><span>${fmtShort(P[0].d)}</span></div>
-        <div><b>${de(b, 1)}<small>%</small></b><span>${t('Heute')}</span></div>
-        <div><b class="${dl < -0.2 ? 'good' : dl > 0.2 ? 'warn' : ''}">${signed(dl, 1)}</b><span>${t('Punkte Körperfett')}</span></div></div>
-      <svg class="bd-chart bd-fat" viewBox="0 0 ${W} ${Ht + 6}" role="img" aria-label="${esc(t('Körperfett im Verlauf'))}">
-        <defs><linearGradient id="bdF" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f5a524" stop-opacity=".35"/><stop offset="1" stop-color="#f5a524" stop-opacity="0"/></linearGradient></defs>
-        <path d="${line}L${x(n - 1).toFixed(1)} ${base}L${x(0).toFixed(1)} ${base}Z" fill="url(#bdF)"/>
-        <path d="${line}" fill="none" stroke="#f5a524" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" class="bd-line"/>
-        <circle cx="${x(n - 1).toFixed(1)}" cy="${y(b).toFixed(1)}" r="5" fill="#f5a524" class="bd-p1"/>${lab(0)}${lab(n - 1)}</svg>
-      <p class="bd-tip">${t(D.sex === 'f' ? 'Bei Frauen setzt sich Fett meist zuerst an Hüften, Po und Oberschenkeln an, dann am Bauch. Die Farbe zeigt, wo es dazukam (gelb) oder wegging (türkis) – spiel den Zeitraffer ab.' : 'Bei Männern setzt sich Fett meist zuerst am Bauch, an den Hüften und am unteren Rücken an. Die Farbe zeigt, wo es dazukam (gelb) oder wegging (türkis) – spiel den Zeitraffer ab.')}</p></div>`;
+    const D = data(); if (!D.has) return '';
+    const W = grams(), head = r => secHead('person', t('Dein Körper'), 'var(--acc)', r);
+    if (!W || W.length < 2) return `<section class="card psec bd-sec" id="secBd">${head('')}
+      <p class="psec-meta">${t('Sobald FitScan ein paar Wochen dein Training und Gewicht kennt, siehst du hier, an welchem Muskel du wie viel aufgebaut hast.')}</p>
+      ${stageHtml(D, turnHtml)}</section>`;
+    const rs = gRanges(W);
+    if (!rs.some(r => r[0] === ui.bdRange)) ui.bdRange = (rs.find(r => r[0] === 91) || rs.at(-1))[0];
+    return `<section class="card psec bd-sec" id="secBd">${head(seg('bdRange', rs.map(([d, l]) => [d, t(l)]), ui.bdRange, 'sm'))}
+      <p class="mu-top bd-top" id="bdTop"></p>
+      ${stageHtml(D, turnHtml + `<span class="bd-leg gm"><small>${t('wenig')}</small><i></i><small>${t('viel')}</small></span>`)}
+      <div class="bd-wk" id="bdWk"></div>
+      <div class="bd-rank" id="bdRank"></div>
+      <details class="explain"><summary>${t('Wie wird das berechnet?')}</summary>
+        <p>${t('Wie viel Muskeln du insgesamt aufgebaut hast, kommt aus dem Muskelaufbau oben (Gewicht, Körperfett, Taille und Kraft). FitScan verteilt jede Woche auf die Muskeln: nach deinen harten Sätzen dieser und der Woche davor und nach der Größe des Muskels – ein Satz für die Oberschenkel baut mehr Gramm auf als einer für den Bizeps. Mehr Sätze bringen immer weniger dazu.')}</p>
+        <p>${t('Eine Schätzung, keine Messung – wie viel ein einzelner Muskel wirklich wächst, zeigt nur ein MRT. Je grüner ein Muskel, desto mehr hast du dort aufgebaut. Zieh über die Balken, dann siehst du, wann es dazukam.')}</p></details></section>`;
   }
   function bindSec(v) {
     const c = $('#secBd', v); if (!c) return;
-    const D = data(), H = hist(), stage = $('.bd-stage', c), td = today();
-    let mode = ui.bdMode || 'lv', range = ui.bdRange || 91, sel = ui.bdSel || null, frame = H.length - 1, play = 0, gl = false;
+    const D = data(), stage = $('.bd-stage', c), W = grams();
+    let gl = false, sel = ui.bdSel || null, range = ui.bdRange, P = [], frame = 0, gmax = 1, drag = false;
     ui.bdSel = null;
-    // the colours: level at a week (Stand) or growth over the span (Wachstum); a picked muscle stands out
-    const scoresAt = f => { const i = Math.floor(f), k = f - i, a = H[i], b = H[Math.min(H.length - 1, i + 1)]; return Object.fromEntries(GX_MU.map(([m]) => [m, lerp(a.mu[m], b.mu[m], k)])); };
-    const bodyAt = f => {
-      const i = Math.floor(f), k = f - i, a = H[i], b = H[Math.min(H.length - 1, i + 1)], bf = a.bf == null || b.bf == null ? (a.bf ?? b.bf) : lerp(a.bf, b.bf, k);
-      return { mu: Object.fromEntries(GX_MU.map(([m]) => [m, lerp(a.mu[m], b.mu[m], k)])), bf, base: lerp(a.base ?? 0.3, b.base ?? 0.3, k) };
+    $$('.bd-turn button', c).forEach(b => b.onclick = () => { $$('.bd-turn button', c).forEach(x => x.classList.toggle('on', x === b)); if (gl) B3.turnTo(+b.dataset.view ? Math.PI : 0); });
+    $$('.bd-glow', c).forEach(el => el.style.display = 'none');
+    if (!$('#bdTop', c)) { mount3d(stage, D, { vals: GX_MU.map(([k]) => D.mu[k]), mode: 'lv' }, () => {}); return; }
+    const H = hist(), hAt = d => H.find(h => h.d === d);
+    const weekSum = w => Object.values(w.g).reduce((a, b) => a + b, 0);
+    const tot = i => { const T = Object.fromEntries(GX_MU.map(([k]) => [k, 0])); for (let j = 0; j <= i; j++) for (const k in T) T[k] += P[j].g[k]; return T; };
+    // the square root, so smaller gains still show next to the biggest
+    const shade = g => Math.sign(g) * Math.sqrt(Math.min(1, Math.abs(g) / gmax)) * 0.15;
+    const vals = T => GX_MU.map(([k]) => shade(T[k]));
+    const setRange = () => {
+      P = range === ALL ? W.slice() : W.filter(w => w.d > addDays(today(), -range)); frame = P.length - 1;
+      const T = tot(frame); gmax = Math.max(30, ...Object.values(T).map(Math.abs));
     };
-    const bf0 = H.find(h => h.bf != null)?.bf ?? null;
-    const fatAt = f => { const b = bodyAt(f).bf; return b == null || bf0 == null ? 0 : b - bf0; };
-    const valsAt = f => { const sc = mode === 'gr' ? null : scoresAt(f), h0 = mode === 'gr' ? ago(H, range) : null; return GX_MU.map(([m]) => sc ? sc[m] : D.mu[m] - h0.mu[m]); };
-    const look = f => ({ vals: valsAt(f), mode, fat: mode === 'ft' ? fatAt(f) : 0, body: bodyAt(mode === 'gr' ? H.length - 1 : f) });
-    const colorOf = (m, f) => mode === 'gr' ? gcol(D.mu[m] - ago(H, range).mu[m]) : mode === 'ft' ? gcol(0) : col(scoresAt(f)[m]);
-    const paint = (f = frame, opts = {}) => {
-      if (gl) B3.set({ ...look(f), ...opts });
-      else $$('.bd-m', c).forEach(el => el.setAttribute('fill', colorOf(el.dataset.mu, f)));
-      $$('.bd-glow', c).forEach(el => el.style.display = mode !== 'lv' || f < H.length - 1 ? 'none' : '');
-      const when = $('#bdWhen', c), cur = H[Math.round(f)];
-      const fb = mode === 'ft' ? bodyAt(f).bf : null;
-      when.innerHTML = mode === 'gr' ? `<b>${t('Wachstum')}</b><small>${t('seit {d}', { d: fmtShort(ago(H, range).d) })}</small>`
-        : mode === 'ft' ? `<b>${fb == null ? '–' : de(fb, 1) + ' %'}</b><small>${Math.round(f) >= H.length - 1 ? t('Heute') : fmtShort(cur.d)} · ${t('Körperfett')}</small>`
-        : `<b>${Math.round(f) >= H.length - 1 ? t('Heute') : fmtShort(cur.d)}</b><small>${t('Woche {n} von {m}', { n: Math.round(f) + 1, m: H.length })}</small>`;
+    const from = () => fmtShort(addDays(P[0].d, -7));
+    const top = T => {
+      const end = frame === P.length - 1, when = end ? t('seit {d}', { d: from() }) : `${from()} – ${fmtShort(P[frame].d)}`;
+      let g, l1, l2;
+      if (sel) {
+        g = T[sel]; const n = frame + 1, sets = P.slice(0, n).reduce((a, w) => a + (w.sets[sel] || 0), 0) / n, str = end ? muStrength(sel, Math.max(28, daysBetween(addDays(P[0].d, -7), today()))) : null;
+        l1 = `${muName(sel)} · ${when}`;
+        l2 = [t('Ø {n} Sätze pro Woche', { n: de(sets, sets < 3 ? 1 : 0) }), str ? `${esc(gxName(str.top.id))} ${signed(str.p * 100, 0)} %` : ''].filter(Boolean).join(' · ');
+      } else {
+        g = Object.values(T).reduce((a, b) => a + b, 0);
+        const best = GX_MU.map(([k]) => k).filter(k => T[k] >= 20).sort((a, b) => T[b] - T[a]).slice(0, 2);
+        l1 = `${t('Muskeln')} · ${when}`;
+        l2 = (best.length ? t('am meisten: {m}', { m: best.map(muName).join(', ') }) + ' · ' : '') + t('geschätzt');
+      }
+      $('#bdTop', c).innerHTML = `<b class="${g >= 20 ? 'good' : ''}">${gTxt(g)}</b><span>${l1}<br>${l2}</span>`;
     };
-    const controls = () => {
-      $('#bdCtl', c).innerHTML = mode === 'gr'
-        ? `<div class="bd-ranges">${rangesFor(H).map(([d, l]) => `<button class="chip${d === range ? ' on' : ''}" data-r="${d}">${t(l)}</button>`).join('')}</div>`
-        : H.length > 1 ? `<div class="bd-time"><button class="bd-play" id="bdPlay" aria-label="${esc(t('Zeitraffer'))}">${I('repeat')}</button>
-            <div class="bd-tl"><input type="range" id="bdT" min="0" max="${H.length - 1}" step="any" value="${frame}" aria-label="${esc(t('Woche'))}"><span><small>${fmtShort(H[0].d)}</small><small>${t('Zeitraffer')}</small><small>${t('Heute')}</small></span></div></div>` : '';
-      $$('[data-r]', c).forEach(b => b.onclick = () => { range = ui.bdRange = +b.dataset.r; controls(); paint(); info(); });
-      const T = $('#bdT', c);
-      if (T) T.oninput = () => { stop(); frame = +T.value; paint(frame, { fast: true }); };
-      if (T) T.onchange = () => { frame = Math.round(+T.value); T.value = frame; paint(frame, { fast: false }); };
-      if ($('#bdPlay', c)) $('#bdPlay', c).onclick = () => play ? stop() : timelapse();
+    // the weeks as bars: what came on in each week (all muscles, or the picked one); drag over them to go back in time
+    const bars = () => {
+      const vs = P.map(w => sel ? w.g[sel] : weekSum(w)), n = vs.length, Wd = 320, Hd = 76, pad = 4;
+      const hi = Math.max(0, ...vs), lo = Math.min(0, ...vs), y = x => 6 + (hi - x) / ((hi - lo) || 1) * (Hd - 12), bw = Math.min(16, Math.max(2, (Wd - 2 * pad) / n * 0.62));
+      const x = i => pad + bw / 2 + (n > 1 ? i * (Wd - 2 * pad - bw) / (n - 1) : 0);
+      const rect = (v, i) => { const a = y(Math.max(0, v)), b = y(Math.min(0, v)), h = Math.max(1.5, b - a); return `<rect x="${(x(i) - bw / 2).toFixed(1)}" y="${(v >= 0 ? b - h : a).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(3, bw / 2).toFixed(1)}" class="${v < -2 ? 'neg' : 'pos'}${i > frame ? ' off' : ''}${i === frame && frame < n - 1 ? ' cur' : ''}"/>`; };
+      $('#bdWk', c).innerHTML = `<div class="bd-wk-h"><span>${t('Pro Woche')}${sel ? ' · ' + muName(sel) : ''}</span><small>${frame < n - 1 ? `<button class="link-btn" id="bdNow">${t('Bis heute')}</button>` : t('Zum Zurückspulen ziehen')}</small></div>
+        <svg class="bd-bars" viewBox="0 0 ${Wd} ${Hd + 14}" role="img" aria-label="${esc(t('Muskelaufbau pro Woche'))}">
+          <line x1="0" x2="${Wd}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" class="bd-ax"/>${vs.map(rect).join('')}
+          <text x="${pad}" y="${Hd + 12}">${fmtShort(addDays(P[0].d, -6))}</text><text x="${Wd - pad}" y="${Hd + 12}" text-anchor="end">${t('Heute')}</text></svg>`;
+      const svg = $('.bd-bars', c), at = e => { const r = svg.getBoundingClientRect(), k = (e.clientX - r.left) / r.width * Wd; return Math.max(0, Math.min(n - 1, Math.round(n > 1 ? (k - pad - bw / 2) / ((Wd - 2 * pad - bw) / (n - 1)) : 0))); };
+      svg.onpointerdown = e => { drag = true; svg.setPointerCapture(e.pointerId); scrub(at(e)); };
+      svg.onpointermove = e => { if (drag) scrub(at(e)); };
+      svg.onpointerup = svg.onpointercancel = () => { if (!drag) return; drag = false; paint(false); };
+      if ($('#bdNow', c)) $('#bdNow', c).onclick = () => { frame = P.length - 1; paint(); };
     };
-    const info = () => {
-      $('#bdInfo', c).innerHTML = sel ? muDetail(D, H, sel, range) : mode === 'ft' ? fatInfo(D, H) : ranking(D, H, mode, range);
-      $$('[data-mu]', $('#bdInfo', c)).forEach(b => b.onclick = () => pick(b.dataset.mu));
-      if ($('#bdX', c)) $('#bdX', c).onclick = () => pick(sel);
+    // while dragging only the marks change (the bars stay, so the drag is not lost)
+    const scrub = i => { if (i === frame) return; frame = i; paint(true); };
+    // every muscle with what it gained, the most first
+    const rank = T => {
+      const ks = GX_MU.map(([k]) => k).filter(k => MAIN.includes(k) || Math.abs(T[k]) >= 10).sort((a, b) => T[b] - T[a]), mx = Math.max(1, ...ks.map(k => Math.abs(T[k])));
+      // the six with the most first, the rest on request (a picked one always shows)
+      const show = ui.bdAll ? ks : ks.filter((k, i) => i < 6 || k === sel);
+      $('#bdRank', c).innerHTML = show.map(k => `<button class="bd-rr${k === sel ? ' on' : ''}" data-mu="${k}"><span class="bd-rn">${muName(k)}</span>
+        <span class="bd-rb"><i class="${T[k] < -5 ? 'down' : 'up'}" style="width:${(Math.min(1, Math.abs(T[k]) / mx) * 100).toFixed(1)}%"></i></span><b class="${T[k] >= 20 ? 'good' : T[k] <= -20 ? 'warn' : ''}">${gTxt(T[k])}</b></button>`).join('')
+        + (show.length < ks.length ? `<button class="link-btn bd-all" id="bdAll">${t('Alle {n} Muskeln', { n: ks.length })}</button>` : '');
+      $$('[data-mu]', $('#bdRank', c)).forEach(b => b.onclick = () => pick(b.dataset.mu));
+      if ($('#bdAll', c)) $('#bdAll', c).onclick = () => { ui.bdAll = true; rank(T); };
+    };
+    const paint = (fast = false) => {
+      const T = tot(frame), hb = hAt(P[frame].d);
+      if (gl) B3.set({ vals: vals(T), mode: 'gr', ...(hb ? { body: { mu: hb.mu, bf: hb.bf, base: hb.base } } : {}), fast });
+      else $$('.bd-m', c).forEach(el => el.setAttribute('fill', gcol(shade(T[el.dataset.mu]))));
+      top(T); rank(T);
+      if (drag && $('.bd-bars', c)) $$('.bd-bars rect', c).forEach((r, i) => { r.classList.toggle('off', i > frame); r.classList.toggle('cur', i === frame && frame < P.length - 1); });
+      else bars();
     };
     const pick = k => {
       sel = sel === k ? null : k;
       c.classList.toggle('picked', !!sel);
       if (gl) B3.select(sel ? GX_MU.findIndex(m => m[0] === sel) : -1, sel ? (BACK_MU.has(sel) ? Math.PI : 0) : null);
-      $$('.bd-m, .bd-glow path', c).forEach(el => el.classList.toggle('on', el.dataset.mu === sel));
-      info();
-      if (sel) $('#bdInfo', c).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      $$('.bd-m', c).forEach(el => el.classList.toggle('on', el.dataset.mu === sel));
+      paint();
     };
-    // the time-lapse: every week from the first to today, the figure turning once on the way
-    function timelapse() {
-      if (pick && sel) pick(sel);
-      const ms = Math.min(6500, Math.max(2600, H.length * 160)), t0 = performance.now(), y0 = gl ? B3.yaw() : 0, red = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      $('#bdPlay', c)?.classList.add('on'); c.classList.add('playing');
-      const step = now => {
-        const k = clamp((now - t0) / ms); frame = k * (H.length - 1);
-        const T = $('#bdT', c); if (T) T.value = frame;
-        paint(frame, { fast: k < 1, ...(gl && !red ? { yaw: y0 + 2 * Math.PI * (1 - (1 - k) ** 2) } : {}) });
-        if (k < 1) play = requestAnimationFrame(step); else { play = 0; frame = H.length - 1; $('#bdPlay', c)?.classList.remove('on'); c.classList.remove('playing'); }
-      };
-      frame = 0; play = requestAnimationFrame(step);
-    }
-    const stop = () => { if (play) cancelAnimationFrame(play); play = 0; $('#bdPlay', c)?.classList.remove('on'); c.classList.remove('playing'); };
-    bindSeg(c, 'bdMode', m => { stop(); mode = ui.bdMode = m; frame = H.length - 1; $('#bdLeg', c).innerHTML = legend(m); controls(); paint(); info(); });
+    bindSeg(c, 'bdRange', d => { range = ui.bdRange = +d; setRange(); paint(); });
     $('.bd-svg', c).addEventListener('click', e => { const m = e.target.closest('.bd-m'); if (m) pick(m.dataset.mu); else if (sel) pick(sel); });
-    gl = mount3d(stage, D, look(frame), i => { if (i >= 0) pick(GX_MU[i][0]); else if (sel) pick(sel); });
-    $$('.bd-turn button', c).forEach(b => b.onclick = () => { $$('.bd-turn button', c).forEach(x => x.classList.toggle('on', x === b)); if (gl) B3.turnTo(+b.dataset.view ? Math.PI : 0); });
-    controls(); paint(); info();
+    setRange();
+    gl = mount3d(stage, D, { vals: vals(tot(frame)), mode: 'gr' }, i => { if (i >= 0) pick(GX_MU[i][0]); else if (sel) pick(sel); });
+    paint();
     if (sel) { const k = sel; sel = null; pick(k); }
   }
-  return { card, bind, sec, bindSec, data, col, geo, hist };
+  return { card, bind, sec, bindSec, data, col, geo, hist, grams };
 })();
