@@ -1364,6 +1364,9 @@ Object.assign(EN, {
   'Mit deinem Zugangscode – und dort wieder auf den Home-Bildschirm holen.': 'With your access code – and add it to your home screen again from there.',
   'Gleich auf der ersten Seite der Einrichtung.': 'Right on the first page of the setup.',
   'Neue Adresse öffnen': 'Open the new address',
+  'Links in der Adressleiste auf ☰ tippen': 'Tap ☰ on the left of the address bar',
+  'Bei manchen iPhones ist es ⋯ unten rechts.': 'On some iPhones it is ⋯ at the bottom right.',
+  'Übersetzen': 'Translate',
 });
 const LOC = () => LANG === 'en' ? 'en-US' : 'de-DE';
 const I18N_MISSING = new Set();

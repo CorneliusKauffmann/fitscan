@@ -1977,6 +1977,9 @@ b.good, .bd-det-n b.good { color: var(--good); } b.warn, .bd-det-n b.warn { colo
 .ig-point span { flex: 1; }
 .ig-point .ic { width: 34px; height: 34px; padding: 6px; border-radius: 50%; background: rgba(255, 255, 255, .2); transform: rotate(90deg); animation: igBob 1s ease-in-out infinite alternate; flex: none; }
 .ig-point.mid { flex-direction: column; gap: 4px; text-align: center; padding: 10px; }
+/* iOS 26: the arrow sits over ☰, about a quarter of the width from the left */
+.ig-point.lft { flex-direction: row-reverse; padding: 8px 18px 8px 10px; }
+.ig-point.lft .ic { margin-left: max(0px, calc(27vw - 39px)); }
 @keyframes igBob { to { transform: rotate(90deg) translateX(6px); } }
 
 /* the phone */
@@ -1992,11 +1995,15 @@ b.good, .bd-det-n b.good { color: var(--good); } b.warn, .bd-det-n b.warn { colo
 /* Safari's bar (iOS 26: back · address · ⋯ ; before: the share button in the middle) */
 .ig-bar { position: absolute; left: 8px; right: 8px; bottom: 14px; display: flex; align-items: center; gap: 6px; }
 .ig-bar > span { height: 30px; border-radius: 15px; background: rgba(255, 255, 255, .92); box-shadow: 0 2px 10px -2px rgba(16, 24, 40, .25); display: flex; align-items: center; justify-content: center; color: #101828; }
-.ig-bk, .ig-more, .ig-shr { width: 30px; flex: none; }
-.ig-url { flex: 1; min-width: 0; font-size: 9px; color: #475467; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ig-bk, .ig-tabs, .ig-shr { width: 30px; flex: none; }
+.ig-url { flex: 1; min-width: 0; font-size: 9px; color: #475467; }
+.ig-bar .ig-url { justify-content: flex-start; gap: 3px; padding: 0 7px 0 4px; }
+.ig-url em { flex: 1; min-width: 0; font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+.ig-pm { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 11px; flex: none; transition: background .2s; }
+.ig-bar .ig-url .ic { width: 12px; height: 12px; flex: none; }
 .ig-bar .ic { width: 15px; height: 15px; }
 .ig-shr { display: none !important; }
-.ig-ph.old .ig-more { display: none; }
+.ig-ph.old .ig-tabs, .ig-ph.old .ig-pm, .ig-ph.old .ig-url > .ic { display: none; }
 .ig-ph.old .ig-shr { display: flex !important; position: absolute; left: 50%; bottom: -10px; margin-left: -15px; }
 .ig-ph.old .ig-bar { bottom: 30px; }
 .ig-ph.old .ig-bk { display: none; }
@@ -2007,10 +2014,10 @@ b.good, .bd-det-n b.good { color: var(--good); } b.warn, .bd-det-n b.warn { colo
 .ig-ph.and .ig-pg { padding-top: 52px; }
 /* overlays, one per scene */
 .ig-menu, .ig-sheet, .ig-dlg, .ig-home, .ig-launch { position: absolute; opacity: 0; pointer-events: none; transition: opacity .3s, transform .35s var(--ease); }
-.ig-menu { right: 8px; bottom: 50px; width: 128px; padding: 4px; border-radius: 14px; background: rgba(255, 255, 255, .97); box-shadow: 0 10px 28px -8px rgba(16, 24, 40, .4); transform: scale(.8); transform-origin: 90% 100%; }
+.ig-menu { left: 8px; bottom: 50px; width: 128px; padding: 4px; border-radius: 14px; background: rgba(255, 255, 255, .97); box-shadow: 0 10px 28px -8px rgba(16, 24, 40, .4); transform: scale(.8); transform-origin: 25% 100%; }
 .ig-menu span { display: flex; align-items: center; gap: 6px; padding: 7px 8px; border-radius: 9px; font-size: 10px; font-weight: 600; }
 .ig-menu .ic { width: 12px; height: 12px; }
-.ig-menu.and { top: 24px; bottom: auto; z-index: 2; transform-origin: 90% 0; }
+.ig-menu.and { top: 24px; bottom: auto; left: auto; right: 8px; z-index: 2; transform-origin: 90% 0; }
 .ig-sheet { left: 0; right: 0; bottom: 0; padding: 12px 10px 18px; border-radius: 18px 18px 0 0; background: #f2f2f7; transform: translateY(100%); box-shadow: 0 -10px 28px -10px rgba(16, 24, 40, .35); }
 .ig-sh-h { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .ig-sh-h img { width: 28px; height: 28px; border-radius: 7px; }
@@ -2050,7 +2057,7 @@ b.good, .bd-det-n b.good { color: var(--good); } b.warn, .bd-det-n b.warn { colo
 .ig-ph.launch .ig-launch { opacity: 1; transform: none; border-radius: 0; transition: opacity .2s, transform .45s var(--ease), border-radius .45s; }
 @keyframes igPop { from { transform: scale(.3); opacity: 0; } 70% { transform: scale(1.15); } }
 .ig-scr .hl { transition: background .2s; }
-.ig-ph.tapped .hl, .ig-ph.tapped .ig-more, .ig-ph.tapped .ig-shr, .ig-ph.tapped .ig-dots { background: #dbe6fd; }
+.ig-ph.tapped .hl, .ig-ph.tapped .ig-pm, .ig-ph.tapped .ig-shr, .ig-ph.tapped .ig-dots { background: #dbe6fd; }
 /* the finger */
 .ig-tap { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; background: rgba(37, 99, 235, .25); box-shadow: 0 0 0 2px rgba(37, 99, 235, .7); opacity: 0; pointer-events: none; z-index: 5; transition: left .45s var(--ease), top .45s var(--ease); }
 .ig-tap.go { animation: igTap 1.9s var(--ease) both; }
