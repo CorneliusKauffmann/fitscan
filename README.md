@@ -11,7 +11,9 @@ FitScan is an installable web app (PWA) for tracking calories, macros and body w
 | ![](screenshots/diary-en.png) | ![](screenshots/scan-result.png) | ![](screenshots/charts.png) | ![](screenshots/library.png) |
 
 ## Features
-- **Guided onboarding:** goal, name, date of birth (age stays current automatically), height, weight, goal weight, activity and pace with a live calorie & macro preview
+- **Invite friends:** Profile → *Freunde einladen* sends a WhatsApp message with the link (with your name); a preview shows what your friends will see
+- **Install guide:** a friend who opens the link in the phone's browser gets a full-screen guide – an animated iPhone (Safari on iOS 26 with ⋯ › Share, or the share button of older versions; Chrome on Android with ⋮ › Install app, or the browser's own install button) taps through every step while the matching step list lights up, and a bar at the bottom points at the real button. Other browsers on the iPhone (Chrome, in-app browsers) are sent to Safari first. On a computer it asks to open the link on the phone.
+- **Guided setup:** full screen, one question per screen – connect the Google account (automatic Drive backup, with what FitScan can and cannot see), unlock the AI features with a free Gemini key (one tap to Google, copy, come back, paste – checked right away), goal, name, sex and date of birth, height, weight and goal weight on swipeable rulers, activity, then the plan with a live calorie & macro preview and the tempo slider. Coming back from Google, the setup continues where it was; an existing Drive backup can be restored right there.
 - **Profile card:** name, age, height, current weight, BMI, body fat, lean mass and distance to goal weight at a glance. The Profile tab holds you and your goals; everything about the app – data and backup, AI and scanner, diary options, look – is on its own *Settings* page (gear at the top or the row at the bottom, with a dot when the backup needs attention)
 - **Weekly target check (*Check calorie target*):** recalculates your expenditure from intake and trend weight (or by formula, saying how many logged days and weigh-ins are still missing). Calculated targets: target = expenditure ± the surplus or deficit for your pace (kg per week); a change under 50 kcal just says *your target fits*, a bigger one is proposed with that reason – accept or keep. Targets you set yourself are never replaced: the check shows the weekly change they should bring against your real trend, with *Match my pace* as a way back
 - **Unlimited barcode scanning** (EAN/UPC) via camera (native `BarcodeDetector`, bundled zxing-wasm fallback, e.g. on iPhone), photo or manual entry. Only the viewfinder area is read, check digits are verified and a code must be read twice, so lot and carton codes are ignored; continuous autofocus, zoom slider, low-light hint. **Continuous scan mode** adds products directly; beep + vibration, torch when supported; **scan history** works offline
@@ -46,8 +48,9 @@ FitScan is an installable web app (PWA) for tracking calories, macros and body w
 - **Clean, minimal design** in light, dark or automatic mode, with a short launch screen; **German & English UI** (auto-detected, switch in Settings); works offline – no account, no paywall, no tracking
 
 ## Install on iPhone
+Opening the link in Safari shows an animated guide. In short:
 1. Open https://corneliuskauffmann.github.io/fitscan/ in **Safari**.
-2. Tap **Share** – in the newer Safari layout it sits in the menu behind **≡** next to the address.
+2. Tap **⋯** at the bottom right, then **Share** (older Safari: the share button at the bottom).
 3. Choose **Add to Home Screen**, keep **Open as Web App** switched on, tap **Add**.
 4. From now on, open FitScan from the home screen icon: it runs full-screen like a normal app, without the Safari bar.
 
@@ -71,6 +74,8 @@ Any static server works, e.g. `python3 -m http.server 8000` → http://localhost
 
 ## Deploy
 Hosted on GitHub Pages (Settings → Pages → Deploy from branch `main`, folder `/ (root)`). All paths are relative, so it works under `/fitscan/`.
+
+Branches: work happens on `dev`; `main` holds the finished version that friends use and is what gets deployed.
 
 ## Credits & license
 Product data © Open Food Facts contributors (ODbL). Bundled: Chart.js (MIT), zxing-wasm (MIT, built on zxing-cpp, Apache-2.0), MediaPipe Tasks Vision + Pose and Hand Landmarker models (Apache-2.0, © Google), Anthropic TypeScript SDK (Apache-2.0, bundled as `vendor/anthropic-sdk.js`), QR Code Generator by Kazuhiko Arase (MIT), the MakeHuman base mesh, targets and skeleton weights for the 3D body (CC0, makehumancommunity.org). Basic food values are approximations based on public-domain USDA data.

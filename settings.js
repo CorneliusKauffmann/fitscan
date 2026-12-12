@@ -22,12 +22,15 @@ function renderProfile(v) {
     ${navRow('pGoals', 'target', t('Tagesziele anpassen'), t('Kalorien und Makros manuell festlegen'))}
     ${navRow('pCheckin', 'calendar', t('Kalorienziel prüfen'), checkinDue() ? t('Fällig') : lc ? t('Zuletzt {d}', { d: fmtDate(lc.date) }) : t('Ziel an echten Verbrauch anpassen'))}</div>
 
+  <div class="card list">${navRow('pInvite', 'share', t('Freunde einladen'), t('Per WhatsApp – FitScan zeigt ihnen, wie es geht'))}</div>
+
   <div class="card list set-entry">${navRow('pSettings', 'settings', t('Einstellungen'), bk ? `<span class="warn-t">${t('Backup braucht dich')}</span>` : t('Daten & Backup · KI-Fotoanalyse · Tagebuch · Darstellung'))}</div>`;
 
   bindProfileCard(v); BD.bind(v);
   $('#pProfile').onclick = () => S.profile ? profileSheet() : onboarding(1);
   $('#pGoals').onclick = goalsSheet;
   $('#pCheckin').onclick = checkinSheet;
+  $('#pInvite').onclick = inviteSheet;
   $('#pSettings').onclick = () => go('settings');
 }
 // is the backup fine – on in Google Drive, or the last file recent enough?
@@ -528,45 +531,7 @@ function goalsSheet() {
 }
 
 // ---------- Onboarding ----------
-function onboarding(step = 0, d = null) {
-  d ||= { name: '', sex: 'm', born: '', age: 30, height: '', weight: '', goalWeight: null, activity: 1.375, goal: 'lose', rate: 0.5 };
-  const el = $('#onb') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'onb', className: 'onb' }));
-  const steps = 4, opt = (v, title, sub, on) => `<button class="row-item opt${on ? ' on' : ''}" data-v="${v}"><span class="grow"><span class="nm">${title}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</span><span class="ck${on ? ' on' : ''}">${I('check')}</span></button>`;
-  let body = '', next = t('Weiter');
-  if (step === 0) { body = `<div class="onb-hero"><img src="icons/icon-192.png" alt=""><h1>FitScan</h1><p class="lead">${t('Kalorien und Makros tracken. Unbegrenzt scannen, ohne Konto – deine Daten bleiben auf deinem Gerät.')}</p>${seg('oLang', [['de', 'Deutsch'], ['en', 'English']], LANG, 'sm')}${S.trash.some(x => x.data?.all) ? `<button class="btn block secondary onb-unwipe" id="oUnwipe">${I('undo')}${t('Gelöschte Daten wiederherstellen')}</button>` : ''}<button class="link onb-restore" id="oRestore">${t('Schon FitScan benutzt? Backup wiederherstellen')}</button></div>`; next = t("Los geht's"); }
-  if (step === 1) body = `<h1>${t('Was ist dein Ziel?')}</h1><div class="card list">${GOALS.map(([k, l, s]) => opt(k, t(l), t(s), d.goal === k)).join('')}</div>`;
-  if (step === 2) body = `<h1>${t('Über dich')}</h1><p class="lead">${t('Für die erste Schätzung deines Verbrauchs. Danach lernt FitScan aus deinen echten Daten.')}</p><div class="form">${profileForm(d)}</div>`;
-  if (step === 3) body = `<h1>${t('Wie aktiv bist du?')}</h1><div class="card list">${ACT.map(([k, l, s]) => opt(k, t(l), t(s), +d.activity === k)).join('')}</div>`;
-  if (step === 4) { const c = computeGoals(d); next = t('Plan übernehmen');
-    body = `<h1>${t('Dein Plan')}</h1><div class="card plan-mini center"><div class="plan-k big"><b id="oK">${de(c.kcal)}</b> kcal</div><span class="sub">${t('pro Tag')}</span><div class="legend center" id="oM"></div></div>
-      ${d.goal !== 'maintain' ? `<div class="range-l"><span>${t('Tempo')}</span><b id="oRL"></b></div><input id="oRate" type="range" min="0.1" max="1" step="0.05" value="${d.rate}">` : ''}
-      <p class="hint" id="oInfo"></p>`; }
-  el.innerHTML = `<div class="onb-top">${step > 0 ? `<button class="icon-plain" id="oB" aria-label="${t('Zurück')}">${I('chevL')}</button>` : '<span></span>'}${step > 0 ? `<div class="progress"><i style="width:${step / steps * 100}%"></i></div>` : '<span class="grow"></span>'}<button class="top-btn" id="oSkip">${t('Überspringen')}</button></div>
-    <div class="onb-body">${body}</div><div class="onb-foot"><button class="btn block" id="oN">${next}</button></div>`;
-  const q = s => $(s, el);
-  const read = () => { if (q('#pBorn')) readProfileForm(el, d); };
-  const plan = () => { const c = computeGoals(d); q('#oK').textContent = de(c.kcal);
-    q('#oM').innerHTML = MACROS.map(([k, l]) => `<span><i class="dot" style="background:var(--${k})"></i>${t(l)} <b>${c[k]} g</b></span>`).join('');
-    if (q('#oRL')) q('#oRL').textContent = t('{r} kg pro Woche', { r: de(d.rate, 2) });
-    q('#oInfo').textContent = t('Geschätzter Verbrauch ≈ {t} kcal. Einmal pro Woche prüft FitScan, ob dein Ziel noch zu deinem gemessenen Verbrauch passt.', { t: de(c.tdee) }); };
-  $$('.opt', el).forEach(b => b.onclick = () => { $$('.opt', el).forEach(x => { x.classList.toggle('on', x === b); x.querySelector('.ck').classList.toggle('on', x === b); }); if (step === 1) d.goal = b.dataset.v; else d.activity = +b.dataset.v; });
-  bindSeg(el, 'oLang', l => { setLang(l); save(); render(); onboarding(0, d); });
-  bindSeg(el, 'pSex', () => {});
-  if (step === 4) { plan(); if (q('#oRate')) q('#oRate').oninput = e => { d.rate = +e.target.value; plan(); }; }
-  if (q('#oB')) q('#oB').onclick = () => { read(); onboarding(step - 1, d); };
-  q('#oSkip').onclick = () => { S.settings.onboarded = true; save(); el.remove(); render(); };
-  if (q('#oUnwipe')) q('#oUnwipe').onclick = () => { const it = S.trash.find(x => x.data?.all); if (!it) return; trashRestore(it); S.settings.onboarded = true; save(); el.remove(); go('diary'); toast(t('Alle Daten wiederhergestellt')); };
-  if (q('#oRestore')) q('#oRestore').onclick = () => { S.settings.onboarded = true; save(); el.remove(); render(); restoreSheet(); };
-  q('#oN').onclick = () => {
-    read();
-    if (step === 2 && !validProfile(d)) return toast(t(validBorn(d.born) ? 'Bitte Größe und Gewicht prüfen' : 'Bitte Geburtsdatum eingeben'));
-    if (step < steps) return onboarding(step + 1, d);
-    S.profile = { name: d.name, sex: d.sex, born: d.born, age: d.age, height: d.height, weight: d.weight, goalWeight: d.goalWeight, activity: d.activity, goal: d.goal, rate: d.rate };
-    const c = computeGoals(S.profile); S.goals = { kcal: c.kcal, p: c.p, c: c.c, f: c.f, manual: false };
-    S.weights[today()] ??= r1(d.weight); S.settings.onboarded = true; S.settings.planStart ||= today(); save();
-    el.classList.add('out'); setTimeout(() => el.remove(), 250); go('diary'); toast(d.name ? t('Plan übernommen – viel Erfolg, {n}!', { n: d.name }) : t('Plan übernommen – viel Erfolg!'));
-  };
-}
+// The setup wizard, the install guide and the invite are in welcome.js.
 
 // ---------- Startup ----------
 function setLang(l) { S.settings.lang = l; applyLang(l); }
@@ -579,7 +544,9 @@ render();
   const wait = Math.max(0, 800 - performance.now());
   setTimeout(() => { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); }, wait); })();
 // A shared dish opened via link goes first; onboarding can wait (the goals banner stays in the diary).
-if (!GD.returning() && !checkShareLink() && !resumeMfpWizard()) {
+// Back from Google during the setup wizard: the wizard goes on. A friend's first visit in the browser: the install guide.
+if (GD.returning()) onbResume(true);
+else if (!checkShareLink() && !resumeMfpWizard() && !installGuide() && !onbResume()) {
   if (!S.settings.onboarded && !S.profile) onboarding(0);
   // Profiles from before name and birth date existed: ask once.
   else if (S.profile && (!S.profile.name || !S.profile.born) && !S.settings.profileAsked) setTimeout(() => completeProfileSheet(true), 400);

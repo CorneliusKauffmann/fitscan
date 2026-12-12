@@ -28,7 +28,7 @@ const GD = (() => {
   const tokenOk = () => { const s = st(); return !!s.token && s.exp > Date.now() + 60000; };
   const redirectUri = () => location.origin + location.pathname;
   const fail = (kind, extra) => Object.assign(new Error(kind), { kind, ...extra });
-  let busy = false, lastErr = null, timer = null;
+  let busy = false, lastErr = null, timer = null, came = null;
 
   // ---------- Sign-in by redirect ----------
   function authorize(silent = false, next = '') {
@@ -127,7 +127,7 @@ const GD = (() => {
   async function boot() {
     if (!available()) return;
     if (ret) {
-      const r = ret; ret = null;
+      const r = ret; ret = null; came = r;
       if (!r.ok) { if (!r.silent) toast(r.error === 'scope' ? t('Ohne die Erlaubnis für Google Drive kann FitScan nicht sichern.') : t('Google-Verbindung abgebrochen')); rerender(); return; }
       if (!connected()) {
         try { const a = await api(`${API}about?fields=${q('user(emailAddress)')}`); put({ email: a.user?.emailAddress || '?', off: false }); }
@@ -170,6 +170,6 @@ const GD = (() => {
     return { email: s.email || '', on: on(), connected: connected(), needsLogin: needsLogin(), clash: clash(), busy, err: lastErr, pending, at };
   }
 
-  return { available, connected, on, needsLogin, clash, tokenOk, returning: () => !!ret, authorize, changed, sync, boot, restore, remote, adopt, setOn, disconnect, info,
+  return { available, connected, on, needsLogin, clash, tokenOk, returning: () => !!ret, back: () => came, authorize, changed, sync, boot, restore, remote, adopt, setOn, disconnect, info,
     _setClient: id => { CLIENT_ID = id; }, _st: st, _put: put };
 })();

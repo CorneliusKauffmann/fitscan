@@ -650,6 +650,14 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
       inp.onkeydown = e => { if (e.key === 'Enter') tryKey(inp.value); };
     });
   }
+  // For the setup wizard: check a pasted key and keep it. null when it works, else what went wrong.
+  async function useKey(v) {
+    v = String(v || '').trim(); const q = v.startsWith('sk-ant-') ? 'claude' : 'gemini', qa = PROV[q].name;
+    if (!looksLike(q, v)) return t('Das sieht nicht wie ein API-Schlüssel aus. Bitte neu kopieren.');
+    try { if (q === 'claude') { try { await (await client(v)).models.list({ limit: 1 }); } catch (e) { throw claudeError(e); } } else await gemFetch('models?pageSize=1', v); pinged = null; }
+    catch (e) { return e?.kind === 'auth' ? t('Dieser Schlüssel wird nicht angenommen. Bitte neu kopieren.') : t('Keine Verbindung zu {ai}. Bist du online?', { ai: qa }); }
+    setKey(q, v); return null;
+  }
   // Profile › Mahlzeit per Foto
   function settingsSheet() {
     if (!connected()) return connectSheet(null);
@@ -672,5 +680,5 @@ dish: a short German name of the whole meal, dish_en in English. If there is no 
     });
   }
 
-  return { start, connected, status, connectSheet, settingsSheet, vision, errText, photo: loadPhoto, provider: active, name: () => aiName(), _measure: measure, _findHand: findHand, _handRef: handRef, _set: s => { st = s; resultSheet(); }, _gem: gemFetch, _ping: ping };
+  return { start, connected, status, connectSheet, settingsSheet, useKey, vision, errText, photo: loadPhoto, provider: active, name: () => aiName(), _measure: measure, _findHand: findHand, _handRef: handRef, _set: s => { st = s; resultSheet(); }, _gem: gemFetch, _ping: ping };
 })();
