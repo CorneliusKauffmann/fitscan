@@ -1350,6 +1350,21 @@ Object.assign(EN, {
   "Nochmal zu Google": "Back to Google",
   "Ich habe schon einen": "I already have one",
 });
+// Invite code and the move away from GitHub Pages (welcome.js)
+Object.assign(EN, {
+  'Die App fragt dort einmal nach deinem Zugangscode: {c}': 'The app asks for your access code there once: {c}',
+  'Dein Zugangscode: {c}': 'Your access code: {c}',
+  'Zugangscode für deinen Freund': 'Access code for your friend',
+  'z. B. ab12cd34': 'e.g. ab12cd34',
+  'FitScan ist nur mit Einladung offen. Jeder bekommt seinen eigenen Code – er kommt mit in die Nachricht.': 'FitScan is invite only. Everyone gets their own code – it goes into the message.',
+  'FitScan ist umgezogen': 'FitScan has moved',
+  'Diese Adresse wird bald abgeschaltet. Deine Daten nimmst du in drei Schritten mit – sie liegen nur auf diesem Gerät.': 'This address will be switched off soon. Take your data along in three steps – it is only on this device.',
+  'Als Datei in iCloud Drive oder Dateien.': 'As a file in iCloud Drive or Files.',
+  'Neue Adresse in Safari öffnen': 'Open the new address in Safari',
+  'Mit deinem Zugangscode – und dort wieder auf den Home-Bildschirm holen.': 'With your access code – and add it to your home screen again from there.',
+  'Gleich auf der ersten Seite der Einrichtung.': 'Right on the first page of the setup.',
+  'Neue Adresse öffnen': 'Open the new address',
+});
 const LOC = () => LANG === 'en' ? 'en-US' : 'de-DE';
 const I18N_MISSING = new Set();
 function t(s, vars) {

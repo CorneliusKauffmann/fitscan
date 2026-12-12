@@ -545,7 +545,8 @@ render();
   setTimeout(() => { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); }, wait); })();
 // A shared dish opened via link goes first; onboarding can wait (the goals banner stays in the diary).
 // Back from Google during the setup wizard: the wizard goes on. A friend's first visit in the browser: the install guide.
-if (GD.returning()) onbResume(true);
+if (movedAway()) {}   // the old address: someone new goes straight to the new one
+else if (GD.returning()) onbResume(true);
 else if (!checkShareLink() && !resumeMfpWizard() && !installGuide() && !onbResume()) {
   if (!S.settings.onboarded && !S.profile) onboarding(0);
   // Profiles from before name and birth date existed: ask once.

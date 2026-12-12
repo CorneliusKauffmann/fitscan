@@ -53,6 +53,7 @@ const ICONS = {
   utensils: '<path d="M7 3.5v17M4.5 3.5V8a2.5 2.5 0 0 0 5 0V3.5"/><path d="M17 20.5v-17c-2 1-3 3.5-3 7v3h3"/>',
   torch: '<path d="M8 3.5h8v3l-2 3v11h-4v-11l-2-3z"/><path d="M8 6.5h8M12 13v2"/>',
   keyboard: '<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M10.3 10h.01M13.7 10h.01M17 10h.01M8 14h8"/>',
+  lock: '<rect x="5" y="11" width="14" height="9.5" rx="2.5"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>',
   monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   camera: '<path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.3l1.4-2h5.6l1.4 2h2.3A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="12.5" r="3.5"/>',
   person: '<circle cx="12" cy="5" r="2.2"/><path d="M8 21v-6.5L6.5 10a1.5 1.5 0 0 1 1.4-2h8.2a1.5 1.5 0 0 1 1.4 2L16 14.5V21M10 21v-5h4v5"/>',

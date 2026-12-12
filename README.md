@@ -4,7 +4,7 @@
 
 FitScan is an installable web app (PWA) for tracking calories, macros and body weight. No account, no server, no subscription – all data stays on your device.
 
-👉 **Live:** https://corneliuskauffmann.github.io/fitscan/
+👉 **Live:** https://fitscan-3f3.pages.dev/ (invite only – you need an access code)
 
 | Diary | Barcode scan | Weight trend | Food search |
 |---|---|---|---|
@@ -49,10 +49,10 @@ FitScan is an installable web app (PWA) for tracking calories, macros and body w
 
 ## Install on iPhone
 Opening the link in Safari shows an animated guide. In short:
-1. Open https://corneliuskauffmann.github.io/fitscan/ in **Safari**.
+1. Open https://fitscan-3f3.pages.dev/ in **Safari** and enter your access code.
 2. Tap **⋯** at the bottom right, then **Share** (older Safari: the share button at the bottom).
 3. Choose **Add to Home Screen**, keep **Open as Web App** switched on, tap **Add**.
-4. From now on, open FitScan from the home screen icon: it runs full-screen like a normal app, without the Safari bar.
+4. Open FitScan from the home screen icon and enter the access code once more (the home screen app keeps its own cookies). From then on it runs full-screen like a normal app, without the Safari bar.
 
 Data entered in a Safari tab is kept apart from the home screen app – move it with *Export backup* / *Import backup*.
 
@@ -65,7 +65,7 @@ Restore either one from Profile → Settings → *Restore* or, on a new phone, f
 
 The one exception, and only when you save a product that Open Food Facts doesn't have: its name, brand, size and nutrition values (and the package photos, if you tick them) go to Open Food Facts, which publishes them under the ODbL licence. They carry a random id of this install so moderators can block misuse – no name, no email, nothing from your diary. Switch it off in the form.
 
-**For whoever hosts FitScan:** the Google Drive backup needs an OAuth client ID (a public value, not a secret) in `gdrive.js` (`CLIENT_ID`): Google Cloud Console → APIs & Services → enable the *Google Drive API* → OAuth consent screen (External; scope `drive.file`) → Credentials → *OAuth client ID*, type *Web application*, authorised JavaScript origin `https://corneliuskauffmann.github.io`, authorised redirect URI `https://corneliuskauffmann.github.io/fitscan/`. Without it the app simply offers the file backup.
+**For whoever hosts FitScan:** the Google Drive backup needs an OAuth client ID (a public value, not a secret) in `gdrive.js` (`CLIENT_ID`): Google Cloud Console → APIs & Services → enable the *Google Drive API* → OAuth consent screen (External; scope `drive.file`) → Credentials → *OAuth client ID*, type *Web application*, authorised JavaScript origins `https://fitscan-3f3.pages.dev` and `https://dev.fitscan-3f3.pages.dev`, authorised redirect URIs `https://fitscan-3f3.pages.dev/` and `https://dev.fitscan-3f3.pages.dev/`. Without it the app simply offers the file backup.
 
 Sharing new products needs the worker in `worker/` (free on Cloudflare) and its address in `food.js` (`OFF_SHARE`); setup in [worker/README.md](worker/README.md). Without it the switch doesn't appear and products stay on the device.
 
@@ -73,9 +73,15 @@ Sharing new products needs the worker in `worker/` (free on Cloudflare) and its 
 Any static server works, e.g. `python3 -m http.server 8000` → http://localhost:8000. Camera scanning requires HTTPS or localhost.
 
 ## Deploy
-Hosted on GitHub Pages (Settings → Pages → Deploy from branch `main`, folder `/ (root)`). All paths are relative, so it works under `/fitscan/`.
+Hosted on **Cloudflare Pages** (project `fitscan`, no build step, the repo root is served): `main` → https://fitscan-3f3.pages.dev/ (what friends use), `dev` → https://dev.fitscan-3f3.pages.dev/. Work happens on `dev`; `main` gets the finished version. All paths are relative.
 
-Branches: work happens on `dev`; `main` holds the finished version that friends use and is what gets deployed.
+**Invite only.** `functions/_middleware.js` lets nobody in without an access code. Two settings of the Pages project (Settings → Variables and Secrets, for *Production* and *Preview* alike), never in the repo:
+- `INVITE_CODES` – `name:code,name2:code2`, one code per friend (8+ random letters and digits; case and spaces do not matter). Remove an entry and that friend is locked out at the next start.
+- `COOKIE_SECRET` – a long random string (at least 16 characters) that signs the access cookie. Changing it logs everyone out.
+
+Without both, everything stays locked. Open without the code: only the access page, the manifest and the icons. `/__logout` deletes the access cookie. The service worker loads pages from the network first and never keeps the access page, so a removed code takes effect even in the installed app.
+
+The old address https://corneliuskauffmann.github.io/fitscan/ shows a move notice (backup → new address → restore) to anyone with data, and sends anyone new straight to the new address – as long as GitHub Pages still serves it.
 
 ## Credits & license
 Product data © Open Food Facts contributors (ODbL). Bundled: Chart.js (MIT), zxing-wasm (MIT, built on zxing-cpp, Apache-2.0), MediaPipe Tasks Vision + Pose and Hand Landmarker models (Apache-2.0, © Google), Anthropic TypeScript SDK (Apache-2.0, bundled as `vendor/anthropic-sdk.js`), QR Code Generator by Kazuhiko Arase (MIT), the MakeHuman base mesh, targets and skeleton weights for the 3D body (CC0, makehumancommunity.org). Basic food values are approximations based on public-domain USDA data.

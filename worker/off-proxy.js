@@ -12,7 +12,8 @@
 // → JSON { ok: true } | { ok: false, error: 'exists' | 'invalid' | 'rate' | 'forbidden' | 'off' | ..., msg }
 
 const OFF = 'https://world.openfoodfacts.org';
-const SITES = ['https://corneliuskauffmann.github.io'];
+const SITES = ['https://fitscan-3f3.pages.dev'];
+const PREVIEW = /^https:\/\/[a-z0-9-]+\.fitscan-3f3\.pages\.dev$/;   // dev.… and the other preview builds of Cloudflare Pages
 const LIMIT = { n: 30, ms: 60 * 60 * 1000 };   // requests per address and hour (per worker instance; a brake, not a wall)
 const MAX_IMAGE = 6 * 1024 * 1024;
 
@@ -23,7 +24,7 @@ function limited(ip, now = Date.now()) {
   if (hits.size > 5000) for (const [k, v] of hits) if (now - v.at(-1) > LIMIT.ms) hits.delete(k);
   return a.length > LIMIT.n;
 }
-const allowed = (origin, env) => SITES.includes(origin) || String(env.EXTRA_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean).includes(origin)
+const allowed = (origin, env) => SITES.includes(origin) || PREVIEW.test(origin) || String(env.EXTRA_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean).includes(origin)
   || (env.DEV === '1' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin));
 const fail = (error, msg = '', status = 400) => Object.assign(new Error(msg || error), { error, status });
 const json = (body, status, headers) => new Response(JSON.stringify(body), { status, headers: { ...headers, 'Content-Type': 'application/json' } });

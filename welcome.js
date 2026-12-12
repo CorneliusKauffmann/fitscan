@@ -13,6 +13,12 @@ const safariMajor = () => +(navigator.userAgent.match(/Version\/(\d+)/)?.[1] || 
 // Safari itself – not Chrome, Firefox, Edge or an app's built-in browser on the iPhone
 const isIOSSafari = () => isIOS && /Safari\//.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS|OPiOS|GSA\/|FBAN|FBAV|Instagram|Line\//.test(navigator.userAgent);
 const APP_URL = location.origin + location.pathname.replace(/index\.html$/, '');
+const HOST = location.hostname || 'fitscan';
+// The invite code this browser was let in with (set by the access page, functions/_middleware.js). Only there on the
+// locked site – so it also tells whether FitScan runs behind the invite code at all.
+const gateCode = () => { try { return localStorage.getItem('fitscan-code') || ''; } catch { return ''; } };
+// This address with the code in it (Safari keeps its own cookies apart from Chrome: the code field comes filled in)
+const hereWithCode = () => { const c = gateCode(); if (!c) return location.href; const u = new URL(location.href); u.searchParams.set('code', c); return u.href; };
 const inviter = () => { try { return (new URLSearchParams(location.search).get('von') || '').trim().slice(0, 30); } catch { return ''; } };
 const WEB_KEY = 'fitscan-web';          // the user chose to use FitScan in the browser
 let installEvt = null;                  // Android/Chrome: the browser's own install prompt
@@ -32,17 +38,18 @@ function igScenes() {
       : [{ s: 'share0', tgt: '.ig-shr', l: t('Unten auf das Teilen-Symbol tippen') }]),
     { s: 'home', tgt: '.ig-sheet .hl', l: t('„Zum Home-Bildschirm“ wählen'), sub: t('Nicht zu sehen? Im Menü nach oben wischen oder auf „Mehr“ tippen.') },
     { s: 'add', tgt: '.ig-dlg .hl', l: t('Oben rechts „Hinzufügen“ tippen') },
-    { s: 'open', tgt: '.ig-home .me', l: t('FitScan auf dem Home-Bildschirm öffnen') }];
+    { s: 'open', tgt: '.ig-home .me', l: t('FitScan auf dem Home-Bildschirm öffnen'),
+      sub: gateCode() ? t('Die App fragt dort einmal nach deinem Zugangscode: {c}', { c: esc(gateCode()) }) : '' }];
 }
 // The phone: a page in the browser with its bar, and every overlay the scenes need.
 function igPhone() {
   const ico = '<img src="icons/icon-192.png" alt="">', apps = n => Array.from({ length: n }, (_, i) => `<i style="--h:${(i * 47) % 360}"></i>`).join('');
   const page = `<div class="ig-pg"><div class="ig-pg-h">${ico}<b>FitScan</b></div><i class="ig-ln" style="width:70%"></i><i class="ig-ln" style="width:52%"></i><div class="ig-card"></div><div class="ig-card s"></div></div>`;
   const bar = isAndroid ? `<div class="ig-abar"><span class="ig-url">fitscan</span><span class="ig-dots">${I('more')}</span></div>`
-    : `<div class="ig-bar"><span class="ig-bk">${I('chevL')}</span><span class="ig-url">github.io</span><span class="ig-more">${I('more')}</span><span class="ig-shr">${I('share')}</span></div>`;
+    : `<div class="ig-bar"><span class="ig-bk">${I('chevL')}</span><span class="ig-url">${esc(HOST)}</span><span class="ig-more">${I('more')}</span><span class="ig-shr">${I('share')}</span></div>`;
   const menu = isAndroid ? `<div class="ig-menu and"><span>${t('Neuer Tab')}</span><span>${t('Lesezeichen')}</span><span>${t('Verlauf')}</span><span class="hl">${t('App installieren')}</span></div>`
     : `<div class="ig-menu"><span class="hl">${I('share')}${t('Teilen')}</span><span>${I('star')}${t('Zu Favoriten')}</span><span>${I('book')}${t('Lesezeichen')}</span></div>`;
-  const sheet = `<div class="ig-sheet"><div class="ig-sh-h">${ico}<span><b>FitScan</b><small>github.io</small></span></div><div class="ig-sh-apps">${apps(4)}</div>
+  const sheet = `<div class="ig-sheet"><div class="ig-sh-h">${ico}<span><b>FitScan</b><small>${esc(HOST)}</small></span></div><div class="ig-sh-apps">${apps(4)}</div>
     <span>${t('Kopieren')}</span><span>${t('Zur Leseliste')}</span><span class="hl">${t('Zum Home-Bildschirm')}<em>${I('plus')}</em></span><span>${t('Lesezeichen hinzufügen')}</span></div>`;
   const dlg = isAndroid ? `<div class="ig-dlg and"><b>${t('App installieren?')}</b><div class="ig-dlg-a">${ico}<span>FitScan</span></div><div class="ig-dlg-f"><span>${t('Abbrechen')}</span><span class="hl">${t('Installieren')}</span></div></div>`
     : `<div class="ig-dlg"><div class="ig-dlg-t"><span>${t('Abbrechen')}</span><b>${t('Zum Home-Bildschirm')}</b><span class="hl">${t('Hinzufügen')}</span></div><div class="ig-dlg-a">${ico}<span>FitScan</span></div><div class="ig-dlg-w">${t('Als Web-App öffnen')}<i></i></div></div>`;
@@ -67,18 +74,18 @@ function installGuide({ preview = false } = {}) {
     <h1>${phone ? t('Hol dir FitScan auf deinen Home-Bildschirm') : t('FitScan ist für dein Handy gemacht')}</h1>
     <p class="lead">${phone ? t('Dann startet es wie eine echte App – im Vollbild, ohne Adressleiste. Dauert 20 Sekunden, ohne App Store und ohne Konto.')
       : t('Öffne diesen Link auf deinem iPhone oder Android-Handy – dort zeigt FitScan dir, wie du es auf den Home-Bildschirm holst.')}</p>
-    ${otherBrowser ? `<div class="ig-safari">${I('compass')}<p>${t('Das geht nur in Safari. Öffne den Link zuerst dort:')}</p><a class="btn block" href="x-safari-${esc(location.href)}">${t('In Safari öffnen')}</a><button class="btn block plain" id="igCopy">${t('Link kopieren')}</button></div>` : ''}
+    ${otherBrowser ? `<div class="ig-safari">${I('compass')}<p>${t('Das geht nur in Safari. Öffne den Link zuerst dort:')}</p><a class="btn block" href="x-safari-${esc(hereWithCode())}">${t('In Safari öffnen')}</a><button class="btn block plain" id="igCopy">${t('Link kopieren')}</button></div>` : ''}
     ${phone ? `<div class="ig-stage">${igPhone()}</div>
       <ol class="ig-steps">${scenes.map((x, i) => `<li data-i="${i}"><span class="ig-n">${i + 1}</span><span><b>${x.l}</b>${x.sub ? `<small>${x.sub}</small>` : ''}</span></li>`).join('')}</ol>
       ${isAndroid ? `<button class="btn block big${installEvt ? '' : ' hidden'}" id="igInstall">${I('download')}${t('Jetzt installieren')}</button>` : ''}
-      ${isIOS && !otherBrowser ? `<p class="hint ig-why">${t('Kein „Zum Home-Bildschirm“ zu finden? Dann ist das hier nicht Safari – öffne den Link dort:')} <a href="x-safari-${esc(location.href)}">${t('In Safari öffnen')}</a></p>` : ''}`
+      ${isIOS && !otherBrowser ? `<p class="hint ig-why">${t('Kein „Zum Home-Bildschirm“ zu finden? Dann ist das hier nicht Safari – öffne den Link dort:')} <a href="x-safari-${esc(hereWithCode())}">${t('In Safari öffnen')}</a></p>` : ''}`
     : `<div class="ig-url-box"><span>${esc(APP_URL.replace(/^https?:\/\//, ''))}</span><button class="btn sm" id="igCopy">${t('Link kopieren')}</button></div>`}
     ${preview ? `<button class="btn block" id="igDone">${t('Fertig')}</button>`
       : `<button class="link ig-web" id="igWeb">${t('Erst mal im Browser ausprobieren')}</button><p class="hint ig-web-h">${phone && isIOS ? t('Was du im Browser einträgst, sieht die App auf dem Home-Bildschirm später nicht – auf dem iPhone haben beide getrennte Speicher.') : ''}</p>`}
   </div>${phone && !preview && !isAndroid && !otherBrowser ? `<div class="ig-point ${scenes[0].s === 'share0' ? 'mid' : ''}"><span>${scenes[0].l}</span>${I('arrowR')}</div>` : ''}`;
   el.classList.toggle('pv', preview);
   const close = () => { clearTimeout(timer); el.classList.add('out'); setTimeout(() => el.remove(), 250); };
-  if ($('#igCopy', el)) $('#igCopy', el).onclick = async () => { try { await navigator.clipboard.writeText(location.href); toast(t('Link kopiert')); } catch { toast(location.href); } };
+  if ($('#igCopy', el)) $('#igCopy', el).onclick = async () => { try { await navigator.clipboard.writeText(hereWithCode()); toast(t('Link kopiert')); } catch { toast(hereWithCode()); } };
   if ($('#igInstall', el)) $('#igInstall', el).onclick = async () => { if (!installEvt) return; installEvt.prompt(); try { await installEvt.userChoice; } catch {} installEvt = null; };
   if ($('#igWeb', el)) $('#igWeb', el).onclick = () => { try { localStorage.setItem(WEB_KEY, '1'); } catch {} close(); if (!S.settings.onboarded && !S.profile) onboarding(0); };
   if ($('#igClose', el)) $('#igClose', el).onclick = close;
@@ -315,14 +322,20 @@ function onboarding(step = 0, d = null) {
 }
 
 // ---------- 3. Invite friends ----------
-const inviteLink = () => APP_URL + (S.profile?.name ? '?von=' + encodeURIComponent(S.profile.name) : '');
-const inviteText = () => t('Ich tracke Essen, Training und Körper mit FitScan – kostenlos, ohne Abo. Hier holst du es dir aufs Handy:') + ' ' + inviteLink();
+let invCode = '';
+const inviteLink = () => { const q = new URLSearchParams(); if (S.profile?.name) q.set('von', S.profile.name); if (invCode) q.set('code', invCode);
+  return APP_URL + (q.toString() ? '?' + q : ''); };
+const inviteText = () => t('Ich tracke Essen, Training und Körper mit FitScan – kostenlos, ohne Abo. Hier holst du es dir aufs Handy:') + ' ' + inviteLink()
+  + (invCode ? '\n' + t('Dein Zugangscode: {c}', { c: invCode }) : '');
 function inviteSheet() {
+  invCode = '';
   openSheet(`${sheetHead(t('Freunde einladen'), t('Per Link – FitScan zeigt ihnen den Rest'))}
     <div class="inv-art" aria-hidden="true"><div class="inv-msg"><b>${esc(S.profile?.name || 'FitScan')}</b><span>${esc(t('Ich tracke Essen, Training und Körper mit FitScan …'))}</span><span class="inv-link"><img src="icons/icon-192.png" alt=""><span><b>FitScan</b><small>${esc(APP_URL.replace(/^https?:\/\//, ''))}</small></span></span></div></div>
     <ol class="ob-num inv-num"><li><b>${t('Link schicken')}</b><small>${t('Zum Beispiel per WhatsApp.')}</small></li>
       <li><b>${t('FitScan auf den Home-Bildschirm holen')}</b><small>${t('Beim Öffnen zeigt eine Animation, wo man tippen muss – ohne App Store.')}</small></li>
       <li><b>${t('In einer Minute eingerichtet')}</b><small>${t('Mit eigenem Google-Konto. Jeder hat seine eigenen Daten, niemand sieht die der anderen.')}</small></li></ol>
+    ${gateCode() ? `<label class="inv-code"><span>${I('lock')}${t('Zugangscode für deinen Freund')}</span><input id="invCode" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="${t('z. B. ab12cd34')}"></label>
+      <p class="hint inv-code-h">${t('FitScan ist nur mit Einladung offen. Jeder bekommt seinen eigenen Code – er kommt mit in die Nachricht.')}</p>` : ''}
     <div class="stack"><a class="btn block big" id="invWa" href="https://wa.me/?text=${encodeURIComponent(inviteText())}" target="_blank" rel="noopener">${I('share')}${t('Per WhatsApp senden')}</a>
       <button class="btn block secondary" id="invShare">${t('Anders teilen oder kopieren')}</button>
       <button class="btn block plain" id="invPrev">${t('Vorschau: Was deine Freunde sehen')}</button></div>`, sh => {
@@ -331,5 +344,31 @@ function inviteSheet() {
       try { await navigator.clipboard.writeText(inviteText()); toast(t('Einladung kopiert')); } catch { toast(inviteLink()); }
     };
     $('#invPrev', sh).onclick = () => { closeSheet(); setTimeout(() => installGuide({ preview: true }), 200); };
+    if ($('#invCode', sh)) $('#invCode', sh).oninput = e => { invCode = e.target.value.trim(); $('#invWa', sh).href = 'https://wa.me/?text=' + encodeURIComponent(inviteText()); };
+  });
+}
+
+// ---------- 4. FitScan has moved (the old address on GitHub Pages) ----------
+// The app's data lives in the browser, per address: the new site starts empty. Someone new is sent straight there;
+// someone with data saves a backup here and restores it there (first page of the setup: "Backup wiederherstellen").
+const NEW_HOME = 'https://fitscan-3f3.pages.dev/';
+function movedAway() {
+  if (!/\.github\.io$/.test(location.hostname)) return false;
+  if (!S.profile && !hasOwnData()) { location.replace(NEW_HOME + location.search + location.hash); return true; }
+  let seen = ''; try { seen = localStorage.getItem('fitscan-moved') || ''; } catch {}
+  if (seen === today()) return false;
+  try { localStorage.setItem('fitscan-moved', today()); } catch {}
+  setTimeout(movedSheet, 700);
+  return false;
+}
+function movedSheet() {
+  openSheet(`${sheetHead(t('FitScan ist umgezogen'), NEW_HOME.replace(/^https:\/\/|\/$/g, ''))}
+    <p class="lead">${t('Diese Adresse wird bald abgeschaltet. Deine Daten nimmst du in drei Schritten mit – sie liegen nur auf diesem Gerät.')}</p>
+    <ol class="ob-num"><li><b>${t('Backup sichern')}</b><small>${t('Als Datei in iCloud Drive oder Dateien.')}</small></li>
+      <li><b>${t('Neue Adresse in Safari öffnen')}</b><small>${t('Mit deinem Zugangscode – und dort wieder auf den Home-Bildschirm holen.')}</small></li>
+      <li><b>${t('Backup wiederherstellen')}</b><small>${t('Gleich auf der ersten Seite der Einrichtung.')}</small></li></ol>
+    <div class="stack"><button class="btn block big" id="mvBk">${I('download')}${t('Backup sichern')}</button>
+      <a class="btn block secondary" href="${NEW_HOME}" target="_blank" rel="noopener">${t('Neue Adresse öffnen')}</a></div>`, sh => {
+    $('#mvBk', sh).onclick = () => { closeSheet(); setTimeout(backupNow, 220); };
   });
 }

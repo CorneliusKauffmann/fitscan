@@ -6,7 +6,7 @@
 // no password leaves the device. On a phone the result is copied and pasted into FitScan; on a computer it is shown
 // as animated QR codes (pc.html) that FitScan's scanner reads.
 function mfpGrab(app) {
-  app = app || 'https://corneliuskauffmann.github.io/fitscan/';
+  app = app || 'https://fitscan-3f3.pages.dev/';
   if (!/(^|\.)myfitnesspal\.com$/.test(location.hostname) && typeof window.fitscanBookmarkOk === 'function') { window.fitscanBookmarkOk(); return; }
   const D = document, old = D.getElementById('fsx'); if (old) old.remove();
   const box = D.createElement('div'); box.id = 'fsx';
