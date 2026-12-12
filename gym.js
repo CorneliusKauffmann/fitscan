@@ -713,15 +713,16 @@ function gxWeekSec(ss) {
     <div class="gx-stats">${stat(t('Trainings'), de(wk.length))}${stat(t('Sätze'), de(st.sets))}${stat(t('Volumen'), tonTxt(st.vol))}</div></section>`;
 }
 // Hard sets per muscle over the last 7 days. Research (Pelland et al. 2026, 67 studies; Baz-Valle et al. 2022) finds
-// growth rising with sets but each set adding less: training works from about 5 a week, 10–20 is the best return,
-// above 20 there is little more to gain for more recovery – no harm, so no warning colour. The band shows that as a
-// gradient (rising from 5, full from 10 to 20, fading out after 20); a bar is full green only inside 10–20.
+// growth rising with sets but each set adding less: about 10 a week works well, the most growth comes with 20 and more,
+// at a falling return per set and more recovery. The band shows that in two sharp steps (light green from 10, a stronger
+// green from 20); a bar is green from 10 on, with a small 10 / 20 scale below.
 function gxMuscleSec() {
   const ms = gxMuscleSets(addDays(today(), -6)), keys = GX_MU.map(m => m[0]).filter(k => ms[k] > 0 || ['chest', 'back', 'shoulders', 'biceps', 'triceps', 'quads', 'hams', 'glutes', 'abs'].includes(k));
-  const max = 28;
+  const max = 25, at = n => (n / max * 100).toFixed(1) + '%';
   return `<section class="card psec">${secHead('target', t('Sätze pro Muskel'), 'var(--p)', `<span class="psec-r">${t('7 Tage')}</span>`)}
-    <div class="gx-mus">${keys.map(k => { const n = ms[k], c = n >= 10 && n <= 20 ? 'ok' : n > 20 ? 'hi' : n > 0 ? 'lo' : ''; return `<div class="gx-mu ${c}"><span class="gx-mu-n">${muName(k)}</span><span class="gx-mu-b"><em></em><i style="width:${Math.min(100, n / max * 100)}%"></i></span><b>${de(n, n % 1 ? 1 : 0)}</b></div>`; }).join('')}</div>
-    <p class="hint">${t('Am meisten bringen 10–20 harte Sätze pro Woche. Darüber wächst der Muskel kaum noch mehr, braucht aber mehr Erholung. Hilfsmuskeln zählen halb.')}</p></section>`;
+    <div class="gx-mus">${keys.map(k => { const n = ms[k], c = n >= 10 && n <= 20 ? 'ok' : n > 20 ? 'hi' : n > 0 ? 'lo' : ''; return `<div class="gx-mu ${c}"><span class="gx-mu-n">${muName(k)}</span><span class="gx-mu-b"><em></em><i style="width:${Math.min(100, n / max * 100)}%"></i></span><b>${de(n, n % 1 ? 1 : 0)}</b></div>`; }).join('')}
+      <div class="gx-mu gx-mu-ax" aria-hidden="true"><span></span><span class="gx-mu-x"><i style="left:${at(10)}">10</i><i style="left:${at(20)}">20</i></span><b></b></div></div>
+    <p class="hint">${t('Ab 10 harten Sätzen pro Woche wächst ein Muskel gut, ab 20 am meisten – jeder weitere Satz bringt aber weniger dazu und braucht mehr Erholung. Hilfsmuskeln zählen halb.')}</p></section>`;
 }
 // Strength: the exercises done most, the estimated 1RM of the first working set over time and its change.
 function gxStrengthSec(ss) {

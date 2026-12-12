@@ -310,19 +310,20 @@ const BD = (() => {
     const M = typeof leanModel === 'function' ? leanModel() : null; if (!M) return null;
     const ss = S.gym?.sessions || [], td = today(), key = [M.start, M.days.length, M.lean[td], ss.length, ss.at(-1)?.id, ss.at(-1)?.ex?.length].join('|');
     if (gCache?.key === key) return gCache.W;
-    const W = [], n = Math.min(104, Math.floor(daysBetween(M.start, td) / 7)), f = x => 1 - Math.exp(-x / 10);
-    for (let i = n - 1; i >= 0; i--) {
-      const e = addDays(td, -7 * i), l1 = M.lean[e], l0 = M.lean[addDays(e, -7)]; if (l1 == null || l0 == null) continue;
+    // weeks back from today; the first one may be shorter (from the model's first day), so it shows from the start on
+    const W = [], f = x => 1 - Math.exp(-x / 10);
+    for (let e = td, k = 0; e > M.start && k < 104; e = addDays(e, -7), k++) {
+      const s = addDays(e, -7) < M.start ? M.start : addDays(e, -7), l1 = M.lean[e], l0 = M.lean[s]; if (l1 == null || l0 == null) continue;
       const dl = (l1 - l0) * 1000, a = gxMuscleSets(addDays(e, -6), e), b = gxMuscleSets(addDays(e, -13), addDays(e, -7)), wt = {};
       let sum = 0;
       for (const [k] of GX_MU) { const x = f(0.6 * a[k] + 0.4 * b[k]); wt[k] = (SIZE[k] || 400) * (dl >= 0 ? 0.03 + x : 1.03 - x); sum += wt[k]; }
-      W.push({ d: e, sets: a, g: Object.fromEntries(GX_MU.map(([k]) => [k, dl * wt[k] / sum])) });
+      W.unshift({ d: e, s, sets: a, g: Object.fromEntries(GX_MU.map(([k]) => [k, dl * wt[k] / sum])) });
     }
     gCache = { key, W }; return W;
   }
   const G_RANGES = [[28, '4 W'], [91, '3 M'], [182, '6 M'], [364, '1 J']];
   function gRanges(W) {
-    const days = W.length * 7, r = G_RANGES.filter(([d], i) => i === 0 || d <= days + 3);
+    const days = daysBetween(W[0].s, today()), r = G_RANGES.filter(([d], i) => i === 0 || d <= days + 3);
     if (days > r.at(-1)[0] + 10) r.push([ALL, 'Alles']);
     return r;
   }
@@ -332,13 +333,16 @@ const BD = (() => {
     if (!S.profile) return '';
     const D = data(); if (!D.has) return '';
     const W = grams(), head = r => secHead('person', t('Dein Körper'), 'var(--acc)', r);
-    if (!W || W.length < 2) return `<section class="card psec bd-sec" id="secBd">${head('')}
-      <p class="psec-meta">${t('Sobald FitScan ein paar Wochen dein Training und Gewicht kennt, siehst du hier, an welchem Muskel du wie viel aufgebaut hast.')}</p>
+    // nothing to share out yet: no week, or the first weeks while the change is still far below what scale and body-fat
+    // readings vary (under 50 g in all) – rows of ±0 g would say nothing
+    const none = W?.length && daysBetween(W[0].s, today()) < 42 && Math.abs(W.reduce((a, w) => a + Object.values(w.g).reduce((x, y) => x + y, 0), 0)) < 50;
+    if (!W || !W.length || none) return `<section class="card psec bd-sec" id="secBd">${head('')}
+      <p class="psec-meta">${none ? t('Noch ist keine Veränderung messbar: In den ersten Wochen kommen nur wenige hundert Gramm Muskeln dazu – weniger, als Waage und Körperfett-Messung von Tag zu Tag schwanken. Mit jeder Woche Training und Messung wird es sichtbar.') : t('Sobald du trainiert und dich gewogen hast, siehst du hier, an welchem Muskel du wie viel aufgebaut hast.')}</p>
       ${stageHtml(D, turnHtml)}</section>`;
-    const rs = gRanges(W);
+    const rs = gRanges(W), age = daysBetween(W[0].s, today());
     if (!rs.some(r => r[0] === ui.bdRange)) ui.bdRange = (rs.find(r => r[0] === 91) || rs.at(-1))[0];
     return `<section class="card psec bd-sec" id="secBd">${head(seg('bdRange', rs.map(([d, l]) => [d, t(l)]), ui.bdRange, 'sm'))}
-      <p class="mu-top bd-top" id="bdTop"></p>
+      <p class="mu-top bd-top" id="bdTop"></p>${age < 21 ? `<p class="psec-meta">${t('Erste Schätzung nach {n} Tagen – noch grob, mit jeder Woche wird sie genauer.', { n: age })}</p>` : ''}
       ${stageHtml(D, turnHtml + `<span class="bd-leg gm"><small>${t('wenig')}</small><i></i><small>${t('viel')}</small></span>`)}
       <div class="bd-wk" id="bdWk"></div>
       <div class="bd-rank" id="bdRank"></div>
@@ -364,12 +368,12 @@ const BD = (() => {
       P = range === ALL ? W.slice() : W.filter(w => w.d > addDays(today(), -range)); frame = P.length - 1;
       const T = tot(frame); gmax = Math.max(30, ...Object.values(T).map(Math.abs));
     };
-    const from = () => fmtShort(addDays(P[0].d, -7));
+    const from = () => fmtShort(P[0].s);
     const top = T => {
       const end = frame === P.length - 1, when = end ? t('seit {d}', { d: from() }) : `${from()} – ${fmtShort(P[frame].d)}`;
       let g, l1, l2;
       if (sel) {
-        g = T[sel]; const n = frame + 1, sets = P.slice(0, n).reduce((a, w) => a + (w.sets[sel] || 0), 0) / n, str = end ? muStrength(sel, Math.max(28, daysBetween(addDays(P[0].d, -7), today()))) : null;
+        g = T[sel]; const n = frame + 1, sets = P.slice(0, n).reduce((a, w) => a + (w.sets[sel] || 0), 0) / n, str = end ? muStrength(sel, Math.max(28, daysBetween(P[0].s, today()))) : null;
         l1 = `${muName(sel)} · ${when}`;
         l2 = [t('Ø {n} Sätze pro Woche', { n: de(sets, sets < 3 ? 1 : 0) }), str ? `${esc(gxName(str.top.id))} ${signed(str.p * 100, 0)} %` : ''].filter(Boolean).join(' · ');
       } else {
@@ -389,7 +393,7 @@ const BD = (() => {
       $('#bdWk', c).innerHTML = `<div class="bd-wk-h"><span>${t('Pro Woche')}${sel ? ' · ' + muName(sel) : ''}</span><small>${frame < n - 1 ? `<button class="link-btn" id="bdNow">${t('Bis heute')}</button>` : t('Zum Zurückspulen ziehen')}</small></div>
         <svg class="bd-bars" viewBox="0 0 ${Wd} ${Hd + 14}" role="img" aria-label="${esc(t('Muskelaufbau pro Woche'))}">
           <line x1="0" x2="${Wd}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" class="bd-ax"/>${vs.map(rect).join('')}
-          <text x="${pad}" y="${Hd + 12}">${fmtShort(addDays(P[0].d, -6))}</text><text x="${Wd - pad}" y="${Hd + 12}" text-anchor="end">${t('Heute')}</text></svg>`;
+          <text x="${pad}" y="${Hd + 12}">${fmtShort(P[0].s)}</text><text x="${Wd - pad}" y="${Hd + 12}" text-anchor="end">${t('Heute')}</text></svg>`;
       const svg = $('.bd-bars', c), at = e => { const r = svg.getBoundingClientRect(), k = (e.clientX - r.left) / r.width * Wd; return Math.max(0, Math.min(n - 1, Math.round(n > 1 ? (k - pad - bw / 2) / ((Wd - 2 * pad - bw) / (n - 1)) : 0))); };
       svg.onpointerdown = e => { drag = true; svg.setPointerCapture(e.pointerId); scrub(at(e)); };
       svg.onpointermove = e => { if (drag) scrub(at(e)); };
